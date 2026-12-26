@@ -41,6 +41,10 @@ test('Claude Code uses a separate session, never a subagent of the current one',
   assert.match(doc, /a subagent of the current session does not work/);
 });
 
+test('the reviewer gets as data what it cannot open', () => {
+  assert.match(doc, /Do not let the reviewer open the changed folder\. So quote as data too: the receipt summary[^\n]*`readFirst` file and the staged pages, each with its sha256 from `check scan`\. The reviewer cannot compute it/);
+});
+
 test('the file is under 3,000 characters', () => {
   assert.ok(doc.length < 3000, `${doc.length} characters`);
 });

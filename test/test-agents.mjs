@@ -48,6 +48,12 @@ for (const file of agentFiles) {
   if (fields.description !== skillDescription) fail(`${file}: description differs from skills/${name}/SKILL.md (copy it verbatim)`);
   if (!body.includes(`allye:${name}`) || !body.includes(`skills/${name}/SKILL.md`)) fail(`${file}: body must load skill allye:${name} with the SKILL.md fallback`);
 
+  // Lean flow: only these four have another role file, and a packet that names it replaces the crew skill (ALY-313.6).
+  const leanFile = { "bridge-architect": "planner.md", "bridge-pilot": "builder.md", "bridge-watcher": "reviewer.md", "bridge-shield": "security.md" }[name];
+  const named = [...body.matchAll(/`skills\/bridge\/lean\/([a-z-]+\.md)`/g)].map((m) => m[1]);
+  if (named.join() !== (leanFile ?? "")) fail(`${file}: lean role file [${named}] must be [${leanFile ?? "none"}]`);
+  if (leanFile && !/^Lean packet: .*read that file instead of loading the crew skill, never both/m.test(body)) fail(`${file}: must load the lean role file or the crew skill, never both`);
+
   if (!fields.tools) { fail(`${file}: tools allowlist is required (omitting it inherits every tool)`); continue; }
   const tools = fields.tools.split(",").map((t) => t.trim()).filter(Boolean);
   if (new Set(tools).size !== tools.length) fail(`${file}: duplicate tools`);

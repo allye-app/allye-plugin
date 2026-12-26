@@ -309,7 +309,7 @@ test("M3: the script in another worktree, the plugin commit, and the top folder"
   write(other, "install/bridge-check.mjs", readFileSync(SCRIPT));
   const x = spawnSync(process.execPath, [join(other, "install/bridge-check.mjs"), "since", "--repo", r.dir, "--from", "HEAD", "--started", START], { encoding: "utf8" });
   assert.equal(x.status, 2); assert.match(x.stderr, /inside the repository under review/);
-  const copy = repo(t); mkdirSync(join(copy.dir, "install")); cpSync(SCRIPT, join(copy.dir, "install/bridge-check.mjs"));
+  const copy = repo(t); mkdirSync(join(copy.dir, "install")); cpSync(SCRIPT, join(copy.dir, "install/bridge-check.mjs")); copy.put("skills/bridge/SKILL.md", "x\n");
   const head = copy.commit();
   const hash = spawnSync(process.execPath, [join(copy.dir, "install/bridge-check.mjs"), "hash", "--plugin"], { encoding: "utf8" });
   assert.match(hash.stdout, new RegExp(`commit ${head}`));
@@ -461,4 +461,67 @@ for (const [config, text, script] of [
 test("R1: a feature change and a lock file change still need no base checkout", (t) => {
   const files = { ".claude/settings.json": '{"command":"node scripts/guard.mjs"}\n', "CLAUDE.md": "Run `npm test` and `tools/check.sh`.\n" };
   for (const p of ["src/feature.js", "package-lock.json", "package.json"]) assert.equal(step(t, files, (r) => r.put(p, "{}\n")).baseReview, false, p);
+});
+
+// --- the plugin hash covers Allye's own files only --------------------------
+
+/** A Codex-shaped folder: the copied script and skills, next to the harness's own files. */
+function codex(t) {
+  const root = temp(t), script = join(root, "install/bridge-check.mjs");
+  write(root, "install/bridge-check.mjs", readFileSync(SCRIPT));
+  for (const p of ["install/docs-check.mjs", "skills/bridge/SKILL.md", "skills/bridge/lean/flow.md", "skills/bridge-medic/SKILL.md"]) write(root, p, `${p}\n`);
+  const hash = () => spawnSync(process.execPath, [script, "hash", "--plugin"], { encoding: "utf8" });
+  const value = () => { const r = hash(); assert.equal(r.status, 0, r.stderr); return r.stdout.match(/sha256 (\w{64})/)[1]; };
+  const refused = (why) => { const r = hash(); assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, why); assert.doesNotMatch(r.stdout, /sha256/); };
+  return { root, hash, value, refused };
+}
+
+test("plugin hash: files that are not Allye's change nothing", (t) => {
+  const c = codex(t), before = c.value();
+  for (const p of ["history.jsonl", "sessions/a.json", "AGENTS.md", "skills/mine/SKILL.md", "skills/bridgework/SKILL.md", "agents/mine.md", "hooks/mine.sh", "install/other.mjs", "bootstrap/other.md"]) {
+    write(c.root, p, "x\n");
+    assert.equal(c.value(), before, p);
+  }
+});
+
+test("plugin hash: a changed, added or deleted Allye file changes it", (t) => {
+  const c = codex(t);
+  write(c.root, "hooks/live-report.sh", "1\n");
+  let before = c.value();
+  const differs = (why) => { const now = c.value(); assert.notEqual(now, before, why); before = now; };
+  for (const p of ["install/docs-check.mjs", "skills/bridge/lean/flow.md", "skills/bridge-medic/SKILL.md", "skills/bridge-new/SKILL.md", "skills/bridge/new.md", "agents/bridge-pilot.md", "bootstrap/allye.md", "hooks/live-report.sh", "hooks/lib/x.sh"]) {
+    write(c.root, p, "changed\n"); differs(p);
+  }
+  for (const p of ["skills/bridge/new.md", "agents/bridge-pilot.md", "install/docs-check.mjs"]) { rmSync(join(c.root, p)); differs(`deleted ${p}`); }
+  writeFileSync(join(c.root, "install/bridge-check.mjs"), "\n", { flag: "a" }); differs("the script");
+});
+
+test("plugin hash: a missing script or skills/bridge is an error, not an empty hash", (t) => {
+  const c = codex(t);
+  rmSync(join(c.root, "skills/bridge"), { recursive: true });
+  c.refused(/lacks skills\/bridge/);
+  const lone = temp(t);
+  write(lone, "bridge-check.mjs", readFileSync(SCRIPT));
+  const r = spawnSync(process.execPath, [join(lone, "bridge-check.mjs"), "hash", "--plugin"], { encoding: "utf8" });
+  assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, /not install\/bridge-check\.mjs/);
+});
+
+test("plugin hash: an installed link is followed, a link inside it may not leave", (t) => {
+  const c = codex(t), allye = temp(t), outside = temp(t);
+  write(allye, "SKILL.md", "1\n"); write(outside, "secret", "1\n");
+  rmSync(join(c.root, "skills/bridge-medic"), { recursive: true });
+  symlinkSync(allye, join(c.root, "skills/bridge-medic"));
+  let before = c.value();
+  write(allye, "SKILL.md", "2\n"); assert.notEqual(c.value(), before, "content behind the installed link");
+  // A link to a file elsewhere under the root: its content counts.
+  write(c.root, "notes.md", "1\n"); symlinkSync("../../notes.md", join(c.root, "skills/bridge/n.md"));
+  before = c.value(); write(c.root, "notes.md", "2\n"); assert.notEqual(c.value(), before, "content behind a link");
+  symlinkSync(".", join(c.root, "skills/bridge/loop")); c.value();
+  for (const [at, why] of [["skills/bridge/out", /a link leaves the plugin copy: skills\/bridge\/out/], ["skills/bridge-medic/out", /a link leaves the plugin copy: skills\/bridge-medic\/out/]]) {
+    symlinkSync(join(outside, "secret"), join(c.root, at));
+    c.refused(why);
+    rmSync(join(c.root, at));
+  }
+  symlinkSync("nowhere", join(c.root, "skills/bridge/gone"));
+  c.refused(/broken link in the plugin copy/);
 });

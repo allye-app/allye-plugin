@@ -327,8 +327,9 @@ test("refuses to run from inside the repository under review, also through a lin
 
 test("the plugin copy has a content hash that changes with it, and a changed copy blocks", async (t) => {
   const copy = temp(t); mkdirSync(join(copy, "install")); cpSync(SCRIPT, join(copy, "install/bridge-check.mjs"));
+  const skill = join(copy, "skills/bridge/SKILL.md"); mkdirSync(join(copy, "skills/bridge"), { recursive: true }); writeFileSync(skill, "x");
   const hash = () => spawnSync(process.execPath, [join(copy, "install/bridge-check.mjs"), "hash", "--plugin"], { encoding: "utf8" }).stdout.match(/sha256 (\w{64})/)[1];
-  const before = hash(); writeFileSync(join(copy, "extra.md"), "x"); assert.notEqual(hash(), before);
+  const before = hash(); writeFileSync(skill, "y"); assert.notEqual(hash(), before);
   assert.equal(cli("hash", "--plugin", "--expect", plugin().hash).status, 0);
   assert.equal(cli("hash", "--plugin", "--expect", before).status, 1);
   const r = repo(t); r.put("src/a.js", "2\n");

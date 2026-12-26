@@ -680,13 +680,40 @@ export function folderHash(dir, skip = () => false) {
   return h.digest("hex");
 }
 
+/** Only Allye's own files under the plugin root. Anything else there, such as a harness history, is not part of the copy. */
+function pluginHash(root) {
+  for (const need of ["install/bridge-check.mjs", "skills/bridge"]) if (!existsSync(join(root, need))) throw usage(`blocked: the plugin copy lacks ${need}: ${show(root)}`);
+  const named = (dir, name) => (existsSync(join(root, dir)) ? readdirSync(join(root, dir)).filter((n) => name.test(n)).map((n) => `${dir}/${n}`) : []);
+  const entries = ["install/bridge-check.mjs", "install/docs-check.mjs", "bootstrap/allye.md", ...named("skills", /^bridge(-|$)/), ...named("agents", /^bridge-.*\.md$/),
+    ...(existsSync(join(root, "hooks/live-report.sh")) ? ["hooks"] : [])];
+  const h = createHash("sha256"), top = realpathSync(root);
+  // homes: where a link may lead. None for an entry itself, which may be the installed link to Allye's folder.
+  const add = (name, path, homes, above) => {
+    let s = lstatSync(path, { throwIfNoEntry: false }), link = "";
+    if (!s) return;
+    if (s.isSymbolicLink()) {
+      link = readlinkSync(path);
+      try { path = realpathSync(path); } catch { throw usage(`blocked: broken link in the plugin copy: ${show(name)}`); }
+      if (homes && !homes.some((home) => within(path, home))) throw usage(`blocked: a link leaves the plugin copy: ${show(name)}`);
+      s = statSync(path);
+    }
+    const data = s.isFile() ? readFileSync(path) : "";
+    h.update(`${name}\0${s.mode}\0${link}\0${data.length}\0`).update(data);
+    if (!s.isDirectory()) return;
+    const real = realpathSync(path);
+    if (above.includes(real)) return; // a link back up: that content is already being read
+    for (const n of readdirSync(real).sort()) add(`${name}/${n}`, join(real, n), homes ?? [top, real], [...above, real]);
+  };
+  for (const entry of entries.sort()) add(entry, join(root, entry), null, []);
+  return h.digest("hex");
+}
+
 /** The plugin copy that holds this script: its commit, when it is a checkout, and its content hash. */
 export function plugin() {
-  const self = realpathSync(fileURLToPath(import.meta.url));
-  if (basename(dirname(self)) !== "install") return { hash: sha256(readFileSync(self)), commit: null };
-  const root = dirname(dirname(self));
+  const self = realpathSync(fileURLToPath(import.meta.url)), root = dirname(dirname(self));
+  if (self !== join(root, "install/bridge-check.mjs")) throw usage(`blocked: the check script is not install/bridge-check.mjs of a plugin copy: ${show(self)}`);
   const commit = existsSync(join(root, ".git")) ? line(root, "rev-parse", "HEAD") : null;
-  return { hash: folderHash(root, (rel) => /(^|\/)(\.git|node_modules|\.worktrees)$|^\.allye\/(missions|armorer\.json)$/.test(rel)), commit };
+  return { hash: pluginHash(root), commit };
 }
 
 const LOCKFILES = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "deno.lock", "Cargo.lock", "go.sum", "poetry.lock", "uv.lock", "Pipfile.lock", "requirements.txt", "Gemfile.lock", "composer.lock"];

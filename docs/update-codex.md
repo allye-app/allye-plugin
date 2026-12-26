@@ -8,7 +8,7 @@ Repeat Step 0 of [install-codex.md](install-codex.md): the version the user name
 
 ## Step 2: Update the Bridge skill
 
-Repeat Step 2 of [install-codex.md](install-codex.md): download the release archive of that version and replace `~/.codex/skills/bridge*` with the `skills/bridge*` directories it contains. The git docs templates and the docs-check script are updated the same way, and a copy that is not Allye's (a foreign skill, templates or script, or any symbolic link) is skipped with a message and left alone. Existing copies are backed up under `~/.allye/backups/codex/` first (a failed backup stops the step before anything is replaced); report the paths.
+Repeat Step 2 of [install-codex.md](install-codex.md): download the release archive of that version and replace `~/.codex/skills/bridge*` with the `skills/bridge*` directories it contains. The git docs templates and the scripts docs-check and bridge-check are updated the same way, and a copy that is not Allye's (a foreign skill, templates or script, or any symbolic link) is skipped with a message and left alone. Existing copies are backed up under `~/.allye/backups/codex/` first (a failed backup stops the step before anything is replaced); report the paths.
 
 ## Step 3: Update AGENTS.md
 
