@@ -144,7 +144,7 @@ test("AC-05: renames and deletions keep the protection of the old path", (t) => 
   const files = { "src/auth/a.ts": "1\n" };
   assert.equal(after(t, (r) => r.git("mv", "src/auth/a.ts", "src/a.ts"), files).lane, "sensitive");
   assert.equal(after(t, (r) => unlinkSync(join(r.dir, "src/auth/a.ts")), files).lane, "sensitive");
-  const moved = after(t, (r) => renameSync(join(r.dir, "src/big.ts"), join(r.dir, "src/b.ts")), { "src/big.ts": "tenantId;\n".repeat(400) });
+  const moved = after(t, (r) => renameSync(join(r.dir, "src/big.ts"), join(r.dir, "src/b.ts")), { "src/big.ts": "value;\n".repeat(400) });
   assert.equal(moved.lane, "small", why(moved)); assert.equal(moved.files, 1); assert.equal(moved.lines, 0);
 });
 
@@ -251,4 +251,68 @@ test("NFR-03: a few thousand files and hundreds of changes finish under 5 second
   t.diagnostic(`lane ${ms} ms`);
   assert.equal(x.lane, "normal", why(x)); assert.equal(x.files, 350);
   assert.ok(ms < 5000, `${ms} ms`);
+});
+
+test("S-05: .mdx runs code, so it counts and its signals count", (t) => {
+  const x = after(t, write("src/page.mdx", "export const load = () => fetch(url);\n"));
+  assert.equal(x.lane, "normal", why(x)); assert.equal(x.files, 1); assert.equal(x.lines, 1); assert.deepEqual(Object.keys(x.signals), ["outbound requests"]);
+});
+
+test("S-06: CI, deploy, commit hooks, schemas, build files and secret names are sensitive", (t) => {
+  const r = repo(t);
+  for (const [paths, lane_] of [
+    [[".travis.yml", "bitbucket-pipelines.yml", ".drone.yml", "cloudbuild.yaml", "buildspec.yml", "wrangler.toml", "render.yaml", "action.yml", "cdk/stack.ts", "charts/app/values.yaml", "ansible/site.yml",
+      ".pre-commit-config.yaml", "lefthook.yml", ".devcontainer/devcontainer.json", ".vscode/tasks.json",
+      "alembic/versions/1a2b_add.py", "src/orders/order.entity.ts", "shop/models.py",
+      "CMakeLists.txt", "gradle/wrapper/gradle-wrapper.properties", "App.fsproj", "a.gemspec", "Directory.Packages.props", "flake.nix",
+      "src/lib/api-keys.ts", "src/apiKey.ts", "src/lib/tokens.ts", "src/token-store.ts", "src/csrf.ts"], "sensitive"],
+    [["src/design-tokens.ts", "src/theme/tokens.ts", "src/theme-tokens.ts", "src/styles/tokens.ts", "src/tokenizer.ts", "src/components/charts/BarChart.tsx", "src/action.ts", "src/entity.ts", "src/view-models.py", "src/render.ts",
+      "src/api/keyboard.ts", ".vscode/settings.json", "cdk/README.md", "src/models/user.ts", "notes.txt"], "small"],
+  ]) for (const p of paths) {
+    const x = lane(r.dir, r.base, { planned: [p] });
+    assert.equal(x.lane, lane_, `${p}: ${why(x)}`);
+  }
+  assert.equal(lane(r.dir, r.base, { planned: ["CMakeLists.txt"] }).files, 1);
+});
+
+test("S-07: an exact rename of code shows its signals and counts no line; tests and documents do not", (t) => {
+  const files = { "src/a.ts": "q.where({ tenantId });\n".repeat(400) };
+  const x = after(t, (r) => r.git("mv", "src/a.ts", "src/b.ts"), files);
+  assert.equal(x.lane, "normal", why(x)); assert.ok(x.signals["tenant or owner filters"].includes("src/b.ts")); assert.equal(x.files, 1); assert.equal(x.lines, 0);
+  const out = after(t, (r) => { mkdirSync(join(r.dir, "tests")); r.git("mv", "src/a.ts", "tests/a.ts"); }, files);
+  assert.deepEqual(out.signals, { "tenant or owner filters": ["src/a.ts"] });
+  assert.equal(after(t, (r) => r.git("mv", "tests/a.ts", "tests/b.ts"), { "tests/a.ts": "tenantId;\n" }).lane, "small");
+});
+
+test("AC-06: bridge.json as a symbolic link is refused, also when its target reads like a valid file", (t) => {
+  const r = repo(t);
+  mkdirSync(join(r.dir, ".allye")); symlinkSync('{"version":1}', join(r.dir, ".allye/bridge.json"));
+  const base = r.commit(); r.put("src/ui/button.ts", "1\n");
+  const x = lane(r.dir, base);
+  assert.equal(x.lane, "sensitive"); assert.match(x.messages.join(), /bridge\.json is not a regular file/);
+});
+
+test("AC-06: protected paths stay when bridge.json has a wrong version", (t) => {
+  const x = after(t, write("src/ui/button.ts", "1\n"), { ".allye/bridge.json": '{"version":2,"protectedPaths":["src/ui/**"]}' });
+  assert.match(why(x), /button\.ts a path protected/);
+});
+
+test("scan sees staged, unstaged and untracked files before a commit", (t) => {
+  const r = repo(t);
+  r.put("src/staged.ts", `const a = "${TOKEN}";\n`); r.git("add", "src/staged.ts");
+  r.put("src/ui/button.ts", `const b = "${TOKEN}";\n`);
+  r.put("src/untracked.ts", `const c = "${TOKEN}";\n`);
+  const x = spawnSync(process.execPath, [SCRIPT, "scan", "--repo", r.dir, "--base", r.base], { encoding: "utf8" });
+  assert.equal(x.status, 1, x.stderr);
+  for (const p of ["src/staged.ts", "src/ui/button.ts", "src/untracked.ts"]) assert.ok(x.stdout.includes(`${p}:1:`), x.stdout);
+});
+
+test("S-06: a theme tokens folder and test files are no secret; a stylesheet added by the change does not hide one", (t) => {
+  const r = repo(t, { "src/v2/tokens/root.css": "a{}\n" });
+  const lane_ = (p) => lane(r.dir, r.base, { planned: [p] }).lane;
+  assert.equal(lane_("src/v2/tokens/index.ts"), "small");
+  assert.equal(lane_("src/__tests__/token-guard.test.ts"), "small");
+  assert.equal(lane_("src/server/tokens/issue.ts"), "sensitive");
+  r.put("src/server/tokens/a.css", "a{}\n"); r.put("src/server/tokens/issue.ts", "1\n");
+  assert.equal(lane(r.dir, r.base).lane, "sensitive");
 });

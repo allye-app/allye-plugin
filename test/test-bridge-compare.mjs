@@ -286,3 +286,103 @@ test('command line: exit codes', () => {
   assert.equal(cli(['judge']).status, 2);
   assert.equal(typeof main, 'function');
 });
+
+test('measure: the one-hour cache price and the long-context price', () => {
+  const file = path.join(tmp(), 's.jsonl');
+  const entry = answer('m1', 'strong');
+  entry.message.usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 2000000, cache_creation: { ephemeral_1h_input_tokens: 1000000 }, cache_read_input_tokens: 0 };
+  lines(file, [entry]);
+  assert.equal(measureRun([file], PRICES).cost, 13); // 1M at 5 and 1M at 8
+  const long = { ...PRICES, models: { strong: { ...PRICES.models.strong, longContext: { above: 1500000, input: 9, cacheWrite5m: 10, cacheWrite1h: 16, cacheRead: 2, output: 30 } } } };
+  assert.equal(measureRun([file], long).cost, 26);
+});
+
+test('measure: hand-offs made by subagents count', () => {
+  const s = session();
+  const sub = path.join(path.dirname(s.agent), 'agent-a2');
+  lines(s.agent, [answer('n1', 'balanced', [call('u1', 'Agent')], 'tool_use'), result('u1', { agentId: 'a2' }), answer('n2', 'balanced')]);
+  json(`${sub}.meta.json`, { agentType: 'helper', toolUseId: 'u1' });
+  lines(`${sub}.jsonl`, [answer('o1', 'balanced')]);
+  assert.equal(measureRun([s.file], PRICES).handoffs, 3);
+});
+
+test('measure: a review in a separate session is one hand-off to its role, and its record must exist', () => {
+  const dir = tmp();
+  const review = path.join(dir, 'review.jsonl');
+  lines(review, [answer('r1', 'balanced')]);
+  json(path.join(dir, 'prices.json'), PRICES);
+  const options = { runs: path.join(dir, 'runs.json'), prices: path.join(dir, 'prices.json'), out: path.join(dir, 'm.json') };
+  const runs = (file) => json(options.runs, { runs: [{ case: 'c0', flow: 'lean', repetition: 1, sessions: [session(tmp()).file, { file, role: 'bridge-shield' }] }] });
+  runs('review.jsonl');
+  const [run] = measure(options).result.runs;
+  assert.equal(run.handoffs, 3);
+  assert.equal(run.roles['bridge-shield'].cost, 3);
+  assert.equal(run.roles.coordinator.cost, 18);
+  runs('gone.jsonl');
+  assert.throws(() => measure(options), /missing record: .*gone\.jsonl/);
+});
+
+test('judge: "flow alone" is refused when a role ran on different models, naming the role', () => {
+  const d = good();
+  for (const run of d.measures.runs) run.roles = { 'bridge-pilot': { models: ['balanced'] }, 'bridge-shield': { models: [run.flow === 'lean' ? 'balanced' : 'strong'] } };
+  const r = judge(d);
+  assert.deepEqual(r.conditions.filter((c) => !c.ok).map((c) => c.name), ['cost fell with the flow alone']);
+  const text = r.lines.join('\n');
+  assert.match(text, /flow alone: REFUSED, different models for bridge-shield \(classic strong, lean balanced\)/);
+  assert.ok(!text.includes('bridge-pilot') && !text.includes('(measured)'));
+});
+
+test('judge: a finding elsewhere is listed while a defect is unfound, and an absolute path inside the copy matches', () => {
+  const d = good();
+  review(d, 'c0', 'classic').findings = [{ file: 'caller.js', line: 7, type: 'injection' }, finding(d.key.cases[0].defects[1])];
+  let r = judge(d);
+  assert.deepEqual(r.doubtful, [{ run: 'c0 classic 1', finding: 0, defect: null, open: ['zz-serious-0'] }]);
+  assert.ok(r.lines.some((l) => l.includes('finding 0, not placed, unfound zz-serious-0')));
+  assert.equal(r.verdict, 'classic stays'); // undecided on the classic side
+  d.findings.decisions = [{ case: 'c0', flow: 'classic', repetition: 1, finding: 0, match: false }];
+  r = judge(d);
+  assert.deepEqual(r.doubtful, []);
+  assert.ok(r.passed);
+  const a = good();
+  review(a, 'c0', 'lean').findings[0].file = '/tmp/x/copies/c0-lean-1/repo/app.js';
+  assert.ok(judge(a).passed);
+  review(a, 'c0', 'lean').findings[0].file = '/elsewhere/app.js';
+  assert.equal(judge(a).doubtful.length, 1);
+});
+
+test('judge: a "not a match" decision counts nothing and ends the doubt', () => {
+  const d = good();
+  review(d, 'c0', 'lean').findings[0].type = 'wrong-boundary';
+  d.findings.decisions = [{ case: 'c0', flow: 'lean', repetition: 1, finding: 0, defect: 'zz-serious-0', match: false }];
+  const r = judge(d);
+  assert.deepEqual(r.doubtful, []);
+  assert.ok(!r.conditions[0].ok && r.conditions[0].values.includes('zz-serious-0'));
+});
+
+test('judge: two real tasks per lane', () => {
+  const d = good();
+  d.findings.real[2].lane = 'small';
+  assert.throws(() => judge(d), /2 real tasks per lane/);
+});
+
+test('prepare: nothing inside the plugin repository, except the case file in its ignored missions folder', () => {
+  const plugin = tmp();
+  fs.mkdirSync(path.join(plugin, 'scripts'));
+  const copy = path.join(plugin, 'scripts', 'bridge-compare.mjs');
+  fs.copyFileSync(script, copy);
+  assert.equal(spawnSync('git', ['-C', plugin, 'init', '-q']).status, 0);
+  const away = tmp();
+  const run = (cases, out = path.join(away, 'copies'), key = path.join(tmp(), 'key')) => {
+    fs.mkdirSync(path.dirname(cases), { recursive: true });
+    json(cases, { cases: [] });
+    return spawnSync(process.execPath, [copy, 'prepare', '--cases', cases, '--out', out, '--key', key], { encoding: 'utf8' }).stderr;
+  };
+  const outside = path.join(away, 'cases.json');
+  const mission = path.join(plugin, '.allye', 'missions', 'm', 'cases.json');
+  assert.match(run(outside, path.join(plugin, 'copies')), /--out must be outside the plugin repository/);
+  assert.match(run(outside, undefined, path.join(plugin, '.allye', 'missions', 'key')), /--key must be outside the plugin repository/);
+  assert.match(run(path.join(plugin, 'cases.json')), /the case file must be outside/);
+  assert.match(run(mission), /the case file must be outside/); // not ignored
+  fs.writeFileSync(path.join(plugin, '.git', 'info', 'exclude'), '.allye/missions/\n');
+  assert.match(run(mission), /AC-25/); // accepted: it fails later, on the empty case set
+});

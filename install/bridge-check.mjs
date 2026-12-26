@@ -298,9 +298,10 @@ function mentions(file, texts, names, byFolder) {
 /** What can read a file, at the given commits or trees. Every text is read once, and only when needed. */
 function view(repo, ...refs) {
   const links = refs.map((r) => linkTargets(repo, r)), closures = new Map();
-  let files, configs;
+  let files, configs, basePaths;
   const at = {
     repo,
+    basePaths: () => (basePaths ??= list(git(repo, ["ls-tree", "-r", "-z", "--name-only", refs[0]]))),
     names: (path) => [...new Set(links.flatMap((l) => namesOf(l, path)))],
     files() {
       if (files) return files;
@@ -425,16 +426,28 @@ const wordsOf = (path) => path.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/(
 
 // Protected by the form of the path, in any folder of a monorepo and in any letter case.
 const PROTECTED = [
-  ["dependencies", /(^|\/)(pipfile|[^/]*\.csproj|package\.swift|pubspec\.ya?ml|mix\.exs|podfile|[^/]*\.podspec|build\.sbt|environment\.ya?ml|packages\.config|constraints[^/]*\.txt|libs\.versions\.toml|\.tool-versions|\.nvmrc|\.yarnrc[^/]*|\.pnpmfile\.cjs)$|(^|\/)(vendor|third_party|node_modules|patches)\//i],
-  ["CI, deploy or infrastructure", /(^|\/)(\.github|\.circleci|\.gitlab)\/|(^|\/)(\.gitlab-ci\.yml|jenkinsfile|azure-pipelines\.ya?ml|dockerfile[^/]*|[^/]*\.dockerfile|\.dockerignore|(docker-)?compose[^/]*\.ya?ml|procfile|vercel\.json|netlify\.toml|fly\.toml|railway\.(json|toml)|nixpacks\.toml|serverless\.ya?ml|_headers|_redirects|\.htaccess|[^/]*nginx[^/]*\.conf)$|\.(tf|tfvars)$/i],
+  ["dependencies", /(^|\/)(pipfile|[^/]*\.csproj|package\.swift|pubspec\.ya?ml|mix\.exs|podfile|[^/]*\.podspec|build\.sbt|environment\.ya?ml|packages\.config|constraints[^/]*\.txt|libs\.versions\.toml|\.tool-versions|\.nvmrc|\.yarnrc[^/]*|\.pnpmfile\.cjs|cmakelists\.txt|gradle-wrapper\.properties|[^/]*\.fsproj|[^/]*\.gemspec|directory\.packages\.props|flake\.(nix|lock))$|(^|\/)(vendor|third_party|node_modules|patches)\//i],
+  ["CI, deploy or infrastructure", /(^|\/)(\.github|\.circleci|\.gitlab)\/|(^|\/)(\.gitlab-ci\.yml|jenkinsfile|azure-pipelines\.ya?ml|dockerfile[^/]*|[^/]*\.dockerfile|\.dockerignore|(docker-)?compose[^/]*\.ya?ml|procfile|vercel\.json|netlify\.toml|fly\.toml|railway\.(json|toml)|nixpacks\.toml|serverless\.ya?ml|_headers|_redirects|\.htaccess|[^/]*nginx[^/]*\.conf|\.travis\.yml|bitbucket-pipelines\.yml|\.drone\.yml|cloudbuild\.ya?ml|buildspec\.ya?ml|wrangler\.(toml|jsonc?)|render\.yaml|action\.ya?ml)$|\.(tf|tfvars)$/i],
+  // "charts" alone is often a UI folder: only the files of a Helm chart there.
+  ["CI, deploy or infrastructure", /(^|\/)(cdk|ansible)\/(?!.*\.(md|markdown)$)|(^|\/)charts\/.*\.(ya?ml|tpl)$/i],
   // "guard" and "infrastructure" alone say little: "use-leave-guard.ts", or a layer folder deep in the code.
   ["permissions", /(^|\/)guards\/|\.guard\.[cm]?[jt]s$/i],
   ["deploy or infrastructure", /^(infra|infrastructure)\//i],
-  ["migrations or schemas", /\.(sql|prisma)$/i],
+  ["migrations or schemas", /\.(sql|prisma)$|(^|\/)alembic\/.*\.py$|\.entity\.[cm]?[jt]s$|(^|\/)models\.py$/i],
   ["secrets", /(^|\/)(\.env[^/]*|\.npmrc)$|\.(pem|key|p12|pfx|keystore)$/i],
   ["hooks or install script", /^hooks\/|(^|\/)(\.husky|\.githooks)\/|(^|\/)hooks\/[^/]*\.(sh|py|rb|ps1|mjs|cjs)$|(^|\/)install\/.*\.(sh|ps1|bash|py|[cm]?js)$|(^|\/)(pre|post)?(un)?install([._-][^/]*)?\.(sh|ps1|bash|py|[cm]?js)$/i],
+  // Run when somebody opens the folder or commits.
+  ["hooks or install script", /(^|\/)(\.pre-commit-config\.yaml|\.?lefthook(-local)?\.ya?ml|\.devcontainer\.json)$|(^|\/)\.devcontainer\/|(^|\/)\.vscode\/tasks\.json$/i],
 ];
+const SOURCE = /\.([cm]?[jt]sx?|py|rb|go|rs|java|kt|php|cs|swift|vue|svelte|exs?)$/i;
+const LOOKS = new Set("design theme themes color colors colour colours spacing typography style styles".split(" ")); // their "tokens" are no secret
 const BUILD = new RegExp(RUNNER.source, "i");
+
+/** A "tokens" folder that holds stylesheets at the base is a theme, not secrets. */
+function themeFolder(at, path) {
+  const folder = path.match(/^(.*?\/)?tokens\//i)?.[0];
+  return !!folder && at.basePaths().some((f) => f.startsWith(folder) && /\.(s?css|sass|less)$/i.test(f));
+}
 
 /** Why a path is protected, or null. A link gives the file all its names. */
 function protection(at, path, globs) {
@@ -448,7 +461,13 @@ function protection(at, path, globs) {
     if (doc) continue;
     // A folder "hooks" deep in the code holds React hooks, not git or agent hooks.
     if (BUILD.test(name.replace(/(?<=\/)hooks\/(?=.*\.[jt]sx?$)/i, ""))) return "protected: build, test or dependency configuration, scripts or git setup";
-    const words = wordsOf(name), found = PATH_WORDS.find(([, set]) => words.some((w) => set.has(w)));
+    const words = wordsOf(name);
+    if (SOURCE.test(name)) {
+      if (words.some((w, i) => /^apikeys?$/.test(w) || (w === "api" && /^keys?$/.test(words[i + 1])))) return "protected: secrets";
+      if (words.includes("csrf")) return "protected: sessions";
+      if (words.some((w) => /^tokens?$/.test(w)) && !words.some((w) => LOOKS.has(w)) && !TESTS(name) && !themeFolder(at, name)) return "protected: secrets";
+    }
+    const found = PATH_WORDS.find(([, set]) => words.some((w) => set.has(w)));
     if (found) return `protected: ${found[0]}`;
   }
   return needsBase(at, path) ? "instructions for agents or their settings name or import it" : null;
@@ -467,7 +486,9 @@ export const SIGNALS = [
 ];
 const FROM_URL = /<script[^>]+src\s*=\s*["'](https?:)?\/\/|(\bfrom|\bimport\s*\(|^\s*import|@import)\s*["'`(]+https?:\/\//i;
 const ASSET = /\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|woff2?|ttf|otf|eot|mp3|mp4|webm|wav|ogg|pdf)$/i;
-const DOC = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
+const DOC = /\.(md|markdown|txt|rst|adoc)$/i; // not .mdx: it runs code
+// A .txt name is not always prose.
+const prose = (path) => DOC.test(path) && !/(^|\/)(CMakeLists|requirements[^/]*|constraints[^/]*)\.txt$/i.test(path);
 // For the size limits only: more places hold tests here than where a review can be skipped.
 const TESTS = (path) => TEST.test(path) || /(^|\/)(__tests__|__mocks__|__snapshots__)\/|(^|\/)(src\/test|tests?\/(unit|integration|e2e))\/|^(apps|packages)\/[^/]+\/(tests?|e2e)\//.test(path);
 
@@ -521,6 +542,13 @@ export function lane(dir, from, { oldBase, planned, personalPage } = {}) {
   const normal = (why, more) => reasons.push({ lane: "normal", ...more, why });
   const signal = (name, path) => (signals[name] ??= new Set()).add(path);
   const tell = (message, path) => { messages.push(message); sensitive(message, path); };
+  // Prose talks about passwords and payments; only a secret value counts there.
+  const scan = (changed, path) => {
+    for (const [name, res] of SIGNALS) {
+      const used = prose(path) ? res.filter((re) => SECRETS.some(([, s]) => s === re)) : res;
+      if (changed.some((l) => used.some((re) => re.test(l)))) signal(name, path);
+    }
+  };
   try {
     for (const b of bases) if (!isAncestor(repo, b, "HEAD")) sensitive(`cannot decide: the base ${b.slice(0, 12)} is not part of this branch`);
     const rules = bases.map((b) => projectRules(repo, b)), globs = rules.flatMap((r) => r.globs);
@@ -542,21 +570,20 @@ export function lane(dir, from, { oldBase, planned, personalPage } = {}) {
       const modes = [c.oldMode, c.mode];
       if (modes.includes("160000")) sensitive("a submodule, which is a dependency source", path);
       if (modes.includes("120000")) sensitive("a symbolic link", path);
-      if (c.status === "D" && moved.has(c.oldId)) continue;
-      if (c.counted !== false && !TESTS(path) && !DOC.test(path)) result.files++;
-      if (!tree || (c.status === "A" && moved.has(c.id))) continue;
+      // An exact rename: the moved content still gives signals, its lines do not count.
+      const renamed = c.status === "D" ? moved.has(c.oldId) : c.status === "A" && moved.has(c.id);
+      if (renamed && !TESTS(path) && !prose(path)) scan(text.get(`${c.oldId}..${c.id}`) ?? [], path);
+      if (c.status === "D" && renamed) continue;
+      if (c.counted !== false && !TESTS(path) && !prose(path)) result.files++;
+      if (!tree || renamed) continue;
       const changed = text.get(`${c.oldId}..${c.id}`) ?? [];
       if (changed.some((l) => l.includes("\0"))) {
         if (!ASSET.test(path)) sensitive("cannot decide: a binary file that cannot be read", path);
         continue;
       }
-      if (!TESTS(path) && !DOC.test(path)) result.lines += changed.length;
+      if (!TESTS(path) && !prose(path)) result.lines += changed.length;
       if (changed.some((l) => FROM_URL.test(l))) sensitive("a dependency loaded from a URL", path);
-      // Prose talks about passwords and payments; only a secret value counts there.
-      for (const [name, res] of SIGNALS) {
-        const used = DOC.test(path) ? res.filter((re) => SECRETS.some(([, s]) => s === re)) : res;
-        if (changed.some((l) => used.some((re) => re.test(l)))) signal(name, path);
-      }
+      scan(changed, path);
     }
     if (tree) for (const m of dirtyModules(repo, tree)) sensitive("cannot decide: uncommitted changes inside a submodule or nested repository", m);
   } catch (e) {
@@ -680,12 +707,25 @@ export function folderHash(dir, skip = () => false) {
   return h.digest("hex");
 }
 
+/** Files of a plugin checkout or package that other copies lack. ~/.codex also holds the user's own files: each is added only when it is Allye's. */
+function packaged(root) {
+  const text = (p) => { try { return readFileSync(join(root, p), "utf8"); } catch { return ""; } };
+  const named = (p) => { try { return JSON.parse(text(p)).name; } catch { return null; } };
+  const has = (p) => existsSync(join(root, p));
+  const claude = named(".claude-plugin/plugin.json") === "allye";
+  return [
+    ...(claude ? [".claude-plugin/plugin.json", ...(has(".mcp.json") ? [".mcp.json"] : [])] : []),
+    ...(has("templates/git-docs/.allye-templates") || text("templates/git-docs/CLAUDE.md").startsWith("@AGENTS.md") ? ["templates/git-docs"] : []),
+    ...["packages/allye-pi/src/index.ts", ...(named("package.json") === "allye-opencode" ? ["dist"] : [])].filter(has),
+  ];
+}
+
 /** Only Allye's own files under the plugin root. Anything else there, such as a harness history, is not part of the copy. */
 function pluginHash(root) {
   for (const need of ["install/bridge-check.mjs", "skills/bridge"]) if (!existsSync(join(root, need))) throw usage(`blocked: the plugin copy lacks ${need}: ${show(root)}`);
   const named = (dir, name) => (existsSync(join(root, dir)) ? readdirSync(join(root, dir)).filter((n) => name.test(n)).map((n) => `${dir}/${n}`) : []);
   const entries = ["install/bridge-check.mjs", "install/docs-check.mjs", "bootstrap/allye.md", ...named("skills", /^bridge(-|$)/), ...named("agents", /^bridge-.*\.md$/),
-    ...(existsSync(join(root, "hooks/live-report.sh")) ? ["hooks"] : [])];
+    ...(existsSync(join(root, "hooks/live-report.sh")) ? ["hooks"] : []), ...packaged(root)];
   const h = createHash("sha256"), top = realpathSync(root);
   // homes: where a link may lead. None for an entry itself, which may be the installed link to Allye's folder.
   const add = (name, path, homes, above) => {

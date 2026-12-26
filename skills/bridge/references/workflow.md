@@ -1,6 +1,6 @@
 # Bridge workflow
 
-How a spec becomes a reviewed branch. Routes are defined in the Mothership's `SKILL.md` → Routing; this file holds the rules for running them.
+How a spec becomes a reviewed branch. Routes are defined in `classic.md` → Routing; this file holds the rules for running them.
 
 ## Invariants
 

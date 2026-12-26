@@ -12,11 +12,13 @@
 //     "defects": [{"id", "severity": "critical|high|medium|low", "security": false, "type", "file", "lines": [from, to]}]}]}
 // Runs file (template written by prepare next to the key): {"runs": [{"case", "flow", "repetition",
 //   "sessions": ["<session record .jsonl>"]}]}. Subagent records are read from <session>/subagents/.
+//   A role run in a separate session is {"file": "<record>", "role": "<role, as bridge-shield>"}: one hand-off.
 // Prices (USD per million tokens): {"date": "YYYY-MM-DD", "strongModel", "models": {"<model id>":
 //   {"input", "cacheWrite5m", "cacheWrite1h", "cacheRead", "output", "longContext"?: {"above": tokens, ...same rates}}}}
 // Findings (written by a person from the reviewers' answers):
 //   {"runs": [{"case", "flow", "repetition", "lane" (lean only), "findings": [{"file", "line" or "lines", "type"}]}],
 //    "decisions": [{"case", "flow", "repetition", "finding": <index>, "defect": "<id>", "match": true}],
+//      ("match": false without "defect": the finding is none of the planted defects)
 //    "real": [{"task", "project", "lane", "deliveredAt", "seriousFoundByClassicShield": 0,
 //              "seriousFoundWithin7Days": 0, "laneTooLow": false}],
 //    "userSaidYes": false}
@@ -63,6 +65,21 @@ function real(target) {
   return path.join(real(path.dirname(absolute)), path.basename(absolute));
 }
 const inside = (child, parent) => !path.relative(parent, child).split(path.sep).includes('..') && !path.isAbsolute(path.relative(parent, child));
+
+// The agents under test can read the plugin repository and its worktrees: nothing secret or generated goes there.
+function outsidePlugin(out, key, caseFile) {
+  const root = real(path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
+  const listed = spawnSync('git', ['-C', root, 'worktree', 'list', '--porcelain', '-z'], { env: cleanEnv() });
+  const trees = listed.status === 0 ? String(listed.stdout).split('\0').filter((l) => l.startsWith('worktree ')).map((l) => real(l.slice(9))) : [];
+  for (const tree of new Set([root, ...trees])) {
+    for (const [name, target] of [['--out', out], ['--key', key], ['the case file', caseFile]]) {
+      if (!inside(target, tree)) continue;
+      need(target === caseFile && inside(target, path.join(tree, '.allye', 'missions'))
+        && spawnSync('git', ['-C', tree, 'check-ignore', '-q', '--', target], { env: cleanEnv() }).status === 0,
+      `${name} must be outside the plugin repository${target === caseFile ? ', or in its git-ignored .allye/missions/' : ''}`);
+    }
+  }
+}
 
 export function checkCaseSet(cases) {
   const used = cases.filter((c) => !c.spare);
@@ -138,6 +155,7 @@ function buildCopy(source, base, patch, repo) {
 }
 
 export function prepare({ cases: caseFile, out, key, previousKey }) {
+  outsidePlugin(real(out), real(key), real(caseFile));
   const { cases } = readJson(caseFile);
   need(Array.isArray(cases), 'the case file needs a "cases" list');
   checkCaseSet(cases);
@@ -261,9 +279,14 @@ export function measureRun(sessions, prices) {
       costAllStrong += callCost(prices, prices.strongModel, tokens);
     }
   };
-  for (const session of sessions) {
+  for (const entry of sessions) {
+    // A review in a session of its own is marked with its role: one hand-off to that role.
+    const { file: session, role = 'coordinator' } = typeof entry === 'string' ? { file: entry } : entry ?? {};
+    need(typeof session === 'string' && typeof role === 'string' && role, 'a session is a record path, or {"file", "role"}');
     const main = transcript(session);
-    add('coordinator', main.answers);
+    const named = role.replace(/^allye:/, '');
+    add(named, main.answers);
+    if (named !== 'coordinator') handoffs += 1;
     const folder = path.join(session.replace(/\.jsonl$/, ''), 'subagents');
     const files = fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true }).filter((f) => /(^|\/)agent-[^/]+\.(jsonl|meta\.json)$/.test(f)) : [];
     const agents = new Map(); // agent id -> {meta, transcript}
@@ -304,8 +327,18 @@ export function savings(runs) {
   return { classic, classicAllStrong: strong, lean, flowAlone: 1 - lean / classic, flowPlusModels: 1 - lean / strong };
 }
 
-const savingLines = (s) => [
-  `Saving, flow alone (measured): ${percent(s.flowAlone)} — classic $${s.classic.toFixed(2)}, lean $${s.lean.toFixed(2)}`,
+// Roles that ran on other models in one flow than in the other: the difference is not the flow's alone (D-13).
+function mixedRoles(runs) {
+  const models = (flow, role) => [...new Set(runs.filter((r) => r.flow === flow).flatMap((r) => r.roles?.[role]?.models ?? []))].sort().join(' + ');
+  return [...new Set(runs.flatMap((r) => Object.keys(r.roles ?? {})))].sort().flatMap((role) => {
+    const [classic, lean] = FLOWS.map((flow) => models(flow, role));
+    return classic && lean && classic !== lean ? [`${role} (classic ${classic}, lean ${lean})`] : [];
+  });
+}
+
+const savingLines = (s, mixed) => [
+  mixed.length ? `Saving, flow alone: REFUSED, different models for ${mixed.join('; ')}`
+    : `Saving, flow alone (measured): ${percent(s.flowAlone)} — classic $${s.classic.toFixed(2)}, lean $${s.lean.toFixed(2)}`,
   `Saving, flow plus models (ESTIMATE: classic tokens priced on the strong model): ${percent(s.flowPlusModels)} — classic $${s.classicAllStrong.toFixed(2)}, lean $${s.lean.toFixed(2)}`,
   'Costs are API-equivalent, not a bill.',
 ];
@@ -319,10 +352,12 @@ export function measure({ runs: runsFile, prices: priceFile, out }) {
   const seen = new Set();
   const measured = runs.map((run) => {
     need(run.case && FLOWS.includes(run.flow) && run.repetition >= 1, `bad run: ${runKey(run)}`);
-    const sessions = (run.sessions ?? []).map((s) => path.resolve(here, s));
+    const sessions = (run.sessions ?? []).map((s) => (typeof s === 'string' ? path.resolve(here, s)
+      : typeof s?.file === 'string' ? { ...s, file: path.resolve(here, s.file) } : s));
     for (const session of sessions) {
-      need(!seen.has(session), `session record used twice: ${session}`);
-      seen.add(session);
+      const file = session?.file ?? session;
+      need(!seen.has(file), `session record used twice: ${file}`);
+      seen.add(file);
     }
     try {
       return { case: run.case, flow: run.flow, repetition: run.repetition, ...measureRun(sessions, prices) };
@@ -342,7 +377,7 @@ export function measure({ runs: runsFile, prices: priceFile, out }) {
   }
   if (FLOWS.every((flow) => measured.some((r) => r.flow === flow))) {
     const cases = new Set(measured.map((r) => r.case));
-    if ([...cases].every((id) => FLOWS.every((flow) => measured.some((r) => r.case === id && r.flow === flow)))) lines.push(...savingLines(savings(measured)));
+    if ([...cases].every((id) => FLOWS.every((flow) => measured.some((r) => r.case === id && r.flow === flow)))) lines.push(...savingLines(savings(measured), mixedRoles(measured)));
   }
   return { result, lines };
 }
@@ -355,8 +390,11 @@ export function matchRun(defects, run, decisions) {
   const taken = new Set();
   const doubtful = [];
   const mine = decisions.filter((d) => runKey(d) === runKey(run));
+  const dismissed = new Set();
   for (const d of mine) {
-    need(Number.isInteger(d.finding) && run.findings[d.finding] && defects.some((x) => x.id === d.defect) && typeof d.match === 'boolean', `bad decision for ${runKey(run)}`);
+    const none = d.defect === undefined && d.match === false;
+    need(Number.isInteger(d.finding) && run.findings[d.finding] && (none || defects.some((x) => x.id === d.defect)) && typeof d.match === 'boolean', `bad decision for ${runKey(run)}`);
+    if (none) dismissed.add(d.finding);
     if (d.match) {
       need(!taken.has(d.finding), `${runKey(run)}: finding ${d.finding} decided for two defects`);
       found.add(d.defect);
@@ -366,7 +404,10 @@ export function matchRun(defects, run, decisions) {
   const spans = run.findings.map((f) => {
     const lines = f.lines ?? [f.line, f.line];
     need(f.file && f.type && lines.length === 2 && lines.every(Number.isInteger) && lines[1] >= lines[0], `${runKey(run)}: a finding needs file, line or lines, and type`);
-    return { file: f.file.replace(/^\.\//, ''), type: f.type, from: lines[0], to: lines[1] };
+    // An absolute path inside the copy of this run is the same file.
+    const copy = `/${run.case}-${run.flow}-${run.repetition}/repo/`;
+    const file = path.isAbsolute(f.file) && f.file.includes(copy) ? f.file.slice(f.file.indexOf(copy) + copy.length) : f.file;
+    return { file: file.replace(/^\.\//, ''), type: f.type, from: lines[0], to: lines[1] };
   });
   const decided = (finding, defect) => mine.some((d) => d.finding === finding && d.defect === defect);
   const gap = (f, d) => Math.max(0, d.lines[0] - f.to, f.from - d.lines[1]);
@@ -375,12 +416,13 @@ export function matchRun(defects, run, decisions) {
     const defect = defects.find((d) => !found.has(d.id) && !decided(index, d.id) && d.file === f.file && d.type === f.type && gap(f, d) === 0);
     if (defect) { found.add(defect.id); taken.add(index); }
   });
+  // While a planted defect is unfound, a person sees every unmatched finding: it may describe it from elsewhere, as from the caller.
   spans.forEach((f, index) => {
-    if (taken.has(index)) return;
-    for (const d of defects) {
-      if (found.has(d.id) || decided(index, d.id) || d.file !== f.file) continue;
-      if (gap(f, d) === 0 || (d.type === f.type && gap(f, d) <= NEAR_LINES)) doubtful.push({ run: runKey(run), finding: index, defect: d.id });
-    }
+    if (taken.has(index) || dismissed.has(index)) return;
+    const open = defects.filter((d) => !found.has(d.id) && !decided(index, d.id));
+    const near = open.filter((d) => d.file === f.file && (gap(f, d) === 0 || (d.type === f.type && gap(f, d) <= NEAR_LINES)));
+    for (const d of near) doubtful.push({ run: runKey(run), finding: index, defect: d.id });
+    if (!near.length && open.length) doubtful.push({ run: runKey(run), finding: index, defect: null, open: open.map((d) => d.id) });
   });
   return { found, doubtful };
 }
@@ -469,6 +511,7 @@ export function judgeData(key, measures, findings, { stage = 'final', today = ne
   }
 
   const money = savings([...measured.values()]);
+  const mixed = mixedRoles([...measured.values()]);
   const handoffs = LANES.map((lane) => {
     const average = (flow) => mean(key.cases.filter((c) => c.lane === lane).map((c) => mean([...measured.values()].filter((r) => r.case === c.id && r.flow === flow).map((r) => r.handoffs))));
     return { lane, classic: average('classic'), lean: average('lean') };
@@ -479,7 +522,7 @@ export function judgeData(key, measures, findings, { stage = 'final', today = ne
     { name: 'lean found at least what classic found, in every run', ok: behind.length === 0, values: listed(behind) },
     { name: 'no lane too low', ok: tooLow.length === 0, values: listed(tooLow) },
     { name: 'cost fell at least 35% with flow plus models (estimate)', ok: money.flowPlusModels >= 0.35, values: percent(money.flowPlusModels) },
-    { name: 'cost fell with the flow alone', ok: money.flowAlone > 0, values: percent(money.flowAlone) },
+    { name: 'cost fell with the flow alone', ok: mixed.length === 0 && money.flowAlone > 0, values: mixed.length ? `different models for ${mixed.join('; ')}` : percent(money.flowAlone) },
     { name: 'hand-offs fell in every lane', ok: handoffs.every((h) => h.lean < h.classic), values: handoffs.map((h) => `${h.lane} classic ${h.classic.toFixed(1)}, lean ${h.lean.toFixed(1)}`).join('; ') },
   ];
   if (stage === 'final') conditions.push({ name: 'the user said yes', ok: findings.userSaidYes === true, values: String(findings.userSaidYes === true) });
@@ -490,8 +533,8 @@ export function judgeData(key, measures, findings, { stage = 'final', today = ne
     : `${missed.length} misses; ${chances} replay chances`;
   const lines = [
     ...conditions.map((c) => `${c.ok ? 'PASS' : 'FAIL'} ${c.name}: ${c.values}`),
-    ...savingLines(money),
-    ...doubtful.map((d) => `DOUBTFUL, for a person, not counted: ${d.run}, finding ${d.finding}, defect ${d.defect}`),
+    ...savingLines(money, mixed),
+    ...doubtful.map((d) => `DOUBTFUL, for a person, not counted: ${d.run}, finding ${d.finding}, ${d.defect ? `defect ${d.defect}` : `not placed, unfound ${d.open.join(', ')}`}`),
     `Sample: ${key.cases.length} cases, ${sum(key.cases.map((c) => c.defects.length))} planted defects, ${distinct} of them critical or high, ${planned.size} runs, ${real.length} real tasks.`,
     `Limit: ${rate}; repeated runs of one defect are not independent, so the real uncertainty is larger.`,
     'This result does not prove equal quality.',

@@ -20,7 +20,7 @@ For each task, in order:
    - A bug: first a test that shows it.
 3. **Nothing that can run** (text, settings, renames): use the real check from the packet. Do not invent a test.
 4. Update the repository docs that the change makes wrong or that the spec names. Check each documented command against the repository's scripts. Knowledge base pages are never yours. The docs task is yours only if the packet lists its key.
-5. Run the commands of the packet for this task. Green: `tasks.task_submit` with `branch_name`. A command only CI can run does not stop you; list it in `notProven`. Not green: do not submit.
+5. Run this task's commands with narrow tests; a full suite that tasks share runs once, before you return. Green: `tasks.task_submit` with `branch_name`. A command only CI can run does not stop you; list it in `notProven`. Not green: do not submit.
 
 **Stop point:** after the task the packet names, return. Do not start the next one.
 

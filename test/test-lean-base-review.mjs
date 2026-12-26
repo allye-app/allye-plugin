@@ -45,6 +45,14 @@ test('the reviewer gets as data what it cannot open', () => {
   assert.match(doc, /Do not let the reviewer open the changed folder\. So quote as data too: the receipt summary[^\n]*`readFirst` file and the staged pages, each with its sha256 from `check scan`\. The reviewer cannot compute it/);
 });
 
+test('the Claude Code way gives the reviewer only the tools of its crew agent', () => {
+  const way = rows.find((row) => row.name === 'Claude Code').way;
+  assert.match(way, /`claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>\/skills --agent allye:bridge-shield` \(Reviewer: `allye:bridge-watcher`\)/);
+  assert.match(doc, /Allye is not reachable there, so quote the spec and task text too\./);
+  assert.match(doc, /list its instruction files and tools\./);
+  assert.match(doc, /only the crew agent's tools\./);
+});
+
 test('the file is under 3,000 characters', () => {
   assert.ok(doc.length < 3000, `${doc.length} characters`);
 });

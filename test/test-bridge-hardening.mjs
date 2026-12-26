@@ -525,3 +525,21 @@ test("plugin hash: an installed link is followed, a link inside it may not leave
   symlinkSync("nowhere", join(c.root, "skills/bridge/gone"));
   c.refused(/broken link in the plugin copy/);
 });
+
+test("S-08: the plugin hash covers the packaged files that are Allye's, and not the same names of others", (t) => {
+  const c = codex(t);
+  let before = c.value();
+  // As in ~/.codex: the user's own files under these names change nothing.
+  for (const [p, s] of [[".mcp.json", "{}"], [".claude-plugin/plugin.json", '{"name":"mine"}'], ["templates/git-docs/CLAUDE.md", "mine"], ["package.json", '{"name":"mine"}'], ["dist/index.js", "1"]]) {
+    write(c.root, p, s); assert.equal(c.value(), before, p);
+  }
+  const differs = (p, s = "changed\n") => { write(c.root, p, s); const now = c.value(); assert.notEqual(now, before, p); before = now; };
+  differs("packages/allye-pi/src/index.ts");
+  differs(".claude-plugin/plugin.json", '{"name":"allye"}');
+  differs(".claude-plugin/plugin.json", '{"name":"allye","x":1}');
+  differs(".mcp.json");
+  differs("templates/git-docs/CLAUDE.md", "@AGENTS.md\n");
+  differs("templates/git-docs/new.md");
+  differs("package.json", '{"name":"allye-opencode"}');
+  differs("dist/index.js");
+});
