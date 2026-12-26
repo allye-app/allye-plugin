@@ -87,10 +87,12 @@ else {
   const iA = armorerPara.indexOf("Armorer"), iM = armorerPara.indexOf("memory_search");
   if (iM < 0 || iM < iA) fail(`${SKILL}: the Armorer paragraph must place memory_search after Armorer`);
   // Read per mode: every row lists memory.md (inspect and survey still read).
-  const rpm = skill.split("## Read per mode")[1]?.split("## Approvals")[0] ?? "";
+  // The table lives in the classic flow file since ALY-313.
+  const CLASSIC = "skills/bridge/references/classic.md";
+  const rpm = read(CLASSIC).split("## Read per mode")[1]?.split("\n## ")[0] ?? "";
   const rows = rpm.split("\n").filter((l) => l.startsWith("| `"));
-  if (rows.length < 4) fail(`${SKILL}: Read per mode table not found`);
-  for (const row of rows) if (!row.includes("memory.md")) fail(`${SKILL}: Read per mode row must include memory.md: ${row}`);
+  if (rows.length < 4) fail(`${CLASSIC}: Read per mode table not found`);
+  for (const row of rows) if (!row.includes("memory.md")) fail(`${CLASSIC}: Read per mode row must include memory.md: ${row}`);
   // The memory-save retry pointer sits next to the no-blind-retry bullet.
   const retryLine = skill.split("\n").findIndex((l) => l.includes("No blind retry"));
   if (retryLine < 0 || !skill.split("\n").slice(retryLine, retryLine + 2).join("\n").includes("memory.md` §4")) fail(`${SKILL}: a memory.md §4 pointer must follow the no-blind-retry bullet`);
@@ -272,7 +274,7 @@ else {
   const SKILL = "skills/bridge/SKILL.md";
   const WF = "skills/bridge/references/workflow.md";
   const DEL = "skills/bridge/references/delegation.md";
-  for (const file of [ARM, SKILL, WF]) {
+  for (const file of [ARM, SKILL, "skills/bridge/references/classic.md", WF]) {
     const text = read(file);
     for (const re of [/no active team/i, /active team is set/i, /team_switch/, /(missing|no) (default |active )?team[^.\n]*(→|blocked)/i, /ask[s]? (for|which) (a |the )?(default )?team[^.\n]*before/i])
       if (re.test(text)) fail(`${file}: must not block on, or ask for, a missing team before routes (${re})`);
@@ -300,7 +302,7 @@ else {
 
   // BR-08: no crew text treats the whole .allye/ (bare `.allye/` or `.allye/**`) as local state.
   const crew = ["armorer", "copilot", "watcher", "strategist", "pilot", "navigator", "recon", "medic", "shield", "optimizer", "architect", "dispatcher"].map((r) => `skills/bridge-${r}/SKILL.md`);
-  for (const file of [...crew, DEL, SKILL, WF]) {
+  for (const file of [...crew, DEL, SKILL, "skills/bridge/references/classic.md", WF]) {
     read(file).split("\n").forEach((l, i) => {
       if (/\.allye\/(\*\*)?(?![\w.*<])/.test(l)) fail(`${file}:${i + 1}: must name \`.allye/armorer.json\` / \`.allye/missions/**\`, not the whole \`.allye/\``);
     });
