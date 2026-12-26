@@ -285,7 +285,7 @@ test("an ignored instruction file created since the start reopens reviews from t
 
 test("compiled files under a skills folder of ignored build output need no base review, instructions there do", (t) => {
   const r = repo(t, { ".gitignore": "dist/\n" });
-  r.put("dist/modules/skills/skills.service.js", "1"); r.put("dist/modules/agents/a.json", "{}");
+  r.put("dist/modules/skills/skills.service.js", "1"); r.put("dist/modules/agents/a.js.map", "{}");
   assert.deepEqual(since(r.dir, "HEAD", START).ignored, []); assert.equal(since(r.dir, "HEAD", START).baseReview, false);
   for (const p of ["dist/CLAUDE.md", "dist/.claude/skills/a/SKILL.md"]) {
     const b = repo(t, { ".gitignore": "dist/\n" }); b.put(p, "x");
@@ -295,6 +295,8 @@ test("compiled files under a skills folder of ignored build output need no base 
   for (const [p, base, link] of [
     ["dist/skills/a/SKILL.md", {}, true], ["dist/skills/a/SKILL.md", { "CLAUDE.md": "@dist/skills/a/SKILL.md\n" }], ["dist/prompts/system.md", { "CLAUDE.md": "@dist/prompts/system.md\n" }],
     ["dist/skills/hook.js", { ".claude/settings.json": '{"command":"node dist/skills/hook.js"}\n' }], ["dist/skills/b/SKILL.md", { ".claude/settings.json": '{"skills":"./dist/skills"}\n' }], ["skills/build/SKILL.md", {}],
+    ["dist/skills/a/SKILL.md", { ".claude-plugin/plugin.json": '{"skills":"./dist/skills"}\n' }], ["dist/skills/c/SKILL.md", {}], ["packages/a/dist/skills/a/run.js", { "packages/a/.claude/settings.json": '{"command":"node ./dist/skills/a/run.js"}\n' }],
+    ["packages/a/dist/skills/b/run.js", { "packages/a/.claude/settings.json": '{"skills":"./dist/skills"}\n' }], ["agents/build/x.md", {}], ["commands/build/deploy.md", {}], ["agents/build/x.json", {}], ["skills/build/x.js", {}],
   ]) {
     const b = repo(t, { ".gitignore": "dist/\nbuild/\n", ...base });
     if (link) { mkdirSync(join(b.dir, ".claude")); symlinkSync("../dist/skills", join(b.dir, ".claude/skills")); b.commit(); }

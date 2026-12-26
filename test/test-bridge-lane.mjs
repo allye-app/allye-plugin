@@ -326,7 +326,7 @@ test("AC-05: tests and plain documents about a protected topic are normal, not s
   // With the code itself, and for files that do more than test or explain, nothing changes.
   for (const p of [["src/auth/x.ts", "src/auth/x.test.ts"], ["tests/package.json"], ["tests/jest.config.js"], ["tests/.env"], ["tests/seed.sql"], ["tests/AGENTS.md"], ["tests/requirements.txt"], ["scripts/login.test.mjs"],
     ["tests/guards/seed.sql"], ["tests/guards/server.pem"], ["tests/guards/user.entity.ts"], ["infra/guards/a.test.ts"],
-    ["secrets/db_password.txt"], ["tests/secrets/credentials.json"], ["tests/auth/secrets/x.ts"], ["tests/schema.graphql"], ["tests/db/migrations/0001.py"], ["tests/k8s/deployment.yaml"], ["tests/deploy.sh"],
+    ["secrets/db_password.txt"], ["tests/secrets/credentials.json"], ["tests/auth/secrets/x.ts"], ["tests/csrf/secrets/vault.ts"], ["ops/deploy-test.sh"], ["tests/schema.graphql"], ["tests/db/migrations/0001.py"], ["tests/k8s/deployment.yaml"], ["tests/deploy.sh"],
     ["config/roles.txt"], ["packages/crypto/e2e/encrypt.ts"], ["src/auth/test_mode.py"]]) {
     assert.equal(lane(r.dir, r.base, { planned: p }).lane, "sensitive", p.join());
   }

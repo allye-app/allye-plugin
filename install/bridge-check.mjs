@@ -357,11 +357,12 @@ function readBy(at, path, byFolder = true) {
   // A lock file names packages, not files.
   return [...all.keys()].some((f) => !MARKDOWNISH.test(f) && !LOCKFILES.includes(basename(f)) && reads(f)) ? "program" : null;
 }
-/** Build output in a folder that is only called "skills" or "agents": no agent loads it by place, through a link or by name. */
+/** A compiled code file in a folder that is only called "skills" or "agents". Text there always counts: too many settings can load it. */
 function compiled(at, path) {
   const out = path.match(BUILD_OUTPUT);
-  if (!out || LOADED_BY_PLACE.test(path) || INSTRUCTIONS.test(path.slice(0, out.index + 1)) || at.names(path).length > 1) return false;
-  const folder = path.match(/^.*?(^|\/)(skills|agents|commands|prompts|bootstrap)(?=\/)/i)?.[0] ?? path;
+  if (!out || !/\.([cm]?jsx?|d\.[cm]?ts|map|pyc)$/i.test(path) || LOADED_BY_PLACE.test(path) || at.names(path).length > 1) return false;
+  if (INSTRUCTIONS.test(path.slice(0, out.index + 1) + basename(path))) return false; // a skill that is itself called "build"
+  const inside = path.slice(out.index + out[1].length), folder = inside.match(/^.*?\/(skills|agents|commands|prompts|bootstrap)(?=\/)/i)?.[0] ?? inside;
   const texts = [...at.configs(), ...[...at.sources(false)].map((f) => [f, at.files().get(f)])];
   return !texts.some(([file, t]) => t.some((x) => x.includes(folder)) || mentions(file, t, [path], false));
 }
@@ -480,7 +481,7 @@ function protection(at, path, globs) {
     const words = wordsOf(name);
     if (SOURCE.test(name)) {
       if (words.some((w, i) => /^apikeys?$/.test(w) || (w === "api" && /^keys?$/.test(words[i + 1])))) { add("protected: secrets"); continue; }
-      if (words.includes("csrf")) { add("protected: sessions"); continue; }
+      if (words.includes("csrf")) add("protected: sessions");
       if (words.some((w) => /^tokens?$/.test(w)) && !words.some((w) => LOOKS.has(w)) && !TESTS(name) && !themeFolder(at, name)) { add("protected: secrets"); continue; }
     }
     for (const [name_, set] of PATH_WORDS) if (words.some((w) => set.has(w))) add(`protected: ${name_}`);
@@ -507,7 +508,7 @@ const DOC = /\.(md|markdown|txt|rst|adoc)$/i; // not .mdx: it runs code
 const prose = (path) => DOC.test(path) && !/(^|\/)(CMakeLists|requirements[^/]*|constraints[^/]*)\.txt$/i.test(path);
 // For the size limits only: more places hold tests here than where a review can be skipped.
 // Protection asks more than the size limits: a test by its name, or code in a folder that holds only tests.
-const TEST_NAME = /[._-](test|spec)\.([cm]?[jt]sx?|py|rb|sh)$|_test\.(go|py|rb)$|(^|\/)spec\/.*_spec\.rb$/;
+const TEST_NAME = /[._-](test|spec)\.([cm]?[jt]sx?|py|rb)$|[._](test|spec)\.sh$|_test\.(go|py|rb)$|(^|\/)spec\/.*_spec\.rb$/;
 const TEST_FOLDER = /^(tests?|__tests__)\/|(^|\/)(__tests__|__mocks__|__snapshots__)\/|(^|\/)(src\/test|tests?\/(unit|integration|e2e))\/|^(apps|packages)\/[^/]+\/tests?\//;
 /** The file only tests or explains a topic. Test data for secrets, schemas and deploy can be the real thing, so there only the name counts. */
 const onlyAbout = (path, topic) => TEST_NAME.test(path) || /\.(md|markdown|rst|adoc)$/i.test(path) ||
