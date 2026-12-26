@@ -284,7 +284,7 @@ test("an ignored instruction file created since the start reopens reviews from t
 });
 
 test("compiled files under a skills folder of ignored build output need no base review, instructions there do", (t) => {
-  const r = repo(t, { ".gitignore": "dist/\n" });
+  const r = repo(t, { ".gitignore": "dist/\n", "src/modules/skills/skills.controller.ts": 'import { S } from "./skills.service.js";\n', "src/modules/skills/skills.service.ts": "1\n" });
   r.put("dist/modules/skills/skills.service.js", "1"); r.put("dist/modules/agents/a.js.map", "{}");
   assert.deepEqual(since(r.dir, "HEAD", START).ignored, []); assert.equal(since(r.dir, "HEAD", START).baseReview, false);
   for (const p of ["dist/CLAUDE.md", "dist/.claude/skills/a/SKILL.md"]) {

@@ -363,7 +363,7 @@ function compiled(at, path) {
   if (!out || !/\.([cm]?jsx?|d\.[cm]?ts|map|pyc)$/i.test(path) || LOADED_BY_PLACE.test(path) || at.names(path).length > 1) return false;
   if (INSTRUCTIONS.test(path.slice(0, out.index + 1) + basename(path))) return false; // a skill that is itself called "build"
   const inside = path.slice(out.index + out[1].length), folder = inside.match(/^.*?\/(skills|agents|commands|prompts|bootstrap)(?=\/)/i)?.[0] ?? inside;
-  const texts = [...at.configs(), ...[...at.sources(false)].map((f) => [f, at.files().get(f)])];
+  const texts = [...at.configs(), ...[...at.sources(false)].filter((f) => !SOURCE.test(f) || LOADED_BY_PLACE.test(f) || AGENT_HOOKS.test(f)).map((f) => [f, at.files().get(f)])]; // product code in a "skills" module imports its neighbours
   return !texts.some(([file, t]) => t.some((x) => x.includes(folder)) || mentions(file, t, [path], false));
 }
 /** Instructions for agents: by place, through a link, or named or imported by one. A folder mention is not enough,
