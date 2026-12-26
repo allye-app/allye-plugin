@@ -319,12 +319,15 @@ test("S-06: a theme tokens folder and test files are no secret; a stylesheet add
 
 test("AC-05: tests and plain documents about a protected topic are normal, not sensitive", (t) => {
   const r = repo(t);
-  for (const p of ["src/test/unit/login.spec.ts", "tests/auth/session.ts", "src/guards/roles.test.ts", "src/payments/__tests__/refund.ts", "notes/auth.txt"]) {
+  for (const p of ["src/test/unit/login.spec.ts", "tests/auth/session.ts", "src/guards/roles.test.ts", "src/payments/__tests__/refund.ts", "tests/unit/auth/x.go", "src/guards/README.md", "notes/auth.rst"]) {
     const x = lane(r.dir, r.base, { planned: [p] });
     assert.equal(x.lane, "normal", `${p}: ${why(x)}`);
   }
   // With the code itself, and for files that do more than test or explain, nothing changes.
-  for (const p of [["src/auth/x.ts", "src/auth/x.test.ts"], ["tests/package.json"], ["tests/jest.config.js"], ["tests/.env"], ["tests/seed.sql"], ["tests/AGENTS.md"], ["tests/requirements.txt"], ["scripts/login.test.mjs"]]) {
+  for (const p of [["src/auth/x.ts", "src/auth/x.test.ts"], ["tests/package.json"], ["tests/jest.config.js"], ["tests/.env"], ["tests/seed.sql"], ["tests/AGENTS.md"], ["tests/requirements.txt"], ["scripts/login.test.mjs"],
+    ["tests/guards/seed.sql"], ["tests/guards/server.pem"], ["tests/guards/user.entity.ts"], ["infra/guards/a.test.ts"],
+    ["secrets/db_password.txt"], ["tests/secrets/credentials.json"], ["tests/auth/secrets/x.ts"], ["tests/schema.graphql"], ["tests/db/migrations/0001.py"], ["tests/k8s/deployment.yaml"], ["tests/deploy.sh"],
+    ["config/roles.txt"], ["packages/crypto/e2e/encrypt.ts"], ["src/auth/test_mode.py"]]) {
     assert.equal(lane(r.dir, r.base, { planned: p }).lane, "sensitive", p.join());
   }
 });
@@ -336,6 +339,10 @@ test("AC-05, AC-06: a test that the project protects or that agent settings run 
   const l = repo(t, { "tests/x.ts": "1\n" }); mkdirSync(join(l.dir, "src/auth"), { recursive: true }); symlinkSync("../../tests/x.ts", join(l.dir, "src/auth/x.ts"));
   const linked = l.commit(); l.put("tests/x.ts", "2\n");
   assert.equal(lane(l.dir, linked).lane, "sensitive");
+  for (const [file, link, to] of [["tests/auth.ts", "src/server.ts", "../tests/auth.ts"], ["tests/auth/x.ts", "src/lib", "../tests/auth"], ["notes/auth.rst", "src/page.ts", "../notes/auth.rst"]]) {
+    const n = repo(t, { [file]: "1\n" }); symlinkSync(to, join(n.dir, link)); const from = n.commit(); n.put(file, "2\n");
+    assert.equal(lane(n.dir, from).lane, "sensitive", link);
+  }
   // Code moved into a test folder: its old path still counts.
   assert.equal(after(t, (r) => { mkdirSync(join(r.dir, "tests")); r.git("mv", "src/auth.ts", "tests/auth.ts"); }, { "src/auth.ts": "1\n" }).lane, "sensitive");
 });

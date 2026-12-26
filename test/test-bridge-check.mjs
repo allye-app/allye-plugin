@@ -291,6 +291,16 @@ test("compiled files under a skills folder of ignored build output need no base 
     const b = repo(t, { ".gitignore": "dist/\n" }); b.put(p, "x");
     assert.equal(since(b.dir, "HEAD", START).baseReview, true, p);
   }
+  // Loaded in another way: a link, an import, agent settings, or a skill that is itself called "build".
+  for (const [p, base, link] of [
+    ["dist/skills/a/SKILL.md", {}, true], ["dist/skills/a/SKILL.md", { "CLAUDE.md": "@dist/skills/a/SKILL.md\n" }], ["dist/prompts/system.md", { "CLAUDE.md": "@dist/prompts/system.md\n" }],
+    ["dist/skills/hook.js", { ".claude/settings.json": '{"command":"node dist/skills/hook.js"}\n' }], ["dist/skills/b/SKILL.md", { ".claude/settings.json": '{"skills":"./dist/skills"}\n' }], ["skills/build/SKILL.md", {}],
+  ]) {
+    const b = repo(t, { ".gitignore": "dist/\nbuild/\n", ...base });
+    if (link) { mkdirSync(join(b.dir, ".claude")); symlinkSync("../dist/skills", join(b.dir, ".claude/skills")); b.commit(); }
+    b.put(p, "x"); const x = since(b.dir, "HEAD", START);
+    assert.deepEqual(x.reviews, BOTH, p); assert.equal(x.baseReview, true, p);
+  }
 });
 
 // --- scan (AC-30) -----------------------------------------------------------

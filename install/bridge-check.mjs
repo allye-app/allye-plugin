@@ -357,6 +357,14 @@ function readBy(at, path, byFolder = true) {
   // A lock file names packages, not files.
   return [...all.keys()].some((f) => !MARKDOWNISH.test(f) && !LOCKFILES.includes(basename(f)) && reads(f)) ? "program" : null;
 }
+/** Build output in a folder that is only called "skills" or "agents": no agent loads it by place, through a link or by name. */
+function compiled(at, path) {
+  const out = path.match(BUILD_OUTPUT);
+  if (!out || LOADED_BY_PLACE.test(path) || INSTRUCTIONS.test(path.slice(0, out.index + 1)) || at.names(path).length > 1) return false;
+  const folder = path.match(/^.*?(^|\/)(skills|agents|commands|prompts|bootstrap)(?=\/)/i)?.[0] ?? path;
+  const texts = [...at.configs(), ...[...at.sources(false)].map((f) => [f, at.files().get(f)])];
+  return !texts.some(([file, t]) => t.some((x) => x.includes(folder)) || mentions(file, t, [path], false));
+}
 /** Instructions for agents: by place, through a link, or named or imported by one. A folder mention is not enough,
  * and naming a file that decides what a command runs does not make it an instruction. */
 const forAgents = (at, path) => at.names(path).some((n) => INSTRUCTIONS.test(n)) ||
@@ -389,7 +397,7 @@ export function since(dir, from, started) {
   const ancestor = isAncestor(repo, base, "HEAD");
   const now = ancestor ? point(repo) : { head: line(repo, "rev-parse", "HEAD"), tree: "HEAD" };
   const at = view(repo, base, now.tree);
-  const agentFiles = ignored.filter((p) => LOADED_BY_PLACE.test(p) || (!BUILD_OUTPUT.test(p) && INSTRUCTIONS.test(p)) || (!BUILD_OUTPUT.test(p) && (RUNNER.test(p) || (MARKDOWNISH.test(p) && readBy(at, p) === "agents"))));
+  const agentFiles = ignored.filter((p) => (INSTRUCTIONS.test(p) && !compiled(at, p)) || (!BUILD_OUTPUT.test(p) && (RUNNER.test(p) || (MARKDOWNISH.test(p) && readBy(at, p) === "agents"))));
   const ignoredForAgents = agentFiles.some((p) => needsBase(at, p));
   if (!ancestor) return { from: base, changed: null, reviews: ["reviewer", "security"], baseReview: true, why: "the reviewed commit is not part of this branch", ignored: agentFiles };
   const found = changes(repo, base, now.tree), content = blobs(repo, found.flatMap((c) => [c.oldId, c.id]).filter((id) => !/^0+$/.test(id)));
@@ -455,27 +463,27 @@ function themeFolder(at, path) {
  * A test or plain document that only has the topic in its name is "normal": it does not change what the product does. */
 function protection(at, path, globs) {
   const sensitive = (why) => ({ lane: "sensitive", why });
-  let topic = null; // the first name that only has a protected topic
+  const about = (why) => (at.names(path).every((n) => onlyAbout(n, why)) ? { lane: "normal", why } : sensitive(why));
+  let topic = null;
+  const add = (why) => { const x = about(why); if (!topic || x.lane === "sensitive") topic = x; };
   for (const name of at.names(path)) {
-    const about = (why) => { if (topic?.lane !== "sensitive") topic = TESTS(name) || prose(name) ? topic ?? { lane: "normal", why } : sensitive(why); };
     const doc = /\.(md|markdown)$/i.test(name); // a page about sign-in is not sign-in code
     if (matches(name.toLowerCase(), globs, true)) return sensitive(`a path protected by ${BRIDGE}`);
     if (LOCKFILES.includes(basename(name).toLowerCase())) return sensitive("a dependency lock file");
-    const rule = PROTECTED.find(([, re]) => re.test(name));
-    if (rule && rule[0] !== "permissions") return sensitive(`protected: ${rule[0]}`);
+    const rules = PROTECTED.filter(([, re]) => re.test(name)), rule = rules.find(([topic_]) => topic_ !== "permissions");
+    if (rule) return sensitive(`protected: ${rule[0]}`);
     if (INSTRUCTIONS.test(name) || AGENT_HOOKS.test(name)) return sensitive("instructions or configuration for agents");
+    if (rules.length) add("protected: permissions");
     if (doc) continue;
     // A folder "hooks" deep in the code holds React hooks, not git or agent hooks.
     if (BUILD.test(name.replace(/(?<=\/)hooks\/(?=.*\.[jt]sx?$)/i, ""))) return sensitive("protected: build, test or dependency configuration, scripts or git setup");
-    if (rule) { about(`protected: ${rule[0]}`); continue; }
     const words = wordsOf(name);
     if (SOURCE.test(name)) {
-      if (words.some((w, i) => /^apikeys?$/.test(w) || (w === "api" && /^keys?$/.test(words[i + 1])))) { about("protected: secrets"); continue; }
-      if (words.includes("csrf")) { about("protected: sessions"); continue; }
-      if (words.some((w) => /^tokens?$/.test(w)) && !words.some((w) => LOOKS.has(w)) && !TESTS(name) && !themeFolder(at, name)) { about("protected: secrets"); continue; }
+      if (words.some((w, i) => /^apikeys?$/.test(w) || (w === "api" && /^keys?$/.test(words[i + 1])))) { add("protected: secrets"); continue; }
+      if (words.includes("csrf")) { add("protected: sessions"); continue; }
+      if (words.some((w) => /^tokens?$/.test(w)) && !words.some((w) => LOOKS.has(w)) && !TESTS(name) && !themeFolder(at, name)) { add("protected: secrets"); continue; }
     }
-    const found = PATH_WORDS.find(([, set]) => words.some((w) => set.has(w)));
-    if (found) about(`protected: ${found[0]}`);
+    for (const [name_, set] of PATH_WORDS) if (words.some((w) => set.has(w))) add(`protected: ${name_}`);
   }
   if (topic?.lane === "sensitive") return topic;
   return needsBase(at, path) ? sensitive("instructions for agents or their settings name or import it") : topic;
@@ -498,6 +506,12 @@ const DOC = /\.(md|markdown|txt|rst|adoc)$/i; // not .mdx: it runs code
 // A .txt name is not always prose.
 const prose = (path) => DOC.test(path) && !/(^|\/)(CMakeLists|requirements[^/]*|constraints[^/]*)\.txt$/i.test(path);
 // For the size limits only: more places hold tests here than where a review can be skipped.
+// Protection asks more than the size limits: a test by its name, or code in a folder that holds only tests.
+const TEST_NAME = /[._-](test|spec)\.([cm]?[jt]sx?|py|rb|sh)$|_test\.(go|py|rb)$|(^|\/)spec\/.*_spec\.rb$/;
+const TEST_FOLDER = /^(tests?|__tests__)\/|(^|\/)(__tests__|__mocks__|__snapshots__)\/|(^|\/)(src\/test|tests?\/(unit|integration|e2e))\/|^(apps|packages)\/[^/]+\/tests?\//;
+/** The file only tests or explains a topic. Test data for secrets, schemas and deploy can be the real thing, so there only the name counts. */
+const onlyAbout = (path, topic) => TEST_NAME.test(path) || /\.(md|markdown|rst|adoc)$/i.test(path) ||
+  (TEST_FOLDER.test(path) && (SOURCE.test(path) || /\.snap$/.test(path)) && !/secrets|migrations|schemas|deploy/.test(topic));
 const TESTS = (path) => TEST.test(path) || /(^|\/)(__tests__|__mocks__|__snapshots__)\/|(^|\/)(src\/test|tests?\/(unit|integration|e2e))\/|^(apps|packages)\/[^/]+\/(tests?|e2e)\//.test(path);
 
 /** .allye/bridge.json of a base commit: it can only add protection (D-01). The working folder is never read. */
