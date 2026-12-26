@@ -76,7 +76,13 @@ test("AC-05: paths that only look protected stay small", (t) => {
 
 test("AC-05: a document that instructions name or import, and a script agent settings run, are protected", (t) => {
   const files = { "CLAUDE.md": "See docs/one.md\n", "docs/one.md": "then two.md\n", "docs/two.md": "words\n", ".claude/settings.json": '{"command":"tools/guard.sh"}\n', "tools/guard.sh": "1\n", "docs/other.md": "words\n" };
-  for (const p of ["docs/one.md", "docs/two.md", "tools/guard.sh"]) assert.equal(after(t, write(p, "new\n"), files).lane, "sensitive", p);
+  assert.equal(after(t, write("tools/guard.sh", "new\n"), files).lane, "sensitive");
+  // Only named: read on demand, so normal. Imported, also through another page, or named by settings: part of the instructions.
+  for (const p of ["docs/one.md", "docs/two.md"]) assert.equal(after(t, write(p, "new\n"), files).lane, "normal", p);
+  const loaded = { "CLAUDE.md": "Rules: @docs/one.md\n", "docs/one.md": "@./two.md and @/docs/root.md.\n", "docs/two.md": "words\n", "docs/root.md": "words\n", "docs/set.md": "words\n", ".claude/settings.json": '{"instructions":["docs/set.md"]}\n' };
+  for (const p of ["docs/one.md", "docs/two.md", "docs/root.md", "docs/set.md", "CLAUDE.md"]) assert.equal(after(t, write(p, "new\n"), loaded).lane, "sensitive", p);
+  // A script or data file that instructions name stays strict.
+  assert.equal(after(t, write("tools/run.sh", "2\n"), { "AGENTS.md": "Run tools/run.sh\n", "tools/run.sh": "1\n" }).lane, "sensitive");
   assert.equal(after(t, write("docs/other.md", "new words\n"), files).lane, "small");
 });
 

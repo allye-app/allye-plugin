@@ -264,6 +264,10 @@ test("tests only: the Reviewer; Security too when an existing test is changed, r
   assert.deepEqual(reviews(t, "test/old.test.js", "2\n", old), BOTH);
   assert.deepEqual(step(t, old, (r) => unlinkSync(join(r.dir, "test/old.test.js"))).reviews, BOTH);
   assert.deepEqual(step(t, old, (r) => r.git("mv", "test/old.test.js", "test/renamed.test.js")).reviews, BOTH);
+  // Only new lines in an existing test: nothing that was proven is lost. A new skip still counts.
+  assert.deepEqual(reviews(t, "test/a.test.js", "test('a')\ntest('b')\n", { "test/a.test.js": "test('a')\n" }), ["reviewer"]);
+  assert.deepEqual(reviews(t, "test/a.test.js", "test('a')\ntest.skip('b')\n", { "test/a.test.js": "test('a')\n" }), BOTH);
+  assert.deepEqual(reviews(t, "test/a.test.js", "test.skip('old')\ntest('b')\n", { "test/a.test.js": "test.skip('old')\n" }), ["reviewer"]);
 });
 
 test("anything else or unclear reopens every review", (t) => {

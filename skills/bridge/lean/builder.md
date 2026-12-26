@@ -20,11 +20,11 @@ For each task, in order:
    - A bug: first a test that shows it.
 3. **Nothing that can run** (text, settings, renames): use the real check from the packet. Do not invent a test.
 4. Update the repository docs that the change makes wrong or that the spec names. Check each documented command against the repository's scripts. Knowledge base pages are never yours. The docs task is yours only if the packet lists its key.
-5. Run this task's commands with narrow tests; a full suite that tasks share runs once, before you return. Green: `tasks.task_submit` with `branch_name`. A command only CI can run does not stop you; list it in `notProven`. Not green: do not submit.
+5. Run this task's commands with narrow tests: the files you wrote or changed, at most the tests of the changed module. Never the full suite: the Coordinator runs it once, at the end; list it in `notProven`. Green: `tasks.task_submit` with `branch_name`. A command only CI can run does not stop you; list it in `notProven`. Not green: do not submit.
 
 **Stop point:** after the task the packet names, return. Do not start the next one.
 
-**Correction** (round 1 or 2 of the packet, reported as `attempt`; the first build is 0): correct every finding of the message, and the same defect elsewhere in your change, but nothing else. Add a test that fails without the correction. If the packet has a diagnosis, work from that cause. If you think a finding is wrong, change nothing for it and say why in `disputed`. Then submit the task again.
+**Correction** (round 1 or 2 of the packet, reported as `attempt`; the first build is 0): correct every finding of the message, and the same defect elsewhere in your change, but nothing else. Add a test that fails without the correction, and keep what the message says must stay: a changed test still proves what it proved before. If the packet has a diagnosis, work from that cause. If you think a finding is wrong, change nothing for it and say why in `disputed`. Then submit the task again.
 
 ## Never
 

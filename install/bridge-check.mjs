@@ -366,6 +366,17 @@ function compiled(at, path) {
   const texts = [...at.configs(), ...[...at.sources(false)].filter((f) => !SOURCE.test(f) || LOADED_BY_PLACE.test(f) || AGENT_HOOKS.test(f)).map((f) => [f, at.files().get(f)])]; // product code in a "skills" module imports its neighbours
   return !texts.some(([file, t]) => t.some((x) => x.includes(folder)) || mentions(file, t, [path], false));
 }
+/** Pages that instructions load by themselves: "@docs/rules.md", chains included, from the file's folder or the root. */
+function imported(at) {
+  const all = at.files(), found = new Set(), queue = [...all.keys()].filter((f) => at.names(f).some((n) => INSTRUCTIONS.test(n)));
+  for (const file of queue) for (const text of all.get(file)) for (const [, ref] of text.matchAll(/(?<![\w@.`])@((?:\.{0,2}\/)?[\w./-]+)/g)) {
+    for (const path of [posix.normalize(posix.join(posix.dirname(file), ref)), posix.normalize(ref.replace(/^\//, ""))].map((x) => x.replace(/[.]+$/, ""))) {
+      const real = all.has(path) ? path : [...all.keys()].find((f) => at.names(f).includes(path));
+      if (real && !found.has(real)) { found.add(real); queue.push(real); }
+    }
+  }
+  return found;
+}
 /** Instructions for agents: by place, through a link, or named or imported by one. A folder mention is not enough,
  * and naming a file that decides what a command runs does not make it an instruction. */
 const forAgents = (at, path) => at.names(path).some((n) => INSTRUCTIONS.test(n)) ||
@@ -407,8 +418,11 @@ export function since(dir, from, started) {
   const dirty = dirtyModules(repo, now.tree), rewritten = filtered(repo, found.map((c) => c.path), started);
   const all = dirty.length || rewritten.length || agentFiles.length || changed.some((c) => c.kind === "code");
   const tests = found.filter((_, i) => changed[i].kind === "tests");
-  // Security looks at tests again when an existing test changed or left, or a new one skips tests.
-  const weakened = tests.some((c) => c.status !== "A" || /\.(skip|only|todo)\b|@(pytest\.mark\.)?skip|\bt\.Skip/.test(blob(repo, c.id).toString()));
+  // Security looks at tests again when an existing test lost or changed a line, left, or when a test is newly skipped.
+  const SKIPS = /\.(skip|only|todo|skipIf|runIf|fails)\b|\b(xit|xdescribe|xtest)\b|@(pytest\.mark\.)?skip|\bt\.Skip/g;
+  const skips = (id) => (/^0+$/.test(id) ? 0 : (blob(repo, id).toString().match(SKIPS) ?? []).length);
+  const lost = tests.length ? removedLines(repo, base, now.tree) : new Set();
+  const weakened = tests.some((c) => c.status === "D" || lost.has(c.path) || c.oldMode !== c.mode && c.status !== "A" || skips(c.id) > skips(c.oldId));
   const reviews = all || weakened ? ["reviewer", "security"] : tests.length ? ["reviewer"] : [];
   const baseReview = ignoredForAgents || found.some((c) => needsBase(at, c.path));
   return { from: base, head: now.head, tree: now.tree, changed, reviews, baseReview, ignored: agentFiles, dirty, filtered: rewritten };
@@ -486,8 +500,10 @@ function protection(at, path, globs) {
     }
     for (const [name_, set] of PATH_WORDS) if (words.some((w) => set.has(w))) add(`protected: ${name_}`);
   }
-  if (topic?.lane === "sensitive") return topic;
-  return needsBase(at, path) ? sensitive("instructions for agents or their settings name or import it") : topic;
+  if (topic?.lane === "sensitive" || !needsBase(at, path)) return topic;
+  // A page that instructions only name is read on demand. One they import, or that settings name, is part of them.
+  const onlyNamed = at.names(path).every((n) => /\.(md|markdown)$/i.test(n)) && !imported(at).has(path) && !at.configs().some(([file, texts]) => file !== path && mentions(file, texts, at.names(path), false));
+  return onlyNamed ? { lane: "normal", why: "a page that instructions for agents name" } : sensitive("instructions for agents or their settings name or import it");
 }
 
 // Signals in added or removed lines: a dropped check counts like a new one.
@@ -546,6 +562,12 @@ function diffLines(repo, base, tree) {
     if (ids) found.set(`${ids[1]}..${ids[2]}`, at < 0 ? [] : part.slice(at).split("\n").filter((l) => /^[+-]/.test(l)).map((l) => l.slice(1)));
   }
   return found;
+}
+
+/** Changed files that lost a line; a binary file counts too. */
+function removedLines(repo, base, tree) {
+  const out = list(git(repo, ["diff-tree", "-r", "-z", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", base, tree]));
+  return new Set(out.map((e) => e.split(/\t(.*)\t([^]*)/)).filter(([, removed]) => removed !== "0").map((e) => e[2]));
 }
 
 /** The planned paths, checked like changed ones, with the files of the base that a folder or pattern names. */
