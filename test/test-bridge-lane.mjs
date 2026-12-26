@@ -81,6 +81,22 @@ test("AC-05: a document that instructions name or import, and a script agent set
   for (const p of ["docs/one.md", "docs/two.md"]) assert.equal(after(t, write(p, "new\n"), files).lane, "normal", p);
   const loaded = { "CLAUDE.md": "Rules: @docs/one.md\n", "docs/one.md": "@./two.md and @/docs/root.md.\n", "docs/two.md": "words\n", "docs/root.md": "words\n", "docs/set.md": "words\n", ".claude/settings.json": '{"instructions":["docs/set.md"]}\n' };
   for (const p of ["docs/one.md", "docs/two.md", "docs/root.md", "docs/set.md", "CLAUDE.md"]) assert.equal(after(t, write(p, "new\n"), loaded).lane, "sensitive", p);
+  // Loaded without a request in other ways; the page is also named in AGENTS.md, which alone would be normal.
+  const rows = [
+    ["docs/instru\u00e7\u00f5es.md", { "CLAUDE.md": "@docs/instru\u00e7\u00f5es.md\n" }], ["docs/c++.md", { "CLAUDE.md": "@docs/c++.md\n" }], ["docs/rules.md", { "CLAUDE.md": "@~/repo/docs/rules.md\n" }], ["docs/rules.md", { "CLAUDE.md": "@Docs/Rules.md\n" }],
+    ["docs/rules.md", { ".claude/hooks/start.sh": "cat docs/rules.md\n" }], ["docs/rules.md", { "hooks/start.sh": "cat docs/rules.md\n" }], ["docs/rules.md", { ".claude/commands/a.md": "Run !`cat docs/rules.md` first\n" }],
+    ["docs/rules.md", { ".opencode/opencode.json": '{"instructions":["docs/*.md"]}\n' }], ["docs/rules.md", { "opencode.json": '{"instructions":["docs/rules.md"]}\n' }], ["docs/rules.md", { ".gemini/settings.json": '{"contextFileName":"docs/rules.md"}\n' }], ["docs/rules.md", { ".cursor/rules/a.mdc": "mdc:docs/rules.md\n" }],
+  ];
+  for (const [p, by] of rows) {
+    const x = after(t, write(p, "new\n"), { "AGENTS.md": `See ${p}\n`, [p]: "words\n", ...by });
+    assert.equal(x.lane, "sensitive", `${p} ${JSON.stringify(by)}`);
+  }
+  const l = repo(t, { "AGENTS.md": "See docs/rules.md\n", "docs/rules.md": "words\n", ".gitignore": "CLAUDE.local.md\n" });
+  l.put("CLAUDE.local.md", "@docs/rules.md\n"); l.put("docs/rules.md", "new\n"); assert.equal(lane(l.dir, l.base).lane, "sensitive");
+  // A linked CLAUDE.md, and a code span, which is no import.
+  const k = repo(t, { "shared/claude.txt": "@rules.md\n", "sub/rules.md": "words\n", "AGENTS.md": "See sub/rules.md\n" }); symlinkSync("../shared/claude.txt", join(k.dir, "sub/CLAUDE.md"));
+  const from = k.commit(); k.put("sub/rules.md", "new\n"); assert.equal(lane(k.dir, from).lane, "sensitive");
+  assert.equal(after(t, write("docs/rules.md", "new\n"), { "AGENTS.md": "Write `@docs/rules.md` to load docs/rules.md\n", "docs/rules.md": "words\n" }).lane, "normal");
   // A script or data file that instructions name stays strict.
   assert.equal(after(t, write("tools/run.sh", "2\n"), { "AGENTS.md": "Run tools/run.sh\n", "tools/run.sh": "1\n" }).lane, "sensitive");
   assert.equal(after(t, write("docs/other.md", "new words\n"), files).lane, "small");
@@ -351,4 +367,11 @@ test("AC-05, AC-06: a test that the project protects or that agent settings run 
   }
   // Code moved into a test folder: its old path still counts.
   assert.equal(after(t, (r) => { mkdirSync(join(r.dir, "tests")); r.git("mv", "src/auth.ts", "tests/auth.ts"); }, { "src/auth.ts": "1\n" }).lane, "sensitive");
+});
+
+test("NFR-03: many skills modules with imports do not slow the lane down", (t) => {
+  const files = { "AGENTS.md": "See docs/a.md\n", "docs/a.md": "words\n" };
+  for (let i = 0; i < 2000; i++) files[`src/m${i % 40}/skills/f${i}.ts`] = `import a from "@scope/p${i}";\nimport b from "@scope/q${i}";\n`;
+  const r = repo(t, files); for (const p of ["docs/a.md", "docs/b.md", "docs/c.md"]) r.put(p, "new\n");
+  const start = Date.now(); assert.equal(lane(r.dir, r.base).lane, "normal"); assert.ok(Date.now() - start < 5000, `${Date.now() - start} ms`);
 });

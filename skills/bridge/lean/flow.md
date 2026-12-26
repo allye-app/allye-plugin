@@ -27,7 +27,7 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
 | Normal | Planner; plan check by Reviewer | check, Reviewer and Security | also `SHIELD_CLEAR` | 14 |
 | Sensitive | Planner; plan check by Reviewer and Security | as Normal, plus Security at stop points | also `SHIELD_CLEAR` | 22 |
 
-- The lane is the strictest of script, your judgment and any reviewer. Doubt means stricter. It never goes down. The Builder never sets it.
+- The lane is the strictest of script, your judgment and any reviewer. Doubt means stricter. It never goes down.
 - In Small the Reviewer answers yes or no, with file and line, for each topic of the script's `checklist`. A yes, gap or doubt raises the lane.
 - **The lane rises:** record why, stop the current step, say so. Before coding, run the plan checks of the new lane. After coding, its reviewers check spec and change together. A Small spec approved by §5's question needs the user's yes again.
 
@@ -62,13 +62,13 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
    - Write the order in the task notes. Remove order-only dependencies, also the docs task's (`tasks.task_update remove_depends_on`, nothing else; record it). Keep one only where a task waits for a separately checked one: groups, each checked before the next.
    - Commands run scripts you inspected here, without a shell; others need the user's yes.
    - Missing tasks or uncovered criterion: the Planner, phase `tasks`, proposes, the user says yes, you create.
-5. **Check the plan** (Small skips it) with the lane's reviewers, phase `plan`, in parallel. Skip if logged for this lane and spec version. Findings: one message to the Planner, phase `correct`; reviewers with a corrected medium or higher finding again; at most 2 rounds. Only low findings: correct, no second look. Critical or high still open: the user changes the spec or stops, never accepts them. Log the check only when none is open. A spec change needs the user's yes, `specs.spec_update`, this step again (not for low-only corrections: the logged check covers the new version) and, if `approved`, new approval.
+5. **Check the plan** (Small skips it) with the lane's reviewers, phase `plan`, in parallel. Skip if logged for this lane and spec version. Findings: one message to the Planner, phase `correct`; reviewers with a corrected or disputed medium or higher finding again; at most 2 rounds. Only low findings: correct, no second look. Critical or high still open: the user changes the spec or stops, never accepts them. Log the check only when none is open. A spec change needs the user's yes, `specs.spec_update`, this step again (not for low-only corrections: the logged check covers the new version) and, if `approved`, new approval.
 6. **Fix the frame.** Branch from the base: `bridge/<lowercase spec key>-<2 to 5 words>`, or the repo's rule. Write criteria, commands, allowed paths and limits in the header.
 
 **Build**
 
 7. **One Builder, all tasks, one dispatch**, up to a stop point or the end of a group. It moves tasks to `in_review`, never to `done`. No Builder starts without a task key of an `approved` or `in_progress` spec. When it returns:
-   1. Write `<M>/plan-<n>.json`: `{"repo","base","started","pluginHash","allowed":[],"forbidden":[],"commands":[{"run","cwd"}]}`. Only narrow tests, lint and types: the full suite waits for §6.1. Each command once; add `"tests":true` only to test commands, `"ciOnly":true` only to CI-only ones. Last return: the mission base, with the paths and commands of all tasks. Earlier return: the last checkpoint, with the tasks since then. A checkpoint: an accepted earlier return's commit, first the mission base.
+   1. Write `<M>/plan-<n>.json`: `{"repo","base","started","pluginHash","allowed":[],"forbidden":[],"commands":[{"run","cwd"}]}`. Only narrow tests, lint, types and CI-only commands: the full suite waits for §6.1. Each command once; add `"tests":true` only to test commands, `"ciOnly":true` only to CI-only ones. Last return: the mission base, with the paths and commands of all tasks. Earlier return: the last checkpoint, with the tasks since then. A checkpoint: an accepted earlier return's commit, first the mission base.
    2. `check run --plan <plan> --receipt <M>/check-<n>.json`; after a correction add `--previous <old receipt> --previous-sha <sha>`. If this plan already passed in this conversation, try `check reuse --plan <plan> --receipt <file> --sha <sha>`; 0 replaces the run. After a resume, always run. Widen the plan only if a criterion needs the path; record why.
    3. `check lane --repo <repo> --base <mission base>`.
    4. Before every commit, `check scan --repo <repo> --base <base>`; never commit a real secret or personal text (step 11). In an unpushed commit: `git reset --soft <mission base>`, one commit, check, then step 8: all reviews from the mission base, tell the user to replace the secret. Then `git add -A`, `git commit`. Then `check confirm --receipt <file> --sha <sha> --repo <repo>`; keep its new sha256.
@@ -82,7 +82,7 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
    2. Page targets: Navigator, phase `stage`, does the docs task; pages only in `<M>/docs/`. `check scan <pages>`; record each sha256. None: the Builder did the docs task in step 7.
    3. `check lane` again. `check scan --repo <repo> --base <base>`.
    4. `check since --repo <repo> --from <base> --started <time>`. `baseReview` true in any `since`: record it and follow `base-review.md` for every review and resumed conversation. The Builder still edits the changed folder; nobody reviews there.
-9. **Final reviews**, phase `final`, in parallel, on the whole change. Security (in Small the Reviewer) also reads the staged pages for secrets and hidden text, and decides which scan findings are real; a real one is high. The spec names no pages: the Reviewer checks its reason against the change.
+9. **Final reviews**, phase `final`, in parallel, on the whole change. Security (in Small the Reviewer) also reads the staged pages for secrets and hidden text, and decides which scan findings are real. The spec names no pages: the Reviewer checks its reason against the change.
 10. **Wait for all results.** Save them in `<M>/crew/watcher.md` and `<M>/crew/shield.md`.
     - Critical or high open, from any reviewer: no gate, no push. The user can accept only medium and low ones. Security findings of every severity are fixed or accepted by the user.
     - User accepts medium or low ones: record it, write the gate from that and the reviewer's `passed` result, no new review.
@@ -90,23 +90,23 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
     - Nothing to correct: write the gates, complete the open tasks except `ciOnly`, go to §6.
 11. **Correct: one message, at most 2 rounds per mission.** A round: work returned after a failed check or review.
     1. Once per owning task: `tasks.task_request_changes` if `in_review`, `tasks.task_reopen` if `done` (first `specs.spec_reopen` if the spec is `done`).
-    2. Send all findings together to the same Builder, each with the existing proof that must stay; page findings to the Navigator.
+    2. Send all findings together to the same Builder, each with the proof that must stay; page findings to the Navigator.
     3. Repeat 7.1 to 7.5. After step 8, also scan changed pages again.
-    4. No final review yet: go on at 7.5, then 7.6 or step 8. Else per role: `check since` with `--from <commit it last reviewed>`. Look again: lane roles in `reviews`, roles with a corrected finding, the page reader on a changed page hash. They read only the difference and the code it can affect. Other reviews stay valid. Then step 10.
-    - Same check failed twice for the same reason: stop correcting. The Reviewer, phase `diagnosis`, finds the cause. Use it in the last round.
+    4. No final review yet: go on at 7.5, then 7.6 or step 8. Else per role: `check since` with `--from <commit it last reviewed>`. Look again: lane roles in `reviews`, roles with a corrected or disputed finding, the page reader on a changed page hash. They read only the difference and the code it can affect. Other reviews stay valid. Then step 10.
+    - Same check failed twice for the same reason: stop correcting. The Reviewer, phase `diagnosis`, finds the cause.
     - No round left: `blocked`, with cause and next step. Ask the user.
 
 ## 5. No spec yet
 
 1. Propose a new spec under the matching epic, or a task in an open spec with no running mission when it refers to an existing criterion. Both need the user's yes. A new criterion needs a spec update and new approval.
-2. Do steps 1, 2 and `check lane` on planned paths. Until the key exists, log and draft live in `.allye/missions/draft-<words>`; then rename it to `<M>`.
+2. Do steps 1, 2 and `check lane` on planned paths. Until the key exists, log and draft live in `.allye/missions/draft-<words>` (excluded, step 3); then rename it to `<M>`.
 3. **Small:** use `../../bridge-dispatcher/references/spec-template-minimal.md`. One question shows the full text and two separate actions: create, approve. An unclear yes covers creation only. Submit, read it back, approve only if the text is the text shown.
 4. **Normal, Sensitive:** Planner `draft`, `check lane` again on its files, then step 5 on the draft. Then `publish.md` §3 to §5; Planner `create` with the confirmed list.
 5. Record the check as step 5 says. `dispatch` and `blueprint` end here; `mission` goes on at step 3, its exit conditions being spec criteria.
 
 ## 6. Push, PR and pages
 
-1. **Right before the proposal:** `git fetch`; base moved: back to step 8, but review as in 11.4, and restage only affected pages; a second move: ask. `check lane`; **full check, once per commit:** `check run` and `check confirm` with the repository's whole suite and build (exit 3 is enough; failed: step 11); clean `git status`; gates of the lane at this commit. Then write `MISSION_COMPLETE`, or `CI_PENDING` if CI proof is open.
+1. **Right before the proposal:** `git fetch`; base moved: back to step 8, but review as in 11.4, and restage only affected pages; a second move: ask. `check lane`; **full check, once per commit:** `check run` and `check confirm` with the repository's full suite and build (exit 3 is enough; failed: step 11, add that test to 7.1); clean `git status`; gates of the lane at this commit. Then write `MISSION_COMPLETE`, or `CI_PENDING` if CI proof is open.
 2. **One proposal:** branch, remote, commits, PR title, base, body, checks, gates, findings to accept, risks, CI-only criteria, each page's diff and sha256, what is not included. A yes covers exactly this list.
 3. **Push:** `git push`, never forced, `gh pr create`, the PR line and `tasks.task_update pr_url`. No `gh`: push only, invent no link.
 4. **Pages**, after the push, before any merge: `check scan` again. Navigator, phase `publish`, only pages whose scanned and approved sha256 are equal; the published sha256 must equal them. Record page id and revision. Conflict or changed page: stage and ask again. PR closed unmerged: offer a restore.

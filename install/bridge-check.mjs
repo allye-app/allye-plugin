@@ -300,7 +300,7 @@ function mentions(file, texts, names, byFolder) {
 /** What can read a file, at the given commits or trees. Every text is read once, and only when needed. */
 function view(repo, ...refs) {
   const links = refs.map((r) => linkTargets(repo, r)), closures = new Map();
-  let files, configs, basePaths;
+  let files, configs, basePaths, loading;
   const at = {
     repo,
     basePaths: () => (basePaths ??= list(git(repo, ["ls-tree", "-r", "-z", "--name-only", refs[0]]))),
@@ -330,6 +330,23 @@ function view(repo, ...refs) {
         return s?.isFile() && s.size <= 2_000_000 ? [[p, [readFileSync(file, "utf8")]]] : [];
       });
       return (configs = [...[...at.files()].filter(([f]) => settings(f)), ...local]);
+    },
+    /** What loads pages without a request: imports and pre-run commands of instructions, scripts, rule files and settings. */
+    loaders() {
+      if (loading) return loading;
+      const all = at.files(), rules = (f) => at.names(f).some((n) => INSTRUCTIONS.test(n) || AGENT_HOOKS.test(n) || /^hooks\/|(^|\/)\.gemini\/|(^|\/)opencode\.jsonc?$|\.mdc$/i.test(n));
+      const local = list(git(repo, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])).filter((p) => !DEPENDENCIES.test(p) && !LOCAL.test(p) && !BUILD_OUTPUT.test(p) && INSTRUCTIONS.test(p)).flatMap((p) => {
+        const file = join(repo, p), s = statSync(file, { throwIfNoEntry: false });
+        return s?.isFile() && s.size <= 2_000_000 ? [[p, [readFileSync(file, "utf8")]]] : [];
+      });
+      const parts = [], globs = new Set();
+      for (const [f, texts] of [...[...new Set([...at.sources(false), ...[...all.keys()].filter(rules)])].map((f) => [f, all.get(f)]), ...local]) {
+        for (const t of texts) {
+          if (MARKDOWNISH.test(f)) parts.push(...(t.match(/(?<![\w@.`])@(\\ |[^\s`])+|!`[^`]+`/g) ?? []));
+          else { parts.push(t); for (const [, g] of t.matchAll(/["'`]([^"'`\s]*\*[^"'`\s]*)["'`]/g)) if (/\.(md|markdown|\*)$|\*$/i.test(g) && /[\w]/.test(g)) globs.add(g.replace(/^\.?\//, "").toLowerCase()); }
+        }
+      }
+      return (loading = { text: parts.join("\n").toLowerCase(), patterns: [...globs] });
     },
     /** The instruction files and every document they name or import, chains included. */
     sources(byFolder) {
@@ -363,19 +380,14 @@ function compiled(at, path) {
   if (!out || !/\.([cm]?jsx?|d\.[cm]?ts|map|pyc)$/i.test(path) || LOADED_BY_PLACE.test(path) || at.names(path).length > 1) return false;
   if (INSTRUCTIONS.test(path.slice(0, out.index + 1) + basename(path))) return false; // a skill that is itself called "build"
   const inside = path.slice(out.index + out[1].length), folder = inside.match(/^.*?\/(skills|agents|commands|prompts|bootstrap)(?=\/)/i)?.[0] ?? inside;
-  const texts = [...at.configs(), ...[...at.sources(false)].filter((f) => !SOURCE.test(f) || LOADED_BY_PLACE.test(f) || AGENT_HOOKS.test(f)).map((f) => [f, at.files().get(f)])]; // product code in a "skills" module imports its neighbours
+  const texts = [...at.configs(), ...[...at.sources(false)].filter((f) => !SOURCE.test(f) || LOADED_BY_PLACE.test(f) || AGENT_HOOKS.test(f) || at.files().has(`${f.match(/^(.*?\/)?skills\/[^/]+(?=\/)/i)?.[0]}/SKILL.md`)).map((f) => [f, at.files().get(f)])]; // product code in a "skills" module imports its neighbours
   return !texts.some(([file, t]) => t.some((x) => x.includes(folder)) || mentions(file, t, [path], false));
 }
-/** Pages that instructions load by themselves: "@docs/rules.md", chains included, from the file's folder or the root. */
-function imported(at) {
-  const all = at.files(), found = new Set(), queue = [...all.keys()].filter((f) => at.names(f).some((n) => INSTRUCTIONS.test(n)));
-  for (const file of queue) for (const text of all.get(file)) for (const [, ref] of text.matchAll(/(?<![\w@.`])@((?:\.{0,2}\/)?[\w./-]+)/g)) {
-    for (const path of [posix.normalize(posix.join(posix.dirname(file), ref)), posix.normalize(ref.replace(/^\//, ""))].map((x) => x.replace(/[.]+$/, ""))) {
-      const real = all.has(path) ? path : [...all.keys()].find((f) => at.names(f).includes(path));
-      if (real && !found.has(real)) { found.add(real); queue.push(real); }
-    }
-  }
-  return found;
+/** True when agents get this page by themselves, not only on demand: an "@" import, a command that prints it, a script,
+ * rule file or setting that names it. By file name and without following the path: when in doubt it is loaded. */
+function loadedPage(at, path) {
+  const { text, patterns } = at.loaders();
+  return at.names(path).some((n) => mentionsName(text, basename(n).toLowerCase()) || patterns.some((g) => matches(n.toLowerCase(), [g], true)));
 }
 /** Instructions for agents: by place, through a link, or named or imported by one. A folder mention is not enough,
  * and naming a file that decides what a command runs does not make it an instruction. */
@@ -419,7 +431,7 @@ export function since(dir, from, started) {
   const all = dirty.length || rewritten.length || agentFiles.length || changed.some((c) => c.kind === "code");
   const tests = found.filter((_, i) => changed[i].kind === "tests");
   // Security looks at tests again when an existing test lost or changed a line, left, or when a test is newly skipped.
-  const SKIPS = /\.(skip|only|todo|skipIf|runIf|fails)\b|\b(xit|xdescribe|xtest)\b|@(pytest\.mark\.)?skip|\bt\.Skip/g;
+  const SKIPS = /\.(skip\w*|only|todo|runIf|fails|xfail)\b|\b(skip|todo|only)\s*:|\b(xit|xdescribe|xtest|fit|fdescribe|expectedFailure|importorskip|SkipTest)\b|@skip|\bt\.Skip|^\s*(skip|pending)\b|^\/\/go:build/gm;
   const skips = (id) => (/^0+$/.test(id) ? 0 : (blob(repo, id).toString().match(SKIPS) ?? []).length);
   const lost = tests.length ? removedLines(repo, base, now.tree) : new Set();
   const weakened = tests.some((c) => c.status === "D" || lost.has(c.path) || c.oldMode !== c.mode && c.status !== "A" || skips(c.id) > skips(c.oldId));
@@ -502,7 +514,7 @@ function protection(at, path, globs) {
   }
   if (topic?.lane === "sensitive" || !needsBase(at, path)) return topic;
   // A page that instructions only name is read on demand. One they import, or that settings name, is part of them.
-  const onlyNamed = at.names(path).every((n) => /\.(md|markdown)$/i.test(n)) && !imported(at).has(path) && !at.configs().some(([file, texts]) => file !== path && mentions(file, texts, at.names(path), false));
+  const onlyNamed = at.names(path).every((n) => /\.(md|markdown)$/i.test(n)) && !loadedPage(at, path);
   return onlyNamed ? { lane: "normal", why: "a page that instructions for agents name" } : sensitive("instructions for agents or their settings name or import it");
 }
 
@@ -567,7 +579,7 @@ function diffLines(repo, base, tree) {
 /** Changed files that lost a line; a binary file counts too. */
 function removedLines(repo, base, tree) {
   const out = list(git(repo, ["diff-tree", "-r", "-z", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", base, tree]));
-  return new Set(out.map((e) => e.split(/\t(.*)\t([^]*)/)).filter(([, removed]) => removed !== "0").map((e) => e[2]));
+  return new Set(out.map((e) => e.split(/\t([^\t]*)\t([^]*)/)).filter(([, removed]) => removed !== "0").map((e) => e[2]));
 }
 
 /** The planned paths, checked like changed ones, with the files of the base that a folder or pattern names. */

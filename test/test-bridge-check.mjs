@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -267,6 +267,12 @@ test("tests only: the Reviewer; Security too when an existing test is changed, r
   // Only new lines in an existing test: nothing that was proven is lost. A new skip still counts.
   assert.deepEqual(reviews(t, "test/a.test.js", "test('a')\ntest('b')\n", { "test/a.test.js": "test('a')\n" }), ["reviewer"]);
   assert.deepEqual(reviews(t, "test/a.test.js", "test('a')\ntest.skip('b')\n", { "test/a.test.js": "test('a')\n" }), BOTH);
+  for (const skip of ["  { skip: true },", "  { todo: true },", "fit('x')", "fdescribe('x')", "xit('x')", "test.skipIf(ci)('x')", "test.runIf(ci)('x')", "test.fails('x')", "@unittest.skipUnless(x)", "@unittest.expectedFailure", "@pytest.mark.xfail", "pytest.importorskip('x')", "raise unittest.SkipTest", "  skip 'later'", "//go:build never", "t.Skip()"])
+    assert.deepEqual(reviews(t, "test/a.test.js", `test('a')\n${skip}\n`, { "test/a.test.js": "test('a')\n" }), BOTH, skip);
+  assert.deepEqual(reviews(t, "test/a\tb.test.js", "x\n", { "test/a\tb.test.js": "x\ny\n" }), BOTH);
+  assert.deepEqual(step(t, old, (r) => chmodSync(join(r.dir, "test/old.test.js"), 0o755)).reviews, BOTH);
+  assert.deepEqual(step(t, { "test/e.test.js": "" }, (r) => unlinkSync(join(r.dir, "test/e.test.js"))).reviews, BOTH);
+  assert.deepEqual(reviews(t, "test/a.test.js", "a\0c", { "test/a.test.js": "a\0b" }), BOTH);
   assert.deepEqual(reviews(t, "test/a.test.js", "test.skip('old')\ntest('b')\n", { "test/a.test.js": "test.skip('old')\n" }), ["reviewer"]);
 });
 
@@ -301,6 +307,7 @@ test("compiled files under a skills folder of ignored build output need no base 
     ["dist/skills/hook.js", { ".claude/settings.json": '{"command":"node dist/skills/hook.js"}\n' }], ["dist/skills/b/SKILL.md", { ".claude/settings.json": '{"skills":"./dist/skills"}\n' }], ["skills/build/SKILL.md", {}],
     ["dist/skills/a/SKILL.md", { ".claude-plugin/plugin.json": '{"skills":"./dist/skills"}\n' }], ["dist/skills/c/SKILL.md", {}], ["packages/a/dist/skills/a/run.js", { "packages/a/.claude/settings.json": '{"command":"node ./dist/skills/a/run.js"}\n' }],
     ["packages/a/dist/skills/b/run.js", { "packages/a/.claude/settings.json": '{"skills":"./dist/skills"}\n' }], ["agents/build/x.md", {}], ["commands/build/deploy.md", {}], ["agents/build/x.json", {}], ["skills/build/x.js", {}],
+    ["dist/modules/skills/x.js", { "skills/foo/SKILL.md": "Run scripts/run.mjs\n", "skills/foo/scripts/run.mjs": 'import "../../../dist/modules/skills/x.js";\n' }], ["dist/modules/skills/x.js", { ".claude/hooks/go.mjs": 'import "../../dist/modules/skills/x.js";\n' }],
   ]) {
     const b = repo(t, { ".gitignore": "dist/\nbuild/\n", ...base });
     if (link) { mkdirSync(join(b.dir, ".claude")); symlinkSync("../dist/skills", join(b.dir, ".claude/skills")); b.commit(); }

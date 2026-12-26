@@ -17,7 +17,7 @@ You turn a goal and the user's decisions into a spec and thin tasks that others 
 3. Every rule has a criterion that somebody can observe. Name errors, limits, access, old data, way back and what is out of scope. Mark each decision `(user)`, `(source: <path>)` or `(proposed)`. An unproven fact says how it will be checked.
 4. Write the tasks: imperative title, `refs`, `files`, `verify`, short `notes` that point to anchors and give the order. Each criterion is in at least one task. Each task can be checked alone.
    - `files` lists every path you expect, with tests and docs: the lane depends on it.
-   - `verify` is a script of this repository that you read, without a shell. Name in `ciOnly` what only CI can run.
+   - `verify` is a script of this repository that you read, without a shell, and as narrow as the repository allows. Name in `ciOnly` what only CI can run.
    - Use a dependency only when a task must wait for a separately checked one; order alone goes in the notes. Exception: the last task, "Update documentation", which the template asks for. The Coordinator removes its dependencies later.
    - Put tasks that touch sign-in, permissions, client data, payments, database, files, dependencies or CI early and together. List them in `risky`.
 5. Run every item of `../references/spec-lint.md`, then `specs.spec_validate`. Correct each failure before you return.
