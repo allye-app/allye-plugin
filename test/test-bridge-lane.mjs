@@ -44,7 +44,7 @@ test("AC-05: an ordinary change is small, with the checklist topics", (t) => {
 });
 
 for (const [category, paths] of Object.entries({
-  "sign-in": ["src/auth/x.ts", "apps/web/src/SignIn.tsx", "src/sign-up.ts", "src/OAuthCallback.ts", "SRC/AUTH/X.TS", "src/test/unit/login.spec.ts"],
+  "sign-in": ["src/auth/x.ts", "apps/web/src/SignIn.tsx", "src/sign-up.ts", "src/OAuthCallback.ts", "SRC/AUTH/X.TS"],
   sessions: ["src/session-store.ts", "src/lib/Cookies.ts"],
   permissions: ["src/access/x.ts", "src/roles/x.ts", "src/orders/orders.guard.ts", "src/guards/x.ts", "src/UserPermissions.vue"],
   payments: ["apps/api/src/billing/x.ts", "src/StripeClient.ts"],
@@ -315,4 +315,27 @@ test("S-06: a theme tokens folder and test files are no secret; a stylesheet add
   assert.equal(lane_("src/server/tokens/issue.ts"), "sensitive");
   r.put("src/server/tokens/a.css", "a{}\n"); r.put("src/server/tokens/issue.ts", "1\n");
   assert.equal(lane(r.dir, r.base).lane, "sensitive");
+});
+
+test("AC-05: tests and plain documents about a protected topic are normal, not sensitive", (t) => {
+  const r = repo(t);
+  for (const p of ["src/test/unit/login.spec.ts", "tests/auth/session.ts", "src/guards/roles.test.ts", "src/payments/__tests__/refund.ts", "notes/auth.txt"]) {
+    const x = lane(r.dir, r.base, { planned: [p] });
+    assert.equal(x.lane, "normal", `${p}: ${why(x)}`);
+  }
+  // With the code itself, and for files that do more than test or explain, nothing changes.
+  for (const p of [["src/auth/x.ts", "src/auth/x.test.ts"], ["tests/package.json"], ["tests/jest.config.js"], ["tests/.env"], ["tests/seed.sql"], ["tests/AGENTS.md"], ["tests/requirements.txt"], ["scripts/login.test.mjs"]]) {
+    assert.equal(lane(r.dir, r.base, { planned: p }).lane, "sensitive", p.join());
+  }
+});
+
+test("AC-05, AC-06: a test that the project protects or that agent settings run stays sensitive", (t) => {
+  assert.equal(after(t, write("tests/auth.ts", "2\n"), { ".allye/bridge.json": rules({ protectedPaths: ["tests/**"] }) }).lane, "sensitive");
+  assert.equal(after(t, write("tests/auth.sh", "2\n"), { ".claude/settings.json": '{"command":"tests/auth.sh"}\n', "tests/auth.sh": "1\n" }).lane, "sensitive");
+  // The product reads it by a second name that is no test.
+  const l = repo(t, { "tests/x.ts": "1\n" }); mkdirSync(join(l.dir, "src/auth"), { recursive: true }); symlinkSync("../../tests/x.ts", join(l.dir, "src/auth/x.ts"));
+  const linked = l.commit(); l.put("tests/x.ts", "2\n");
+  assert.equal(lane(l.dir, linked).lane, "sensitive");
+  // Code moved into a test folder: its old path still counts.
+  assert.equal(after(t, (r) => { mkdirSync(join(r.dir, "tests")); r.git("mv", "src/auth.ts", "tests/auth.ts"); }, { "src/auth.ts": "1\n" }).lane, "sensitive");
 });

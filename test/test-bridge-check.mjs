@@ -283,6 +283,16 @@ test("an ignored instruction file created since the start reopens reviews from t
   assert.deepEqual(x.reviews, BOTH); assert.equal(x.baseReview, true); assert.deepEqual(x.ignored, ["local/AGENTS.md"]);
 });
 
+test("compiled files under a skills folder of ignored build output need no base review, instructions there do", (t) => {
+  const r = repo(t, { ".gitignore": "dist/\n" });
+  r.put("dist/modules/skills/skills.service.js", "1"); r.put("dist/modules/agents/a.json", "{}");
+  assert.deepEqual(since(r.dir, "HEAD", START).ignored, []); assert.equal(since(r.dir, "HEAD", START).baseReview, false);
+  for (const p of ["dist/CLAUDE.md", "dist/.claude/skills/a/SKILL.md"]) {
+    const b = repo(t, { ".gitignore": "dist/\n" }); b.put(p, "x");
+    assert.equal(since(b.dir, "HEAD", START).baseReview, true, p);
+  }
+});
+
 // --- scan (AC-30) -----------------------------------------------------------
 
 test("scans pages, reports place and type but never the value, and hashes each page", (t) => {

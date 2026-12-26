@@ -184,6 +184,8 @@ const PLAIN_DOC = /^(README|CHANGELOG)\.md$|^docs\/.*\.md$/;
 const MARKDOWNISH = /\.(md|mdx|markdown|txt)$/i;
 // Build output and tool caches: what a check or a build writes there is not a change somebody made.
 const BUILD_OUTPUT = /(^|\/)(dist|build|out|target|coverage|htmlcov|\.next|\.nuxt|\.output|\.turbo|\.svelte-kit|\.cache|\.parcel-cache|\.pytest_cache|\.ruff_cache|\.mypy_cache|\.hypothesis|\.tox|\.nox|\.gradle|\.nyc_output|\.eslintcache)(\/|$)/;
+// Agents read these by place, also inside build output. A compiled "skills" folder there is only output.
+const LOADED_BY_PLACE = /(^|\/)(AGENTS|CLAUDE|GEMINI)(\.local)?\.md$|(^|\/)(\.claude|\.agents|\.cursor|\.codex|\.opencode|\.pi|\.omp|\.allye)\/|(^|\/)(\.mcp\.json|\.cursorrules|copilot-instructions\.md)$/i;
 const AGENT_HOOKS = /^hooks\/|(^|\/)hooks\.json$/;
 const NAMEABLE = /\.(md|mdx|markdown|txt|json|ya?ml|toml|sh)$/i; // files that instructions can name
 const CONFIG = /\.(json|jsonc|ya?ml|toml)$/i; // the form of agent settings, as opposed to prose
@@ -387,7 +389,7 @@ export function since(dir, from, started) {
   const ancestor = isAncestor(repo, base, "HEAD");
   const now = ancestor ? point(repo) : { head: line(repo, "rev-parse", "HEAD"), tree: "HEAD" };
   const at = view(repo, base, now.tree);
-  const agentFiles = ignored.filter((p) => INSTRUCTIONS.test(p) || (!BUILD_OUTPUT.test(p) && (RUNNER.test(p) || (MARKDOWNISH.test(p) && readBy(at, p) === "agents"))));
+  const agentFiles = ignored.filter((p) => LOADED_BY_PLACE.test(p) || (!BUILD_OUTPUT.test(p) && INSTRUCTIONS.test(p)) || (!BUILD_OUTPUT.test(p) && (RUNNER.test(p) || (MARKDOWNISH.test(p) && readBy(at, p) === "agents"))));
   const ignoredForAgents = agentFiles.some((p) => needsBase(at, p));
   if (!ancestor) return { from: base, changed: null, reviews: ["reviewer", "security"], baseReview: true, why: "the reviewed commit is not part of this branch", ignored: agentFiles };
   const found = changes(repo, base, now.tree), content = blobs(repo, found.flatMap((c) => [c.oldId, c.id]).filter((id) => !/^0+$/.test(id)));
@@ -449,28 +451,34 @@ function themeFolder(at, path) {
   return !!folder && at.basePaths().some((f) => f.startsWith(folder) && /\.(s?css|sass|less)$/i.test(f));
 }
 
-/** Why a path is protected, or null. A link gives the file all its names. */
+/** Why a path is protected, or null. A link gives the file all its names.
+ * A test or plain document that only has the topic in its name is "normal": it does not change what the product does. */
 function protection(at, path, globs) {
+  const sensitive = (why) => ({ lane: "sensitive", why });
+  let topic = null; // the first name that only has a protected topic
   for (const name of at.names(path)) {
+    const about = (why) => { if (topic?.lane !== "sensitive") topic = TESTS(name) || prose(name) ? topic ?? { lane: "normal", why } : sensitive(why); };
     const doc = /\.(md|markdown)$/i.test(name); // a page about sign-in is not sign-in code
-    if (matches(name.toLowerCase(), globs, true)) return `a path protected by ${BRIDGE}`;
-    if (LOCKFILES.includes(basename(name).toLowerCase())) return "a dependency lock file";
+    if (matches(name.toLowerCase(), globs, true)) return sensitive(`a path protected by ${BRIDGE}`);
+    if (LOCKFILES.includes(basename(name).toLowerCase())) return sensitive("a dependency lock file");
     const rule = PROTECTED.find(([, re]) => re.test(name));
-    if (rule) return `protected: ${rule[0]}`;
-    if (INSTRUCTIONS.test(name) || AGENT_HOOKS.test(name)) return "instructions or configuration for agents";
+    if (rule && rule[0] !== "permissions") return sensitive(`protected: ${rule[0]}`);
+    if (INSTRUCTIONS.test(name) || AGENT_HOOKS.test(name)) return sensitive("instructions or configuration for agents");
     if (doc) continue;
     // A folder "hooks" deep in the code holds React hooks, not git or agent hooks.
-    if (BUILD.test(name.replace(/(?<=\/)hooks\/(?=.*\.[jt]sx?$)/i, ""))) return "protected: build, test or dependency configuration, scripts or git setup";
+    if (BUILD.test(name.replace(/(?<=\/)hooks\/(?=.*\.[jt]sx?$)/i, ""))) return sensitive("protected: build, test or dependency configuration, scripts or git setup");
+    if (rule) { about(`protected: ${rule[0]}`); continue; }
     const words = wordsOf(name);
     if (SOURCE.test(name)) {
-      if (words.some((w, i) => /^apikeys?$/.test(w) || (w === "api" && /^keys?$/.test(words[i + 1])))) return "protected: secrets";
-      if (words.includes("csrf")) return "protected: sessions";
-      if (words.some((w) => /^tokens?$/.test(w)) && !words.some((w) => LOOKS.has(w)) && !TESTS(name) && !themeFolder(at, name)) return "protected: secrets";
+      if (words.some((w, i) => /^apikeys?$/.test(w) || (w === "api" && /^keys?$/.test(words[i + 1])))) { about("protected: secrets"); continue; }
+      if (words.includes("csrf")) { about("protected: sessions"); continue; }
+      if (words.some((w) => /^tokens?$/.test(w)) && !words.some((w) => LOOKS.has(w)) && !TESTS(name) && !themeFolder(at, name)) { about("protected: secrets"); continue; }
     }
     const found = PATH_WORDS.find(([, set]) => words.some((w) => set.has(w)));
-    if (found) return `protected: ${found[0]}`;
+    if (found) about(`protected: ${found[0]}`);
   }
-  return needsBase(at, path) ? "instructions for agents or their settings name or import it" : null;
+  if (topic?.lane === "sensitive") return topic;
+  return needsBase(at, path) ? sensitive("instructions for agents or their settings name or import it") : topic;
 }
 
 // Signals in added or removed lines: a dropped check counts like a new one.
@@ -565,7 +573,7 @@ export function lane(dir, from, { oldBase, planned, personalPage } = {}) {
     for (const c of found) {
       const { path } = c, why = protection(at, path, globs);
       if (path.toLowerCase() === BRIDGE) tell(`this change touches ${BRIDGE}`, path);
-      if (why) sensitive(why, path);
+      if (why) reasons.push({ lane: why.lane, path, why: why.why });
       if (path.includes("\ufffd")) sensitive("cannot decide: the file name is not valid UTF-8", path);
       const modes = [c.oldMode, c.mode];
       if (modes.includes("160000")) sensitive("a submodule, which is a dependency source", path);
