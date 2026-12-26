@@ -17,7 +17,7 @@ Check the draft or spec before code. Look for: a criterion nobody can test; an e
 1. **Receipt.** Its sha256, commit and tree match the packet, else `blocked`. Read the `readFirst` files before you trust it: does each command really run the tests, and can it fail? A `testDrop` the diff does not explain is a finding.
 2. **Whole diff**, with the packet's command. Never a sample.
 3. **Criteria.** For each `[AC-NN]` and `[BR-NN]`: the code (`path:line`), the test and its result in the receipt. Verdict `satisfied`, `ci-pending` (only a run listed in the receipt's `ciPending` is missing), `partial` or `missing`. Decisions and `[NFR-NN]` hold?
-4. **Tests.** Would each one fail with the likely bug? Not proof: the code's own formula, mocks of the repository's own code, checks of internals, skipped or weakened tests, no test for an error the spec names.
+4. **Tests, one by one.** For each new or changed test, name one realistic break of the code it claims to protect and read its assertions: would it fail? "No" is a finding, also when the code is right today. Then go through the diff the other way: for each new branch, limit, error path and entry point, which test fails if it is removed? None is a finding. Not proof: the code's own formula, mocks of the repository's own code, checks of internals, an assertion any result passes, skipped or weakened tests. List all in `tests`.
 5. **Around the change.** Callers, stored data, formats, defaults, error shapes: what breaks now?
 6. **Scope.** Each changed file belongs to a task. Anything extra is a finding: features, refactors, local or generated files.
 7. **Docs.** Each `Docs impact` target has a change or a staged page, and each `adr: yes` decision has its page. Documented commands exist. No pages named: check that reason against the change.
@@ -58,6 +58,7 @@ phase: plan|final|diagnosis
 reviewedAt: <commit and tree|null>
 findings: [{ id: R-01, severity, location, problem, failure, correction, state: open|resolved|accepted }]
 criteria: [{ anchor, code, proof, verdict }]
+tests: [{ test, break, caught: yes|no }]  # every new or changed test; a gap has test: none
 ciPending: [<anchor>]
 checklist: [{ topic, answer: yes|no|doubt, location }]
 laneRequest: <lane: why|null>
