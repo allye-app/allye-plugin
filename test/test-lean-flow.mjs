@@ -1,0 +1,179 @@
+// The lean Coordinator flow (ALY-313.5): structure checks over skills/bridge/lean/flow.md. Each check looks at the
+// place where the rule must stand, and also runs on a copy without that rule, which must fail.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+
+const root = resolve(import.meta.dirname, "..");
+const file = join(root, "skills/bridge/lean/flow.md");
+const flow = readFileSync(file, "utf8");
+const chars = (path) => [...readFileSync(path, "utf8")].length;
+
+const section = (t, n) => t.split(new RegExp(`^## ${n}\\. .*$`, "m"))[1]?.split(/^## \d/m)[0] ?? "";
+/** Numbered step 1 to 11, with its sub-steps. */
+const step = (t, n) => t.match(new RegExp(`^${n}\\. \\*\\*[\\s\\S]*?(?=^\\d+\\. \\*\\*|^\\*\\*|^## )`, "m"))?.[0] ?? "";
+const sub = (t, n, m) => step(t, n).match(new RegExp(`^ {3,4}${m}\\. .*$`, "m"))?.[0] ?? "";
+const row = (t, first) => t.split("\n").find((l) => l.startsWith(`| ${first} |`)) ?? "";
+const has = (text, ...parts) => parts.every((p) => (p instanceof RegExp ? p.test(text) : text.includes(p)));
+
+// [name, holds, the exact text whose removal must break it, more such texts ...]
+const checks = [
+  ["AC-01: project, memory and pages before any plan, with page ids or the failure",
+    (t) => has(step(t, 1), "`projects.project_resolve`") && has(step(t, 2), "before any plan", "`memory.md` §1", "`kb.kb_search`", "Record the page ids, or the failure") && t.indexOf("2. **Read knowledge") < t.indexOf("5. **Check the plan**"),
+    "`projects.project_resolve` with", "Record the page ids, or the failure as a risk.", "`kb.kb_search`, then"],
+  ["AC-02: no spec means propose, with the user's yes; no Builder without a task key",
+    (t) => has(section(t, 5), /new spec under the matching epic, or a task in an open spec with no running mission when it refers to an existing criterion\. Both need the user's yes\. A new criterion needs a spec update and new approval\./) && has(step(t, 7), "No Builder starts without a task key of an `approved` or `in_progress` spec."),
+    "Both need the user's yes.", "A new criterion needs a spec update and new approval.", "No Builder starts without a task key of an `approved` or `in_progress` spec."],
+  ["AC-03: the Builder stops at in_review; what the Coordinator completes, and what stays open",
+    (t) => has(step(t, 7), "It moves tasks to `in_review`, never to `done`.") && has(sub(t, 7, 5), "`tasks.task_complete` for checked tasks", "the last task of the spec", "a risky task in Sensitive before its Security review", "a `ciOnly` task"),
+    "It moves tasks to `in_review`, never to `done`.", "the last task of the spec, ", "a risky task in Sensitive before its Security review, "],
+  ["AC-03: a failed check or finding sends the owning task back",
+    (t) => has(row(t, "1"), "step 11") && has(sub(t, 11, 1), "Once per owning task", "`tasks.task_request_changes` if `in_review`", "`tasks.task_reopen` if `done`"),
+    "`tasks.task_reopen` if `done`", "`tasks.task_request_changes` if `in_review`, "],
+  ["AC-04 / BR-03: pages are staged before the final reviews and published after the yes; a reason for none is checked",
+    (t) => has(sub(t, 8, 2), "Navigator, phase `stage`") && has(step(t, 9), "The spec names no pages: the Reviewer checks its reason against the change.") && has(section(t, 6), /A yes covers exactly this list\.[\s\S]*4\. \*\*Pages\*\*, after the push, before any merge/),
+    "Navigator, phase `stage`, does the docs task", "The spec names no pages: the Reviewer checks its reason against the change.", ", after the push, before any merge"],
+  ["AC-07: the lane is computed at the Builder's return, before the final reviews and before the proposal",
+    (t) => has(sub(t, 7, 3), "`check lane --repo <repo> --base <mission base>`") && has(sub(t, 8, 3), "`check lane` again") && has(section(t, 6), /^1\. \*\*Right before the proposal:\*\*.*`check lane`/m),
+    "   3. `check lane --repo <repo> --base <mission base>`.\n", "`check lane` again.", " `check lane`; `check reuse`"],
+  ["AC-07: a higher lane is recorded, stops the step and gets its own reviews",
+    (t) => has(section(t, 2), /\*\*The lane rises:\*\* record why, stop the current step[^\n]*Before coding, run the plan checks of the new lane\. After coding, its reviewers check spec and change together\./),
+    "record why, stop the current step", "Before coding, run the plan checks of the new lane.", "After coding, its reviewers check spec and change together."],
+  ["AC-08: the lane table",
+    (t) => has(row(t, "Small"), /check, Reviewer \| `WATCHER_APPROVED` \| 8 \|$/) && has(row(t, "Normal"), "plan check by Reviewer |", "check, Reviewer and Security", "`SHIELD_CLEAR`") && has(row(t, "Sensitive"), "plan check by Reviewer and Security", "Security at stop points", "`SHIELD_CLEAR`"),
+    ", plus Security at stop points", "; plan check by Reviewer |", "check, Reviewer and Security |"],
+  ["AC-08: the Small checklist raises the lane; the lane never goes down",
+    (t) => has(section(t, 2), "yes or no, with file and line, for each topic of the script's `checklist`. A yes, gap or doubt raises the lane.", "It never goes down.", "strictest"),
+    "A yes, gap or doubt raises the lane.", "It never goes down.", ", with file and line,"],
+  ["AC-13: a receipt is reused only through the script and never after a resume",
+    (t) => has(sub(t, 7, 2), "already passed in this conversation", "`check reuse --plan <plan> --receipt <file> --sha <sha>`", "After a resume, always run."),
+    "After a resume, always run.", "`check reuse --plan <plan> --receipt <file> --sha <sha>`"],
+  ["AC-14: criteria, commands, paths and limits are written before the Builder starts",
+    (t) => has(step(t, 6), "Write criteria, commands, allowed paths and limits in the header.") && has(section(t, 8), "- Criteria: <anchors>   Commands: <list>   Allowed paths: <list>"),
+    "Write criteria, commands, allowed paths and limits in the header.", "- Criteria: <anchors>   Commands: <list>   Allowed paths: <list>\n"],
+  ["AC-15 / BR-08: wait for all, one message, 2 rounds, no round for low findings alone",
+    (t) => has(step(t, 10), "**Wait for all results.**", "Only low ones: no round") && has(step(t, 11), "one message, at most 2 rounds per mission") && has(sub(t, 11, 2), "Send all findings together"),
+    "**Wait for all results.**", "Only low ones: no round; ", "at most 2 rounds per mission", "Send all findings together"],
+  ["BR-08: critical and high block; the user can accept only medium and low; Security findings are closed",
+    (t) => has(step(t, 10), "Critical or high open, from any reviewer: no gate, no push. The user can accept only medium and low ones. Security findings of every severity are fixed or accepted by the user."),
+    "Critical or high open, from any reviewer: no gate, no push.", "The user can accept only medium and low ones.", "Security findings of every severity are fixed or accepted by the user."],
+  ["AC-15: the re-check covers only the correction, per role",
+    (t) => has(sub(t, 11, 4), "Per role: `check since` with `--from <commit it last reviewed>`", "roles with an open finding", "They read only the difference", "Other reviews stay valid."),
+    "They read only the difference and the code it can affect.", "Per role: `check since` with `--from <commit it last reviewed>`.", "roles with an open finding, "],
+  ["AC-16: the same failure twice gets a diagnosis; no round left is blocked",
+    (t) => has(step(t, 11), "Same check failed twice for the same reason: stop correcting. The Reviewer, phase `diagnosis`", "No round left: `blocked`, with cause and next step."),
+    "The Reviewer, phase `diagnosis`, finds the cause.", "No round left: `blocked`, with cause and next step."],
+  ["AC-17: hand-offs are counted before each dispatch, with a limit per lane",
+    (t) => has(section(t, 9), "**Count first.** A hand-off is one dispatch or resume of a subagent. If the next one would pass the lane's limit: pause, say why, ask whether to continue.") && ["Small", "Normal", "Sensitive"].map((l) => row(t, l).split("|").at(-2)?.trim()).join() === "8,14,22",
+    "If the next one would pass the lane's limit: pause, say why, ask whether to continue.", "| 14 |", "| 22 |"],
+  ["AC-18 / D-11: the mission file is the header of log.md, with its limits",
+    (t) => has(section(t, 8), "`<M>/log.md`: a header of at most 60 lines, changed with the edit tool.", "One line per event below `## Journal`, without reading the file", "Details go in other files", "under 64 KB"),
+    "a header of at most 60 lines, changed with the edit tool", "One line per event below `## Journal`, without reading the file", "Keep `log.md` under 64 KB", "Details go in other files in `<M>`."],
+  ["AC-19: end of spec or 200,000 tokens, and what a resume needs",
+    (t) => has(section(t, 10), "Spec finished, or the conversation nears 200,000 tokens: write the state and ask the user to continue in a new conversation.", "**Resume** needs only Allye, the header and the files it names."),
+    "Spec finished, or the conversation nears 200,000 tokens", "**Resume** needs only Allye, the header and the files it names."],
+  ["AC-20: no subagents",
+    (t) => has(section(t, 9), "**No subagents:**", "each review in a separate session", "label the review \"not independent\" and ask the user to accept that before the proposal"),
+    "with each review in a separate session", "label the review \"not independent\" and ask the user to accept that before the proposal"],
+  ["AC-28: a fixed plugin copy outside the repository, its hash, and an untouched mission folder",
+    (t) => has(section(t, 3), "`<plugin>` must be outside every checkout of the repository.", "Before each use: `check hash --plugin --expect <sha>`.", "`check hash --mission <M>`", "the same with `--expect <sha>`", "For Navigator `stage`, add `--except-docs` both times.", /\| 1 \| `hash`: something changed \| `blocked` \|/) && has(step(t, 3), "`check hash --plugin`: record path, commit and hash."),
+    "`<plugin>` must be outside every checkout of the repository.", "Before each use: `check hash --plugin --expect <sha>`.", "| 1 | `hash`: something changed | `blocked` |", ": record path, commit and hash", "For Navigator `stage`, add `--except-docs` both times."],
+  ["AC-29: a stop point only in Sensitive, checked since the last checkpoint, reviewed before the Builder goes on",
+    (t) => has(step(t, 4), "Sensitive only: put a stop point before a task that builds on a risky one. Put risky tasks early and together") && has(sub(t, 7, 1), "Earlier return: the last checkpoint, with the tasks since then.") && has(sub(t, 7, 6), "Security, phase `checkpoint`, on the diff since the last checkpoint. No critical or high open: complete the risky tasks and resume the Builder"),
+    "put a stop point before a task that builds on a risky one", "Put risky tasks early and together, so one stop point covers several.", "Earlier return: the last checkpoint, with the tasks since then.", "No critical or high open: "],
+  ["one Builder, one dispatch; one check of the whole change at the last return",
+    (t) => has(step(t, 7), "**One Builder, all tasks, one dispatch**") && has(sub(t, 7, 1), "Last return: the mission base, with the paths and commands of all tasks.") && has(sub(t, 7, 4), "`check confirm"),
+    "all tasks, one dispatch", "Last return: the mission base, with the paths and commands of all tasks.", "Then `check confirm --receipt <file> --sha <sha> --repo <repo>`"],
+  ["AC-30: pages and the whole diff are scanned; a page reader per lane; equal hashes to publish",
+    (t) => has(sub(t, 8, 2), "`check scan <pages>`; record each sha256") && has(sub(t, 8, 3), "`check scan --repo <repo> --base <base>`") && has(step(t, 9), "Security (in Small the Reviewer) also reads the staged pages for secrets and hidden text") && has(section(t, 6), "only pages whose scanned and approved sha256 are equal; the published sha256 must equal them"),
+    "`check scan <pages>`; record each sha256.", " `check scan --repo <repo> --base <base>`.", "Security (in Small the Reviewer) also reads the staged pages", "only pages whose scanned and approved sha256 are equal"],
+  ["AC-31: a moved base is merged, then checked and rated with both bases",
+    (t) => has(sub(t, 8, 1), "Base moved: `git merge` it, never rebase", "Repeat 7.1 to 7.4, with `--old-base <old base>` on every later `lane`") && has(section(t, 6), "base moved: back to step 8"),
+    "Repeat 7.1 to 7.4, with `--old-base <old base>` on every later `lane`.", ", never rebase", "base moved: back to step 8"],
+  ["BR-02: the open tasks are completed only after the final reviews",
+    (t) => has(step(t, 10), "Nothing to correct: write the gates, complete the open tasks except `ciOnly`"),
+    "write the gates, complete the open tasks except `ciOnly`"],
+  ["BR-09: no silent end",
+    (t) => has(section(t, 10), "Work ends only as delivered, waiting for the user or `blocked`, with the cause and the smallest next step. It never ends silently."),
+    "with the cause and the smallest next step", "It never ends silently."],
+  ["D-07: order in notes, real dependencies in groups",
+    (t) => has(step(t, 4), "Write the order in the task notes. Use an Allye dependency only when a task must wait for a separately checked one. A spec with such dependencies runs in groups, each checked before the next."),
+    "Write the order in the task notes.", "Use an Allye dependency only when a task must wait for a separately checked one.", "A spec with such dependencies runs in groups, each checked before the next."],
+  ["D-09: one question with two actions, only in Small, and the text read back",
+    (t) => has(section(t, 5), /\*\*Small:\*\*[^\n]*full text and two separate actions: create, approve\. An unclear yes covers creation only\.[^\n]*read it back, approve only if the text is the text shown/) && has(section(t, 2), "needs approval again"),
+    "An unclear yes covers creation only.", "approve only if the text is the text shown", "two separate actions: ", "needs approval again"],
+  ["AC-12: instructions changed means reviews from the base checkout, also at a stop point",
+    (t) => has(sub(t, 8, 4), "`check since --repo <repo> --from <base> --started <time>`", "`baseReview` true: follow `base-review.md` for every review and resumed conversation") && has(sub(t, 7, 6), "`check since` as in 8.4"),
+    "`baseReview` true: follow `base-review.md` for every review", "`check since` as in 8.4, then "],
+  ["reviewers get facts, never the Builder's opinion",
+    (t) => has(section(t, 9), "Reviewers never get the Builder's opinion or summary.") && row(section(t, 9), "Reviewer, Security") === "| Reviewer, Security | repository, base, commit, tree, diff command, receipt path and sha256 |",
+    "Reviewers never get the Builder's opinion or summary.", "commit, tree, diff command, "],
+  ["BR-10: a yes covers exactly the proposal",
+    (t) => has(section(t, 6), "A yes covers exactly this list."), "A yes covers exactly this list."],
+  ["ALY-28: CI counts only for the reviewed commit, read before and after",
+    (t) => has(section(t, 7), /headRefOid`, `gh pr checks <pr> --watch`, `gh pr view <pr> --json headRefOid`/, "both head commits are the reviewed commit", "Their task stays `in_review`") && has(row(t, "3"), "not passed"),
+    ", `gh pr view <pr> --json headRefOid`", "both head commits are the reviewed commit; ", "Their task stays `in_review`.", ", not passed"],
+  ["the preflight and the crew of the core are replaced",
+    (t) => has(section(t, 1), "Do not run the Armorer: steps 1 to 3 replace its preflight.") && [["Planner", "bridge-architect", "`planner.md`"], ["Builder", "bridge-pilot", "`builder.md`"], ["Reviewer", "bridge-watcher", "`reviewer.md`"], ["Security", "bridge-shield", "`security.md`"], ["Navigator", "bridge-navigator", "its skill"]].every(([r, id, f]) => row(t, r).startsWith(`| ${r} | \`${id}\` | ${f} |`)),
+    "Do not run the Armorer: steps 1 to 3 replace its preflight.", "`bridge-shield`", "`reviewer.md`"],
+];
+
+for (const [name, holds, ...rules] of checks) test(name, () => {
+  assert.ok(holds(flow), name);
+  for (const rule of rules) {
+    assert.ok(flow.includes(rule), `not in the text: ${rule}`);
+    assert.ok(!holds(flow.replaceAll(rule, "")), `the check still passes without: ${rule}`);
+  }
+});
+
+test("Live reads the header: exact Mode, Gates and PR lines, plus the Flow line", () => {
+  const header = flow.match(/```markdown\n([\s\S]*?)```/)[1].split("\n");
+  const at = (start) => header.filter((l) => l.startsWith(start));
+  assert.deepEqual(at("- Mode:"), ["- Mode: launch"]);
+  assert.deepEqual(at("- Flow:"), ["- Flow: lean · Lane: <lane>"]);
+  assert.deepEqual(at("- PR:"), ["- PR: #N"]);
+  assert.match(at("- Gates:").join(), /^- Gates: SHIELD_CLEAR — · WATCHER_APPROVED <sha> · CI_PENDING — · MISSION_COMPLETE —$/);
+  assert.ok(header.length < 30, "room for the tasks within 60 lines");
+});
+
+test("every command of the check script in the text exists there", () => {
+  const script = readFileSync(join(root, "install/bridge-check.mjs"), "utf8");
+  const modes = script.match(/^const MODES = \{[\s\S]*?^\};/m)[0];
+  const flags = script.match(/rest\[i\]\.match\(\/\^--\(([^)]+)\)/)[1].split("|");
+  const used = [...flow.matchAll(/`check ([a-z]+)([^`]*)`/g)];
+  assert.ok(used.length > 15);
+  for (const [text, mode, args] of used) {
+    assert.match(modes, new RegExp(`^  (async )?${mode}\\(`, "m"), text);
+    for (const [, flag] of args.matchAll(/--([a-z-]+)/g)) assert.ok(flags.includes(flag), text);
+  }
+  assert.deepEqual([...new Set(used.map((u) => u[1]))].sort(), ["confirm", "hash", "lane", "reuse", "run", "scan", "since"]);
+});
+
+/** Files that a launch reads, taken from the reading table and the base-review rule of the text itself. */
+function launchFiles(text) {
+  const line = text.split("\n").find((l) => l.startsWith("| `launch`"));
+  assert.match(line, /\| the core, this file, /);
+  const named = [...line.matchAll(/`([^`]+\.md)`/g)].map((m) => resolve(dirname(file), m[1]));
+  return [join(root, "skills/bridge/SKILL.md"), file, ...named];
+}
+
+test("NFR-01: what a launch reads is at most 40,000 characters, also with base-review.md", () => {
+  const files = launchFiles(flow);
+  assert.deepEqual(files.map((f) => f.slice(root.length + 1)), ["skills/bridge/SKILL.md", "skills/bridge/lean/flow.md", "skills/bridge/references/memory.md"]);
+  const total = files.reduce((n, f) => n + chars(f), 0);
+  assert.ok(total <= 40_000, `${total} characters`);
+  assert.ok(total + chars(join(dirname(file), "base-review.md")) <= 40_000, "with base-review.md");
+  // A reference added to the launch row is counted.
+  assert.equal(launchFiles(flow.replace("this file, `../references/memory.md` |", "this file, `../references/memory.md`, `../references/publish.md` |")).length, 4);
+});
+
+test("NFR-01: the launch steps send the reader to no file outside the reading table", () => {
+  const read = [section(flow, 2), section(flow, 3), section(flow, 4), ...[6, 7, 8, 9, 10].map((n) => section(flow, n))].join("\n");
+  const names = new Set([...read.matchAll(/`([^`\s]*\/)?([a-z-]+\.md)`/g)].map((m) => m[2]));
+  assert.deepEqual([...names].sort(), ["base-review.md", "log.md", "memory.md", "shield.md", "watcher.md"]);
+});
+
+test("the other files the text names exist", () => {
+  for (const [, name] of flow.matchAll(/`((?:\.\.\/)+[^`]+\.md)`/g)) assert.ok(existsSync(resolve(dirname(file), name)), name);
+});
