@@ -86,6 +86,8 @@ test("AC-05: a document that instructions name or import, and a script agent set
     ["docs/instru\u00e7\u00f5es.md", { "CLAUDE.md": "@docs/instru\u00e7\u00f5es.md\n" }], ["docs/c++.md", { "CLAUDE.md": "@docs/c++.md\n" }], ["docs/rules.md", { "CLAUDE.md": "@~/repo/docs/rules.md\n" }], ["docs/rules.md", { "CLAUDE.md": "@Docs/Rules.md\n" }],
     ["docs/rules.md", { ".claude/hooks/start.sh": "cat docs/rules.md\n" }], ["docs/rules.md", { "hooks/start.sh": "cat docs/rules.md\n" }], ["docs/rules.md", { ".claude/commands/a.md": "Run !`cat docs/rules.md` first\n" }],
     ["docs/rules.md", { ".opencode/opencode.json": '{"instructions":["docs/*.md"]}\n' }], ["docs/rules.md", { "opencode.json": '{"instructions":["docs/rules.md"]}\n' }], ["docs/rules.md", { ".gemini/settings.json": '{"contextFileName":"docs/rules.md"}\n' }], ["docs/rules.md", { ".cursor/rules/a.mdc": "mdc:docs/rules.md\n" }],
+    ["docs/rules.md", { ".claude/hooks/s.sh": "cat docs/*.md\n" }], ["docs/rules.md", { ".claude/settings.json": '{"command":"cat docs/*.md"}\n' }], ["docs/rules.md", { ".claude/commands/a.md": "First !`cat docs/*.md`\n" }], ["docs/rules.md", { ".claude/a.yaml": "read:\n  - docs/*.md\n" }],
+    ["docs/my rules.md", { "CLAUDE.md": "@docs/my\\ rules.md\n" }], ["docs/rules.md", { ".claude/commands/a.md": "```!\ncat docs/rules.md\n```\n" }],
   ];
   for (const [p, by] of rows) {
     const x = after(t, write(p, "new\n"), { "AGENTS.md": `See ${p}\n`, [p]: "words\n", ...by });
@@ -93,6 +95,11 @@ test("AC-05: a document that instructions name or import, and a script agent set
   }
   const l = repo(t, { "AGENTS.md": "See docs/rules.md\n", "docs/rules.md": "words\n", ".gitignore": "CLAUDE.local.md\n" });
   l.put("CLAUDE.local.md", "@docs/rules.md\n"); l.put("docs/rules.md", "new\n"); assert.equal(lane(l.dir, l.base).lane, "sensitive");
+  const h = repo(t, { "AGENTS.md": "See docs/rules.md\n", "docs/rules.md": "words\n", ".gitignore": "hooks.json\n" });
+  h.put("hooks.json", '{"command":"cat docs/rules.md"}\n'); h.put("docs/rules.md", "new\n"); assert.equal(lane(h.dir, h.base).lane, "sensitive");
+  // Loaded by the second name of a linked page.
+  const m = repo(t, { "AGENTS.md": "See docs/rules.md\n", "docs/rules.md": "words\n", "CLAUDE.md": "@docs/start.md\n" }); symlinkSync("rules.md", join(m.dir, "docs/start.md"));
+  const linked = m.commit(); m.put("docs/rules.md", "new\n"); assert.equal(lane(m.dir, linked).lane, "sensitive");
   // A linked CLAUDE.md, and a code span, which is no import.
   const k = repo(t, { "shared/claude.txt": "@rules.md\n", "sub/rules.md": "words\n", "AGENTS.md": "See sub/rules.md\n" }); symlinkSync("../shared/claude.txt", join(k.dir, "sub/CLAUDE.md"));
   const from = k.commit(); k.put("sub/rules.md", "new\n"); assert.equal(lane(k.dir, from).lane, "sensitive");

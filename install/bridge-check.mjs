@@ -335,18 +335,20 @@ function view(repo, ...refs) {
     loaders() {
       if (loading) return loading;
       const all = at.files(), rules = (f) => at.names(f).some((n) => INSTRUCTIONS.test(n) || AGENT_HOOKS.test(n) || /^hooks\/|(^|\/)\.gemini\/|(^|\/)opencode\.jsonc?$|\.mdc$/i.test(n));
-      const local = list(git(repo, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])).filter((p) => !DEPENDENCIES.test(p) && !LOCAL.test(p) && !BUILD_OUTPUT.test(p) && INSTRUCTIONS.test(p)).flatMap((p) => {
+      const local = list(git(repo, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])).filter((p) => !DEPENDENCIES.test(p) && !LOCAL.test(p) && !BUILD_OUTPUT.test(p) && (INSTRUCTIONS.test(p) || AGENT_HOOKS.test(p))).flatMap((p) => {
         const file = join(repo, p), s = statSync(file, { throwIfNoEntry: false });
         return s?.isFile() && s.size <= 2_000_000 ? [[p, [readFileSync(file, "utf8")]]] : [];
       });
       const parts = [], globs = new Set();
       for (const [f, texts] of [...[...new Set([...at.sources(false), ...[...all.keys()].filter(rules)])].map((f) => [f, all.get(f)]), ...local]) {
         for (const t of texts) {
-          if (MARKDOWNISH.test(f)) parts.push(...(t.match(/(?<![\w@.`])@(\\ |[^\s`])+|!`[^`]+`/g) ?? []));
-          else { parts.push(t); for (const [, g] of t.matchAll(/["'`]([^"'`\s]*\*[^"'`\s]*)["'`]/g)) if (/\.(md|markdown|\*)$|\*$/i.test(g) && /[\w]/.test(g)) globs.add(g.replace(/^\.?\//, "").toLowerCase()); }
+          if (MARKDOWNISH.test(f)) parts.push(...(t.match(/(?<![\w@.`])@(\\ |[^\s`])+|!`[^`]+`|^\s*```!([^]*?)^\s*```/gm) ?? []));
+          else parts.push(t);
         }
       }
-      return (loading = { text: parts.join("\n").toLowerCase(), patterns: [...globs] });
+      const text = parts.join("\n").replaceAll("\\ ", " ").toLowerCase();
+      for (const [g] of text.matchAll(/[^\s"'`()=,;]*\*[^\s"'`()=,;]*/g)) if (/\.(md|markdown|\*)$|\*$/.test(g) && /\w/.test(g)) globs.add(g.replace(/^!?@?\.?\//, "").replace(/^@/, ""));
+      return (loading = { text, patterns: [...globs] });
     },
     /** The instruction files and every document they name or import, chains included. */
     sources(byFolder) {
