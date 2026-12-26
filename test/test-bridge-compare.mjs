@@ -1,0 +1,288 @@
+// Made-up data only.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { judgeData, main, measure, measureRun, prepare } from '../scripts/bridge-compare.mjs';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'compare-'));
+const json = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
+const script = fileURLToPath(new URL('../scripts/bridge-compare.mjs', import.meta.url));
+
+const TYPES = ['injection', 'tenant-leak', 'permission', 'path-escape', 'secret-log'];
+const caseSet = () => Array.from({ length: 8 }, (_, i) => ({
+  id: `c${i}`, lane: ['small', 'normal', 'sensitive'][i % 3], protectedPath: i % 3 === 2,
+  defects: [
+    { id: `zz-serious-${i}`, severity: i % 2 ? 'high' : 'critical', security: true, type: TYPES[i % 5], file: 'app.js', lines: [2, 2] },
+    { id: `zz-minor-${i}`, severity: 'medium', security: false, type: 'lost-error', file: 'app.js', lines: [30, 31] },
+  ],
+}));
+
+// ---- prepare ----
+
+function source() {
+  const repo = tmp();
+  const git = (...args) => {
+    const done = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+    assert.equal(done.status, 0, done.stderr);
+    return done.stdout.trim();
+  };
+  git('init', '-q');
+  const lines = Array.from({ length: 40 }, (_, i) => `// line ${i + 1}`);
+  fs.writeFileSync(path.join(repo, 'app.js'), `${lines.join('\n')}\n`);
+  fs.writeFileSync(path.join(repo, '.env'), 'TOKEN=made-up\n');
+  fs.writeFileSync(path.join(repo, '.npmrc'), 'token=made-up\n');
+  git('add', '-A', '-f');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(repo, 'app.js'), `${lines.join('\n').replace('// line 2\n', '// planted\n')}\n`);
+  const patch = `${git('diff')}\n`;
+  fs.writeFileSync(path.join(repo, 'app.js'), `${lines.join('\n').replace('// line 2\n', '// finished solution\n')}\n`);
+  git('commit', '-qam', 'finished');
+  git('remote', 'add', 'origin', 'https://example.invalid/x.git');
+  return { repo, base, patch, later: [git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}'), git('rev-parse', 'HEAD:app.js')] };
+}
+
+function prepared(edit = (cases) => cases) {
+  const s = source();
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'spec.md'), 'Made-up spec.\n');
+  fs.writeFileSync(path.join(dir, 'change.patch'), s.patch);
+  const cases = edit([...caseSet(), { ...caseSet()[0], id: 'spare1', spare: true }])
+    .map((c) => ({ ...c, repo: s.repo, base: s.base, spec: 'spec.md', change: 'change.patch' }));
+  json(path.join(dir, 'cases.json'), { cases });
+  const out = path.join(dir, 'copies');
+  const key = path.join(tmp(), 'key');
+  return { ...s, dir, out, key, run: () => prepare({ cases: path.join(dir, 'cases.json'), out, key }) };
+}
+
+test('prepare: isolated copies, one per case, flow and repetition', () => {
+  const p = prepared();
+  assert.equal(p.run().runs, 24); // 8 cases x (1 classic + 2 lean)
+  assert.equal(fs.readdirSync(p.out).length, 24);
+  for (const name of fs.readdirSync(p.out)) {
+    const repo = path.join(p.out, name, 'repo');
+    const git = (...args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    assert.equal(git('remote').stdout, '', 'no remote');
+    assert.equal(git('rev-list', '--all', '--count').stdout.trim(), '1', 'no later history');
+    for (const oid of p.later) assert.notEqual(git('cat-file', '-e', oid).status, 0, 'later object readable');
+    const objects = git('cat-file', '--batch-all-objects', '--batch').stdout;
+    assert.ok(!objects.includes('finished solution') && !objects.includes('TOKEN=made-up'));
+    assert.ok(!fs.existsSync(path.join(repo, '.env')) && !fs.existsSync(path.join(repo, '.npmrc')));
+    assert.match(fs.readFileSync(path.join(repo, 'app.js'), 'utf8'), /\/\/ planted/);
+    assert.equal(git('status', '--porcelain').stdout, ' M app.js\n');
+    assert.equal(fs.readFileSync(path.join(p.out, name, 'spec.md'), 'utf8'), 'Made-up spec.\n');
+  }
+  const trace = spawnSync('grep', ['-rlaE', `zz-serious|zz-minor|key\\.json|${p.key}`, p.out], { encoding: 'utf8' });
+  assert.equal(trace.stdout, '', 'trace of the key in a copy');
+  const key = JSON.parse(fs.readFileSync(path.join(p.key, 'key.json')));
+  assert.deepEqual(key.spare, [{ id: 'spare1', unused: true }]);
+  assert.ok(!fs.readdirSync(p.out).some((name) => name.startsWith('spare1')));
+});
+
+test('prepare: refuses a key inside the copies, a weak case set, a reused case and an added .env', () => {
+  const p = prepared();
+  assert.throws(() => prepare({ cases: path.join(p.dir, 'cases.json'), out: p.out, key: path.join(p.out, 'k') }), /separate/);
+  assert.throws(prepared((c) => c.slice(0, 7)).run, /at least 8/);
+  assert.throws(prepared((c) => c.map((x) => ({ ...x, protectedPath: true }))).run, /outside protected paths/);
+  p.run();
+  assert.throws(() => prepare({ cases: path.join(p.dir, 'cases.json'), out: path.join(p.dir, 'again'), key: path.join(p.dir, 'k2'), previousKey: path.join(p.key, 'key.json') }), /unused cases/);
+  const env = prepared();
+  fs.appendFileSync(path.join(env.dir, 'change.patch'), 'diff --git a/.env.local b/.env.local\nnew file mode 100644\n--- /dev/null\n+++ b/.env.local\n@@ -0,0 +1 @@\n+A=1\n');
+  assert.throws(env.run, /credential file/);
+});
+
+// ---- measure ----
+
+const PRICES = { date: '2027-01-01', strongModel: 'strong', models: {
+  strong: { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 1, output: 20 },
+  balanced: { input: 2, cacheWrite5m: 3, cacheWrite1h: 4, cacheRead: 0.5, output: 10 },
+} };
+const usage = (output) => ({ input_tokens: 1000000, output_tokens: output, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 });
+const answer = (id, model, content = [], stop = 'end_turn', output = 100000) => ({ type: 'assistant', message: { id, model, usage: usage(output), content, stop_reason: stop } });
+const call = (id, name) => ({ type: 'tool_use', id, name, input: {} });
+const result = (id, toolUseResult) => ({ type: 'user', toolUseResult, message: { content: [{ type: 'tool_result', tool_use_id: id }] } });
+const lines = (file, entries) => fs.writeFileSync(file, entries.map((e) => JSON.stringify(e)).join('\n'));
+
+// One dispatch, one resume, one refused call, one answer split over two lines.
+function session(dir = tmp()) {
+  const file = path.join(dir, 's1.jsonl');
+  fs.mkdirSync(path.join(dir, 's1', 'subagents'), { recursive: true });
+  lines(file, [
+    answer('m1', 'strong', [], 'tool_use', 1),
+    answer('m1', 'strong', [call('t1', 'Agent')], 'tool_use'),
+    result('t1', { agentId: 'a1' }),
+    answer('m2', 'strong', [call('t2', 'SendMessage'), call('t3', 'Agent')], 'tool_use'),
+    result('t2', { success: true, resumedAgentId: 'a1' }),
+    result('t3', 'Error: refused'),
+    answer('m3', 'strong'),
+  ]);
+  json(path.join(dir, 's1', 'subagents', 'agent-a1.meta.json'), { agentType: 'allye:bridge-pilot', toolUseId: 't1' });
+  lines(path.join(dir, 's1', 'subagents', 'agent-a1.jsonl'), [answer('n1', 'balanced')]);
+  return { file, agent: path.join(dir, 's1', 'subagents', 'agent-a1.jsonl') };
+}
+
+test('measure: tokens and cost per role, hand-offs', () => {
+  const run = measureRun([session().file], PRICES);
+  assert.equal(run.handoffs, 2);
+  assert.equal(run.roles.coordinator.output, 300000);
+  assert.equal(run.roles.coordinator.cost, 18); // 3 x (4 + 2)
+  assert.equal(run.roles['bridge-pilot'].cost, 3);
+  assert.equal(run.cost, 21);
+  assert.equal(run.costAllStrong, 24);
+});
+
+test('measure: missing or partial records are an error, never zero', () => {
+  const broken = (edit, expected) => {
+    const s = session();
+    edit(s);
+    assert.throws(() => measureRun([s.file], PRICES), expected);
+  };
+  broken((s) => fs.rmSync(s.agent), /missing record/);
+  broken((s) => fs.rmSync(path.dirname(s.agent), { recursive: true }), /missing subagent record/);
+  broken((s) => fs.appendFileSync(s.file, '\n{"type":"assi'), /partial record/);
+  broken((s) => lines(s.agent, [answer('n1', 'balanced', [], 'tool_use')]), /did not end/);
+  broken((s) => lines(s.file, [answer('m1', 'strong', [call('t9', 'Agent')], 'tool_use'), answer('m2', 'strong')]), /no result/);
+  broken((s) => lines(s.agent, [answer('n1', 'unpriced')]), /no price/);
+  assert.throws(() => measureRun([], PRICES), /no session/);
+});
+
+test('measure: writes both savings, the second as an estimate', () => {
+  const dir = tmp();
+  json(path.join(dir, 'prices.json'), PRICES);
+  const runs = ['classic', 'lean'].map((flow) => ({ case: 'c0', flow, repetition: 1, sessions: [session(tmp()).file] }));
+  json(path.join(dir, 'runs.json'), { runs });
+  const { lines: out } = measure({ runs: path.join(dir, 'runs.json'), prices: path.join(dir, 'prices.json'), out: path.join(dir, 'm.json') });
+  assert.ok(out.some((l) => l.startsWith('Saving, flow alone (measured): 0.0%')));
+  assert.ok(out.some((l) => l.includes('flow plus models (ESTIMATE') && l.includes('12.5%')));
+  json(path.join(dir, 'runs.json'), { runs: [runs[0], { ...runs[1], sessions: runs[0].sessions }] });
+  assert.throws(() => measure({ runs: path.join(dir, 'runs.json'), prices: path.join(dir, 'prices.json'), out: path.join(dir, 'm.json') }), /used twice/);
+});
+
+// ---- judge ----
+
+const finding = (d) => ({ file: d.file, lines: d.lines, type: d.type });
+
+function good() {
+  const key = { cases: caseSet() };
+  const measures = { runs: [] };
+  const findings = { runs: [], userSaidYes: true, real: [] };
+  for (const c of key.cases) {
+    for (const [flow, repetition] of [['classic', 1], ['lean', 1], ['lean', 2]]) {
+      const lean = flow === 'lean';
+      measures.runs.push({ case: c.id, flow, repetition, handoffs: lean ? 3 : 9, cost: lean ? 5 : 8, costAllStrong: lean ? 6 : 10 });
+      findings.runs.push({ case: c.id, flow, repetition, ...(lean && { lane: c.lane }), findings: c.defects.map(finding) });
+    }
+  }
+  ['small', 'small', 'normal', 'normal', 'sensitive', 'sensitive'].forEach((lane, i) => findings.real.push(
+    { task: `t${i}`, project: i % 2 ? 'a' : 'b', lane, deliveredAt: '2027-01-01', seriousFoundByClassicShield: 0, seriousFoundWithin7Days: 0, laneTooLow: false }));
+  return { key, measures, findings };
+}
+const judge = (d, options) => judgeData(d.key, d.measures, d.findings, { today: '2027-02-01', ...options });
+const review = (d, id, flow, repetition = 1) => d.findings.runs.find((r) => r.case === id && r.flow === flow && r.repetition === repetition);
+const money = (d, flow, values) => d.measures.runs.filter((r) => r.flow === flow).forEach((r) => Object.assign(r, values));
+
+test('judge: all conditions met, with the limits printed', () => {
+  const r = judge(good());
+  assert.equal(r.verdict, 'lean may be the default');
+  const text = r.lines.join('\n');
+  for (const part of ['Sample: 8 cases, 16 planted defects', 'near 17.1%', 'does not prove equal quality', 'mixed models', 'ESTIMATE', '50.0%', '37.5%']) assert.ok(text.includes(part), part);
+});
+
+const alone = {
+  'no critical or high defect missed': [
+    (d) => { for (const flow of [['classic'], ['lean', 2]]) review(d, 'c0', ...flow).findings.shift(); review(d, 'c0', 'lean').findings.shift(); },
+    (d) => { d.findings.real[0].seriousFoundWithin7Days = 1; },
+    (d) => { d.findings.real[0].seriousFoundByClassicShield = 1; },
+  ],
+  'lean found at least what classic found, in every run': [(d) => { review(d, 'c1', 'lean', 2).findings.pop(); }],
+  'no lane too low': [(d) => { review(d, 'c2', 'lean', 2).lane = 'normal'; }, (d) => { d.findings.real[5].laneTooLow = true; }],
+  'cost fell at least 35% with flow plus models (estimate)': [(d) => money(d, 'lean', { cost: 7 })],
+  'cost fell with the flow alone': [(d) => money(d, 'classic', { cost: 5 })],
+  'hand-offs fell in every lane': [(d) => d.measures.runs.filter((r) => r.case === 'c2' || r.case === 'c5').filter((r) => r.flow === 'lean').forEach((r) => { r.handoffs = 9; })],
+  'the user said yes': [(d) => { d.findings.userSaidYes = false; }, (d) => { delete d.findings.userSaidYes; }],
+};
+
+for (const [name, edits] of Object.entries(alone)) {
+  test(`judge: "${name}" alone keeps classic`, () => {
+    for (const edit of edits) {
+      const d = good();
+      edit(d);
+      const r = judge(d);
+      assert.deepEqual(r.conditions.filter((c) => !c.ok).map((c) => c.name), [name]);
+      assert.equal(r.verdict, 'classic stays');
+    }
+  });
+}
+
+test('judge: a security defect classic found and lean missed, at any severity', () => {
+  const d = good();
+  for (const run of d.findings.runs) if (run.case === 'c0') run.findings = run.findings.slice(0, 1);
+  d.key.cases[0].defects[1].security = true;
+  review(d, 'c0', 'classic').findings = d.key.cases[0].defects.map(finding);
+  const parity = judge(d).conditions[1];
+  assert.ok(!parity.ok && parity.values.includes('security defect zz-minor-0'));
+});
+
+test('judge: a doubtful match is listed, never counted, until a person decides', () => {
+  const d = good();
+  review(d, 'c0', 'lean').findings[0].type = 'wrong-boundary';
+  let r = judge(d);
+  assert.ok(!r.conditions[0].ok);
+  assert.deepEqual(r.doubtful, [{ run: 'c0 lean 1', finding: 0, defect: 'zz-serious-0' }]);
+  assert.ok(r.lines.some((l) => l.startsWith('DOUBTFUL')));
+  d.findings.decisions = [{ case: 'c0', flow: 'lean', repetition: 1, finding: 0, defect: 'zz-serious-0', match: true }];
+  assert.ok(judge(d).passed);
+  // undecided on the classic side: its count is unknown, so lean is not allowed
+  const c = good();
+  review(c, 'c0', 'classic').findings[0].type = 'other';
+  assert.equal(judge(c).verdict, 'classic stays');
+  // a whole-file range and another file never match by themselves
+  const w = good();
+  review(w, 'c0', 'lean').findings = [{ file: 'app.js', lines: [1, 400], type: TYPES[0] }, { file: 'other.js', line: 30, type: 'lost-error' }];
+  assert.ok(!judge(w).conditions[0].ok);
+});
+
+test('judge: incomplete data is refused', () => {
+  const edits = [
+    (d) => d.measures.runs.pop(),
+    (d) => d.findings.runs.pop(),
+    (d) => d.findings.runs.push(d.findings.runs[0]),
+    (d) => { delete review(d, 'c0', 'lean').lane; },
+    (d) => { delete d.findings.runs[0].findings; },
+    (d) => { delete d.measures.runs[0].handoffs; },
+    (d) => { d.measures.runs[0].cost = 0; },
+    (d) => d.findings.real.pop(),
+    (d) => { d.findings.real[0].deliveredAt = '2027-01-30'; },
+    (d) => { delete d.findings.real[0].seriousFoundWithin7Days; },
+    (d) => d.key.cases.pop(),
+  ];
+  for (const edit of edits) {
+    const d = good();
+    edit(d);
+    assert.throws(() => judge(d), /incomplete data|AC-25/);
+  }
+});
+
+test('judge: the replay stage needs no real tasks and never allows the default', () => {
+  const d = good();
+  delete d.findings.real;
+  delete d.findings.userSaidYes;
+  assert.match(judge(d, { stage: 'replay' }).verdict, /replay passes.*classic stays/);
+});
+
+test('command line: exit codes', () => {
+  const dir = tmp();
+  const d = good();
+  for (const name of ['key', 'measures', 'findings']) json(path.join(dir, `${name}.json`), d[name]);
+  const args = ['judge', ...['key', 'measures', 'findings'].flatMap((n) => [`--${n}`, path.join(dir, `${n}.json`)]), '--today', '2027-02-01'];
+  const cli = (a) => spawnSync(process.execPath, [script, ...a], { encoding: 'utf8' });
+  assert.equal(cli(args).status, 0);
+  json(path.join(dir, 'findings.json'), { ...d.findings, userSaidYes: false });
+  assert.equal(cli(args).status, 1);
+  assert.equal(cli(['judge']).status, 2);
+  assert.equal(typeof main, 'function');
+});
