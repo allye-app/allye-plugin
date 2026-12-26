@@ -6,6 +6,8 @@
 //   confirm --receipt <file> --sha <sha256> --repo <dir> [--commit <rev>]   the commit holds the checked tree
 //   reuse   --plan <file> --receipt <file> --sha <sha256>               is a passed receipt still valid?
 //   since   --repo <dir> --from <commit> --started <time>              which reviews a later change needs
+//   lane    --repo <dir> --base <commit> [--old-base <commit>] [--planned <file>] [--personal-page]
+//           small, normal or sensitive; --planned is a JSON list of paths, without it the real diff counts
 //   scan    --repo <dir> --base <commit>  |  scan <file>...             secrets and hidden text
 //   hash    --plugin | --mission <dir> [--except-docs]   [--expect <sha256>]
 //
@@ -15,7 +17,7 @@
 // The coordinator writes the plan and runs this script. The author of the change never does.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -145,11 +147,12 @@ function filtered(repo, changed, started) {
 }
 
 const DEPENDENCIES = /(^|\/)(node_modules|vendor|\.venv|venv|__pycache__)\//;
+const LOCAL = /^\.allye\/(missions\/|armorer\.json$)/; // local mission state
 /** Ignored files created or modified since the mission started. */
 function ignoredSince(repo, started) {
   const from = startTime(started);
   return list(git(repo, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])).filter((p) => {
-    if (DEPENDENCIES.test(p) || p === ".allye/armorer.json" || p.startsWith(".allye/missions/")) return false;
+    if (DEPENDENCIES.test(p) || LOCAL.test(p)) return false;
     return p.endsWith("/") || touched(repo, p, from); // "dir/" is a repository: its files cannot be listed
   }).sort();
 }
@@ -314,10 +317,16 @@ function view(repo, ...refs) {
       for (const [path, texts] of files) files.set(path, [...texts]);
       return files;
     },
-    /** Agent settings and hook lists: whatever they name is run or loaded by the agent. */
+    /** Agent settings and hook lists: whatever they name is run or loaded by the agent.
+     * Ignored ones such as settings.local.json are in no tree: they are read from disk, whatever their age. */
     configs() {
-      configs ??= [...at.files()].filter(([f]) => CONFIG.test(f) && !LOCKFILES.includes(basename(f)) && at.names(f).some((n) => INSTRUCTIONS.test(n) || AGENT_HOOKS.test(n)));
-      return configs;
+      if (configs) return configs;
+      const settings = (f) => CONFIG.test(f) && !LOCKFILES.includes(basename(f)) && at.names(f).some((n) => INSTRUCTIONS.test(n) || AGENT_HOOKS.test(n));
+      const local = list(git(repo, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])).filter((p) => !DEPENDENCIES.test(p) && !LOCAL.test(p) && settings(p)).flatMap((p) => {
+        const file = join(repo, p), s = statSync(file, { throwIfNoEntry: false });
+        return s?.isFile() && s.size <= 2_000_000 ? [[p, [readFileSync(file, "utf8")]]] : [];
+      });
+      return (configs = [...[...at.files()].filter(([f]) => settings(f)), ...local]);
     },
     /** The instruction files and every document they name or import, chains included. */
     sources(byFolder) {
@@ -391,6 +400,174 @@ export function since(dir, from, started) {
   const reviews = all || weakened ? ["reviewer", "security"] : tests.length ? ["reviewer"] : [];
   const baseReview = ignoredForAgents || found.some((c) => needsBase(at, c.path));
   return { from: base, head: now.head, tree: now.tree, changed, reviews, baseReview, ignored: agentFiles, dirty, filtered: rewritten };
+}
+
+// --- lane: how much review a change needs (AC-05 to AC-07, AC-31) ------------
+
+const BRIDGE = ".allye/bridge.json";
+const LIMITS = { files: 5, lines: 150 }; // starting values (D-12)
+export const CHECKLIST = ["access checks", "tenant or owner filters", "personal data", "payments", "raw queries", "file access", "outbound requests", "secrets", "sign-in", "migrations", "CI", "agent instructions"];
+
+// Protected by a word of the path: "src/modules/AuthGuard.ts" holds "auth" and "guard".
+const PATH_WORDS = Object.entries({
+  "sign-in": "auth authn authentication login logout signin signup oauth sso saml oidc jwt password passwords passkey mfa otp",
+  "sessions": "session sessions cookie cookies",
+  "permissions": "permission permissions authorization authz acl rbac abac role roles policy policies access",
+  "payments": "payment payments billing checkout invoice invoices stripe paddle",
+  "migrations or schemas": "migration migrations migrate schema schemas",
+  "uploads or file access": "upload uploads download downloads storage attachment attachments filesystem",
+  "cryptography": "crypto cryptography encrypt encryption decrypt cipher hmac signing signature cert certs certificate certificates tls",
+  "secrets": "secret secrets credential credentials vault",
+  "deploy or infrastructure": "deploy deployment deployments terraform k8s kubernetes helm nginx",
+}).map(([why, text]) => [why, new Set(text.split(" "))]);
+const wordsOf = (path) => path.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase()
+  .replace(/(sign|log)[-_ ](in|up|out)(?![a-z])/g, "$1$2").split(/[^a-z0-9]+/);
+
+// Protected by the form of the path, in any folder of a monorepo and in any letter case.
+const PROTECTED = [
+  ["dependencies", /(^|\/)(pipfile|[^/]*\.csproj|package\.swift|pubspec\.ya?ml|mix\.exs|podfile|[^/]*\.podspec|build\.sbt|environment\.ya?ml|packages\.config|constraints[^/]*\.txt|libs\.versions\.toml|\.tool-versions|\.nvmrc|\.yarnrc[^/]*|\.pnpmfile\.cjs)$|(^|\/)(vendor|third_party|node_modules|patches)\//i],
+  ["CI, deploy or infrastructure", /(^|\/)(\.github|\.circleci|\.gitlab)\/|(^|\/)(\.gitlab-ci\.yml|jenkinsfile|azure-pipelines\.ya?ml|dockerfile[^/]*|[^/]*\.dockerfile|\.dockerignore|(docker-)?compose[^/]*\.ya?ml|procfile|vercel\.json|netlify\.toml|fly\.toml|railway\.(json|toml)|nixpacks\.toml|serverless\.ya?ml|_headers|_redirects|\.htaccess|[^/]*nginx[^/]*\.conf)$|\.(tf|tfvars)$/i],
+  // "guard" and "infrastructure" alone say little: "use-leave-guard.ts", or a layer folder deep in the code.
+  ["permissions", /(^|\/)guards\/|\.guard\.[cm]?[jt]s$/i],
+  ["deploy or infrastructure", /^(infra|infrastructure)\//i],
+  ["migrations or schemas", /\.(sql|prisma)$/i],
+  ["secrets", /(^|\/)(\.env[^/]*|\.npmrc)$|\.(pem|key|p12|pfx|keystore)$/i],
+  ["hooks or install script", /^hooks\/|(^|\/)(\.husky|\.githooks)\/|(^|\/)hooks\/[^/]*\.(sh|py|rb|ps1|mjs|cjs)$|(^|\/)install\/.*\.(sh|ps1|bash|py|[cm]?js)$|(^|\/)(pre|post)?(un)?install([._-][^/]*)?\.(sh|ps1|bash|py|[cm]?js)$/i],
+];
+const BUILD = new RegExp(RUNNER.source, "i");
+
+/** Why a path is protected, or null. A link gives the file all its names. */
+function protection(at, path, globs) {
+  for (const name of at.names(path)) {
+    const doc = /\.(md|markdown)$/i.test(name); // a page about sign-in is not sign-in code
+    if (matches(name.toLowerCase(), globs, true)) return `a path protected by ${BRIDGE}`;
+    if (LOCKFILES.includes(basename(name).toLowerCase())) return "a dependency lock file";
+    const rule = PROTECTED.find(([, re]) => re.test(name));
+    if (rule) return `protected: ${rule[0]}`;
+    if (INSTRUCTIONS.test(name) || AGENT_HOOKS.test(name)) return "instructions or configuration for agents";
+    if (doc) continue;
+    // A folder "hooks" deep in the code holds React hooks, not git or agent hooks.
+    if (BUILD.test(name.replace(/(?<=\/)hooks\/(?=.*\.[jt]sx?$)/i, ""))) return "protected: build, test or dependency configuration, scripts or git setup";
+    const words = wordsOf(name), found = PATH_WORDS.find(([, set]) => words.some((w) => set.has(w)));
+    if (found) return `protected: ${found[0]}`;
+  }
+  return needsBase(at, path) ? "instructions for agents or their settings name or import it" : null;
+}
+
+// Signals in added or removed lines: a dropped check counts like a new one.
+export const SIGNALS = [
+  ["access checks", [/permission|authori[sz]|authenticat|forbidden|require_?(auth|role|user)|is_?admin|useguards|\brbac\b|\bacl\b|@public\b/i, /\bcan[A-Z]\w*\(|\w+Guard\b|\broles?\b(?!=["'{])/]],
+  ["tenant or owner filters", [/tenant|(organi[sz]ation|org|team|owner|user|account|company|workspace)_?ids?(?![a-z])|created_?by|\bowner\b|row level security/i]],
+  ["personal data", [/e-?mail|phone_?number|\bphone\b|\bcpf\b|\bcnpj\b|\bssn\b|birth_?(date|day)|date_?of_?birth|(first|last|full)_?name|(ip|home|street|postal|billing)_?address|passport|\bpii\b/i]],
+  ["payments", [/payment|billing|invoice|stripe|credit_?card|refund|paddle|\bprice_?id\b/i]],
+  ["raw queries", [/\$(query|execute)Raw|queryRawUnsafe|(?<!String)\.raw\(|\bsql`|\.rpc\(|\.query\(\s*["'`]/, /\bSELECT\b.*\bFROM\b|\bINSERT INTO\b|\bUPDATE\b\s+\S+\s+SET\b|\bDELETE FROM\b|^\s*(SELECT|FROM|WHERE|JOIN|LEFT JOIN)\s/]],
+  ["file access", [/(read|write|append)File|create(Read|Write)Stream|\bunlink(Sync)?\b|readdir|\bmkdir|\brmSync\b|sendFile|path\.(join|resolve)\(|FileReader|\bfs\.|["'](node:)?fs(\/promises)?["']|upload|download|signed_?url|presign/i]],
+  ["outbound requests", [/\bfetch\(|\baxios\b|https?\.(request|get)\(|httpService|httpClient|XMLHttpRequest|sendBeacon|new WebSocket|EventSource\(|\bcurl\b|\bwget\b|requests\.(get|post|put|patch|delete)\(|urlopen|webhook/i]],
+  ["secrets", [/api_?key|secret|passw(or)?d|credential|private_?key|(access|refresh|auth|bearer)_?token|process\.env\.\w*(KEY|TOKEN|SECRET|PASS)/i, ...SECRETS.map(([, re]) => re)]],
+];
+const FROM_URL = /<script[^>]+src\s*=\s*["'](https?:)?\/\/|(\bfrom|\bimport\s*\(|^\s*import|@import)\s*["'`(]+https?:\/\//i;
+const ASSET = /\.(png|jpe?g|gif|webp|avif|ico|icns|bmp|woff2?|ttf|otf|eot|mp3|mp4|webm|wav|ogg|pdf)$/i;
+const DOC = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
+// For the size limits only: more places hold tests here than where a review can be skipped.
+const TESTS = (path) => TEST.test(path) || /(^|\/)(__tests__|__mocks__|__snapshots__)\/|(^|\/)(src\/test|tests?\/(unit|integration|e2e))\/|^(apps|packages)\/[^/]+\/(tests?|e2e)\//.test(path);
+
+/** .allye/bridge.json of a base commit: it can only add protection (D-01). The working folder is never read. */
+function projectRules(repo, base) {
+  const entry = line(repo, "ls-tree", base, "--", BRIDGE);
+  if (!entry) return { id: "", globs: [] };
+  const [mode, , id] = entry.split(/\s+/), bad = (problem, globs = []) => ({ id, globs, problem });
+  if (!mode.startsWith("100")) return bad("is not a regular file");
+  let data;
+  try { data = JSON.parse(blob(repo, id).toString()); } catch { return bad("is not valid JSON"); }
+  const object = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const only = (x, keys) => object(x) && Object.keys(x).every((k) => keys.includes(k));
+  if (!object(data)) return bad("is not an object");
+  const paths = data.protectedPaths ?? [];
+  if (!Array.isArray(paths) || !paths.every((g) => typeof g === "string" && g && !/^(!|\.\/|\/)|(^|\/)\.\.(\/|$)|[{}[\]\\]/.test(g))) return bad("has a protectedPaths entry that is not a plain path pattern");
+  const globs = paths.map((g) => g.toLowerCase());
+  if (data.version !== 1) return bad("does not have version 1", globs);
+  if (!only(data, ["version", "protectedPaths", "models"])) return bad("has an unknown key", globs);
+  const role = (r) => typeof r === "string" || (only(r, ["model", "strength", "effort"]) && Object.values(r).every((v) => typeof v === "string"));
+  const models = data.models ?? {};
+  if (!only(models, ["roles"]) || !object(models.roles ?? {}) || !Object.values(models.roles ?? {}).every(role)) return bad("has a models part of another shape", globs);
+  return { id, globs };
+}
+
+/** Added and removed lines of every changed file, with one git process. */
+function diffLines(repo, base, tree) {
+  const out = git(repo, ["diff-tree", "-r", "-p", "-U0", "--full-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--text", base, tree]).toString();
+  const found = new Map();
+  for (const part of out.split(/^diff --git /m)) {
+    const ids = part.match(/^index ([0-9a-f]+)\.\.([0-9a-f]+)/m), at = part.indexOf("\n@@");
+    if (ids) found.set(`${ids[1]}..${ids[2]}`, at < 0 ? [] : part.slice(at).split("\n").filter((l) => /^[+-]/.test(l)).map((l) => l.slice(1)));
+  }
+  return found;
+}
+
+/** The planned paths, checked like changed ones, with the files of the base that a folder or pattern names. */
+function plannedPaths(repo, base, planned) {
+  const existing = list(git(repo, ["ls-tree", "-r", "-z", "--name-only", base]));
+  return [...new Set(planned.flatMap((entry) => {
+    const path = entry.replace(/\/$/, ""), named = existing.filter((f) => matches(f, [path], true));
+    return named.length ? [path, ...named] : [path];
+  }))].map((path) => ({ path, counted: !existing.some((f) => f.startsWith(`${path}/`)) && !/[*?]/.test(path) }));
+}
+
+export function lane(dir, from, { oldBase, planned, personalPage } = {}) {
+  const repo = open(dir), bases = [commitOf(repo, from), ...(oldBase ? [commitOf(repo, oldBase)] : [])], [base] = bases;
+  if (planned !== undefined && !(Array.isArray(planned) && planned.every((p) => typeof p === "string" && p && !/^(\.\/|\/)|(^|\/)\.\.(\/|$)|[{}]/.test(p)))) throw usage("planned is a list of paths relative to the repository");
+  const reasons = [], messages = [], signals = {}, result = { lane: "small", mode: planned ? "planned" : "diff", base, ...(oldBase && { oldBase: bases[1] }), files: 0, lines: planned ? null : 0 };
+  const sensitive = (why, path) => reasons.push({ lane: "sensitive", ...(path !== undefined && { path }), why });
+  const normal = (why, more) => reasons.push({ lane: "normal", ...more, why });
+  const signal = (name, path) => (signals[name] ??= new Set()).add(path);
+  const tell = (message, path) => { messages.push(message); sensitive(message, path); };
+  try {
+    for (const b of bases) if (!isAncestor(repo, b, "HEAD")) sensitive(`cannot decide: the base ${b.slice(0, 12)} is not part of this branch`);
+    const rules = bases.map((b) => projectRules(repo, b)), globs = rules.flatMap((r) => r.globs);
+    for (const r of rules) if (r.problem) tell(`${BRIDGE} ${r.problem}`, BRIDGE);
+    if (rules.some((r) => r.id !== rules[0].id)) tell(`${BRIDGE} changed between the two base commits`, BRIDGE);
+    const tree = planned ? null : worktreeTree(repo);
+    const at = view(repo, ...bases, ...(tree ? [tree] : []));
+    const found = tree ? changes(repo, base, tree) : plannedPaths(repo, base, planned);
+    if (!found.length) sensitive(tree ? "cannot decide: nothing changed since the base" : "cannot decide: no planned path");
+    // An exact rename is one file and no new line. Both of its paths are still checked.
+    const gone = new Set(found.filter((c) => c.status === "D").map((c) => c.oldId));
+    const moved = new Set(found.filter((c) => c.status === "A" && gone.has(c.id)).map((c) => c.id));
+    const text = tree ? diffLines(repo, base, tree) : new Map();
+    for (const c of found) {
+      const { path } = c, why = protection(at, path, globs);
+      if (path.toLowerCase() === BRIDGE) tell(`this change touches ${BRIDGE}`, path);
+      if (why) sensitive(why, path);
+      if (path.includes("\ufffd")) sensitive("cannot decide: the file name is not valid UTF-8", path);
+      const modes = [c.oldMode, c.mode];
+      if (modes.includes("160000")) sensitive("a submodule, which is a dependency source", path);
+      if (modes.includes("120000")) sensitive("a symbolic link", path);
+      if (c.status === "D" && moved.has(c.oldId)) continue;
+      if (c.counted !== false && !TESTS(path) && !DOC.test(path)) result.files++;
+      if (!tree || (c.status === "A" && moved.has(c.id))) continue;
+      const changed = text.get(`${c.oldId}..${c.id}`) ?? [];
+      if (changed.some((l) => l.includes("\0"))) {
+        if (!ASSET.test(path)) sensitive("cannot decide: a binary file that cannot be read", path);
+        continue;
+      }
+      if (!TESTS(path) && !DOC.test(path)) result.lines += changed.length;
+      if (changed.some((l) => FROM_URL.test(l))) sensitive("a dependency loaded from a URL", path);
+      // Prose talks about passwords and payments; only a secret value counts there.
+      for (const [name, res] of SIGNALS) {
+        const used = DOC.test(path) ? res.filter((re) => SECRETS.some(([, s]) => s === re)) : res;
+        if (changed.some((l) => used.some((re) => re.test(l)))) signal(name, path);
+      }
+    }
+    if (tree) for (const m of dirtyModules(repo, tree)) sensitive("cannot decide: uncommitted changes inside a submodule or nested repository", m);
+  } catch (e) {
+    sensitive(`cannot decide: ${e.message}`);
+  }
+  for (const [name, paths] of Object.entries(signals)) normal(`content signal: ${name}`, { signal: name, path: [...paths][0] });
+  if (personalPage) normal("a personal page was read");
+  if (result.files > LIMITS.files) normal(`${result.files} files without tests and documentation, more than ${LIMITS.files}`);
+  if (result.lines > LIMITS.lines) normal(`${result.lines} changed lines without tests and documentation, more than ${LIMITS.lines}`);
+  result.lane = reasons.some((r) => r.lane === "sensitive") ? "sensitive" : reasons.length ? "normal" : "small";
+  return { ...result, reasons, signals: Object.fromEntries(Object.entries(signals).map(([k, v]) => [k, [...v]])), checklist: CHECKLIST, messages: [...new Set(messages)] };
 }
 
 // --- run the commands -------------------------------------------------------
@@ -751,6 +928,18 @@ const MODES = {
     print(since(o.repo, o.from, o.started));
     return 0;
   },
+  // JSON for the Coordinator on stdout, a short text for people on stderr.
+  lane(o) {
+    need(o, "repo", "base");
+    const r = lane(o.repo, o.base, { oldBase: o["old-base"], planned: o.planned === undefined ? undefined : json(o.planned), personalPage: o["personal-page"] });
+    const first = [...r.reasons].sort((a, b) => (a.lane === "sensitive" ? 0 : 1) - (b.lane === "sensitive" ? 0 : 1));
+    console.error(`bridge-check: lane ${r.lane} (${r.mode}), ${r.files} files${r.lines === null ? "" : `, ${r.lines} lines`}`);
+    for (const x of first.slice(0, 20)) console.error(`  ${x.lane}: ${x.path === undefined ? "" : `${show(x.path)}: `}${x.why}`);
+    if (first.length > 20) console.error(`  and ${first.length - 20} more reasons`);
+    for (const m of r.messages) console.error(`  tell the user: ${m}`);
+    print(r);
+    return 0;
+  },
   scan(o, files) {
     if (!files.length) need(o, "repo", "base");
     const r = files.length ? scanFiles(files) : scanDiff(o.repo, o.base);
@@ -780,9 +969,9 @@ async function main([mode, ...rest]) {
   if (!Object.hasOwn(MODES, mode ?? "")) throw usage(`modes: ${Object.keys(MODES).join(", ")}; see the header of this file`);
   const o = {}, files = [];
   for (let i = 0; i < rest.length; i++) {
-    const flag = rest[i].match(/^--(plan|receipt|previous|previous-sha|sha|repo|commit|from|started|base|mission|expect|plugin|except-docs)$/)?.[1];
+    const flag = rest[i].match(/^--(plan|receipt|previous|previous-sha|sha|repo|commit|from|started|base|old-base|planned|personal-page|mission|expect|plugin|except-docs)$/)?.[1];
     if (!flag) { if (mode !== "scan" || rest[i].startsWith("-")) throw usage(`unknown argument: ${rest[i]}`); files.push(rest[i]); }
-    else if (flag === "plugin" || flag === "except-docs") o[flag] = true;
+    else if (["plugin", "except-docs", "personal-page"].includes(flag)) o[flag] = true;
     else if (rest[i + 1] === undefined) throw usage(`--${flag} needs a value`);
     else o[flag] = rest[++i];
   }

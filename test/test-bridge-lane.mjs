@@ -1,0 +1,254 @@
+// The lane of a change (ALY-313.2), on real temporary repositories.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CHECKLIST, lane, since } from "../install/bridge-check.mjs";
+
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+const SCRIPT = fileURLToPath(new URL("../install/bridge-check.mjs", import.meta.url));
+const TOKEN = "ghp_" + "a1B2".repeat(9); // fake, put together here
+const SERVICE = 'export function list(db, tenantId) {\n  return db.orders\n    .where({ tenantId })\n    .all();\n}\n';
+
+function temp(t) {
+  const dir = mkdtempSync(join(tmpdir(), "bridge-lane-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+function repo(t, files = {}) {
+  const dir = temp(t);
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+  const put = (p, s) => { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), s); };
+  git("init", "-q"); git("config", "user.name", "t"); git("config", "user.email", "t@example.invalid"); git("config", "commit.gpgsign", "false");
+  for (const [p, s] of Object.entries({ "src/orders/service.ts": SERVICE, "src/ui/button.ts": "export const label = 'Save';\n", ...files })) put(p, s);
+  git("add", "-A"); git("commit", "-qm", "base");
+  const commit = () => { git("add", "-A"); git("commit", "-qm", "c"); return git("rev-parse", "HEAD"); };
+  return { dir, git, put, commit, base: git("rev-parse", "HEAD") };
+}
+/** The lane of one change that is not committed. */
+function after(t, change, files, options) {
+  const r = repo(t, files); change(r);
+  return lane(r.dir, r.base, options);
+}
+const write = (p, s = "export const x = 1;\n") => (r) => r.put(p, s);
+const why = (x) => x.reasons.map((r) => `${r.lane} ${r.path ?? ""} ${r.why}`).join("; ");
+
+test("AC-05: an ordinary change is small, with the checklist topics", (t) => {
+  const x = after(t, write("src/ui/button.ts", "export const label = 'Send';\n"));
+  assert.equal(x.lane, "small", why(x)); assert.equal(x.files, 1); assert.equal(x.lines, 2); assert.deepEqual(x.reasons, []); assert.deepEqual(x.signals, {});
+  assert.deepEqual(x.checklist, CHECKLIST); assert.equal(x.checklist.length, 12);
+});
+
+for (const [category, paths] of Object.entries({
+  "sign-in": ["src/auth/x.ts", "apps/web/src/SignIn.tsx", "src/sign-up.ts", "src/OAuthCallback.ts", "SRC/AUTH/X.TS", "src/test/unit/login.spec.ts"],
+  sessions: ["src/session-store.ts", "src/lib/Cookies.ts"],
+  permissions: ["src/access/x.ts", "src/roles/x.ts", "src/orders/orders.guard.ts", "src/guards/x.ts", "src/UserPermissions.vue"],
+  payments: ["apps/api/src/billing/x.ts", "src/StripeClient.ts"],
+  "migrations or schemas": ["db/migrations/1/up.sql", "prisma/schema.prisma", "src/order.schema.ts", "db/seed.SQL"],
+  uploads: ["src/storage/x.ts", "src/FileUpload.tsx"],
+  cryptography: ["src/crypto.ts", "src/lib/encrypt.go"],
+  secrets: [".env.example", "certs/a.pem", "src/secrets.ts", ".npmrc"],
+  CI: [".github/workflows/x.yml", ".gitlab-ci.yml", "Dockerfile", "apps/a/docker-compose.yaml", "infra/main.tf", "public/_headers", "Jenkinsfile"],
+  "build and test": ["jest.config.js", "apps/web/tsconfig.json", "Makefile", "packages/a/package.json", "conftest.py", "scripts/build.mjs"],
+  "hooks and install": ["hooks/start.sh", ".husky/pre-commit", "install.sh", "install/setup.mjs", "scripts/postinstall.js"],
+  "lock files and dependencies": ["package-lock.json", "a/yarn.lock", "go.sum", "go.mod", "requirements-dev.txt", "vendor/x/y.js", "Pipfile", "app/App.csproj", "patches/a.patch"],
+  "git setup": [".gitignore", ".gitattributes", ".gitmodules"],
+  "agent instructions": ["AGENTS.md", "claude.md", ".claude/settings.json", ".mcp.json", "skills/a/SKILL.md", "docs/install-x.md", "docs/update-x.md", "docs/code-guide.md"],
+})) test(`AC-05: protected paths, ${category}`, (t) => {
+  const r = repo(t);
+  for (const p of paths) {
+    const x = lane(r.dir, r.base, { planned: [p] });
+    assert.equal(x.lane, "sensitive", p);
+  }
+});
+
+test("AC-05: paths that only look protected stay small", (t) => {
+  const r = repo(t);
+  for (const p of ["src/authors.ts", "src/hooks/use-thing.ts", "src/users/infrastructure/users.ts", "src/use-leave-guard.ts", "src/InstallButton.tsx", "src/design-tokens.ts", "docs/sign-in.md", "src/keyboard.ts", "src/accessibility.ts"]) {
+    const x = lane(r.dir, r.base, { planned: [p] });
+    assert.equal(x.lane, "small", `${p}: ${why(x)}`);
+  }
+});
+
+test("AC-05: a document that instructions name or import, and a script agent settings run, are protected", (t) => {
+  const files = { "CLAUDE.md": "See docs/one.md\n", "docs/one.md": "then two.md\n", "docs/two.md": "words\n", ".claude/settings.json": '{"command":"tools/guard.sh"}\n', "tools/guard.sh": "1\n", "docs/other.md": "words\n" };
+  for (const p of ["docs/one.md", "docs/two.md", "tools/guard.sh"]) assert.equal(after(t, write(p, "new\n"), files).lane, "sensitive", p);
+  assert.equal(after(t, write("docs/other.md", "new words\n"), files).lane, "small");
+});
+
+test("AC-05: a removed tenant filter in an ordinary file leaves small, and so does an added one", (t) => {
+  const x = after(t, write("src/orders/service.ts", SERVICE.replace("    .where({ tenantId })\n", "")));
+  assert.equal(x.lane, "normal", why(x)); assert.deepEqual(x.signals, { "tenant or owner filters": ["src/orders/service.ts"] });
+  assert.equal(after(t, write("src/a.ts", "q.eq('org_id', id);\n")).lane, "normal");
+});
+
+test("AC-05: every content signal, added or removed", (t) => {
+  for (const [name, text] of Object.entries({
+    "access checks": "if (!user.hasPermission(x)) throw new Forbidden();",
+    "tenant or owner filters": "where({ ownerId })",
+    "personal data": "send(user.email)",
+    payments: "await stripe.charges.create()",
+    "raw queries": 'db.run("SELECT id FROM orders")',
+    "file access": "readFileSync(name)",
+    "outbound requests": "await fetch(url)",
+    secrets: "const k = config.apiKey;",
+  })) {
+    for (const [files, change] of [[{}, write("src/x.ts", `${text}\n`)], [{ "src/x.ts": `a();\n${text}\n` }, write("src/x.ts", "a();\n")], [{ "src/x.ts": `${text}\n` }, (r) => unlinkSync(join(r.dir, "src/x.ts"))]]) {
+      const x = after(t, change, files);
+      assert.equal(x.lane, "normal", name); assert.ok(x.signals[name], `${name}: ${JSON.stringify(x.signals)}`);
+    }
+  }
+  assert.deepEqual(after(t, write("src/x.tsx", '<div role="alert">refetch() and a button</div>\n')).signals, {});
+  assert.deepEqual(after(t, write("docs/n.md", "Type your password and pay the invoice.\n")).signals, {});
+});
+
+test("AC-05: a secret value is a signal and is never printed", (t) => {
+  const r = repo(t); r.put("docs/n.md", `key ${TOKEN}\n`);
+  const x = spawnSync(process.execPath, [SCRIPT, "lane", "--repo", r.dir, "--base", r.base], { encoding: "utf8" });
+  assert.equal(x.status, 0, x.stderr);
+  assert.deepEqual(JSON.parse(x.stdout).signals, { secrets: ["docs/n.md"] });
+  assert.ok(!(x.stdout + x.stderr).includes(TOKEN)); assert.match(x.stderr, /lane normal \(diff\)/);
+});
+
+test("AC-05: a dependency from a URL, a submodule, a link and an unreadable binary file", (t) => {
+  for (const s of ['<script src="https://cdn.example/x.js"></script>\n', 'import x from "https://esm.example/x";\n']) assert.equal(after(t, write("src/a.html", s)).lane, "sensitive", s);
+  assert.equal(after(t, write("src/lib.wasm", "a\0b")).lane, "sensitive");
+  assert.equal(after(t, write("public/logo.png", "a\0b")).lane, "small");
+  assert.match(why(after(t, (r) => symlinkSync("service.ts", join(r.dir, "src/orders/l.ts")))), /symbolic link/);
+  assert.equal(after(t, write("src/ui/n.ts", "1\n"), { "src/auth/t.ts": "1\n" }).lane, "small");
+  const sub = repo(t), r = repo(t);
+  r.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.dir, "lib/sub"); const base = r.commit();
+  execFileSync("git", ["-C", join(r.dir, "lib/sub"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "n", "--allow-empty"]);
+  assert.match(why(lane(r.dir, base)), /lib\/sub a submodule/);
+  r.put("lib/sub/new.js", "x"); assert.match(why(lane(r.dir, base)), /inside a submodule/);
+});
+
+test("AC-05: more than 5 files or 150 lines, without tests and documentation", (t) => {
+  const many = (n, path, text = "x = 1;\n") => (r) => { for (let i = 0; i < n; i++) r.put(path(i), text); };
+  assert.equal(after(t, many(5, (i) => `src/f${i}.ts`)).lane, "small");
+  assert.match(why(after(t, many(6, (i) => `src/f${i}.ts`))), /6 files/);
+  assert.equal(after(t, write("src/big.ts", "x = 1;\n".repeat(150))).lane, "small");
+  assert.match(why(after(t, write("src/big.ts", "x = 1;\n".repeat(151)))), /151 changed lines/);
+  const x = after(t, (r) => {
+    many(4, (i) => `src/f${i}.ts`)(r);
+    for (const p of ["src/a.test.ts", "test/b.js", "apps/w/e2e/c.ts", "src/test/unit/d.ts", "pkg/x_test.go", "README.md", "docs/g.md"]) r.put(p, "y\n".repeat(200));
+  });
+  assert.equal(x.lane, "small", why(x)); assert.equal(x.files, 4); assert.equal(x.lines, 4);
+});
+
+test("AC-05: renames and deletions keep the protection of the old path", (t) => {
+  const files = { "src/auth/a.ts": "1\n" };
+  assert.equal(after(t, (r) => r.git("mv", "src/auth/a.ts", "src/a.ts"), files).lane, "sensitive");
+  assert.equal(after(t, (r) => unlinkSync(join(r.dir, "src/auth/a.ts")), files).lane, "sensitive");
+  const moved = after(t, (r) => renameSync(join(r.dir, "src/big.ts"), join(r.dir, "src/b.ts")), { "src/big.ts": "tenantId;\n".repeat(400) });
+  assert.equal(moved.lane, "small", why(moved)); assert.equal(moved.files, 1); assert.equal(moved.lines, 0);
+});
+
+test("AC-05: it cannot decide: no change, no path, a base outside the branch, a broken folder", (t) => {
+  const r = repo(t);
+  assert.match(why(lane(r.dir, r.base)), /nothing changed/);
+  assert.match(why(lane(r.dir, r.base, { planned: [] })), /no planned path/);
+  r.git("checkout", "-q", "-b", "x"); r.put("src/x.ts", "1\n"); const other = r.commit();
+  r.git("checkout", "-q", "-"); r.put("src/y.ts", "1\n"); r.commit();
+  assert.match(why(lane(r.dir, other)), /not part of this branch/);
+  r.git("config", "core.sparseCheckout", "true");
+  const x = lane(r.dir, r.base); assert.equal(x.lane, "sensitive"); assert.match(why(x), /sparse/);
+});
+
+test("AC-05, BR-04: planned paths, before any code", (t) => {
+  const r = repo(t, { "src/area/auth.ts": "1\n" });
+  assert.equal(lane(r.dir, r.base, { planned: ["src/ui/button.ts"] }).lane, "small");
+  assert.equal(lane(r.dir, r.base, { planned: ["src/area/"] }).lane, "sensitive"); // a folder names what is in it
+  assert.equal(lane(r.dir, r.base, { planned: ["src/**"] }).lane, "sensitive");
+  assert.equal(lane(r.dir, r.base, { planned: ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts"] }).lane, "normal");
+  assert.throws(() => lane(r.dir, r.base, { planned: ["../x"] }), /planned is a list/);
+  const list = join(temp(t), "p.json"); writeFileSync(list, '["src/ui/button.ts"]');
+  const x = spawnSync(process.execPath, [SCRIPT, "lane", "--repo", r.dir, "--base", r.base, "--planned", list], { encoding: "utf8" });
+  assert.equal(JSON.parse(x.stdout).mode, "planned"); assert.equal(JSON.parse(x.stdout).lines, null);
+});
+
+test("AC-05: a personal page read gives at least normal", (t) => {
+  const r = repo(t); r.put("src/ui/button.ts", "1\n");
+  const x = spawnSync(process.execPath, [SCRIPT, "lane", "--repo", r.dir, "--base", r.base, "--personal-page"], { encoding: "utf8" });
+  assert.equal(JSON.parse(x.stdout).lane, "normal"); assert.match(x.stderr, /a personal page was read/);
+});
+
+const rules = (x) => JSON.stringify({ version: 1, ...x });
+
+test("AC-06, D-01: bridge.json of the base adds protected paths, never of the working folder", (t) => {
+  const files = { ".allye/bridge.json": rules({ protectedPaths: ["src/Orders/**"], models: { roles: { builder: "m", security: { effort: "high" } } } }) };
+  const x = after(t, write("src/orders/service.ts", "1\n"), files);
+  assert.equal(x.lane, "sensitive"); assert.match(why(x), /protected by \.allye\/bridge\.json/); assert.deepEqual(x.messages, []);
+  assert.equal(after(t, write("src/ui/button.ts", "1\n"), files).lane, "small");
+  // It cannot remove: a built-in path stays.
+  assert.equal(after(t, write("src/auth.ts", "1\n"), { ".allye/bridge.json": rules({ protectedPaths: [] }) }).lane, "sensitive");
+  // A new file that is ignored is in no commit: it is not read.
+  const r = repo(t, { ".gitignore": ".allye/\n" }); r.put(".allye/bridge.json", rules({ protectedPaths: ["src/**"] })); r.put("src/ui/button.ts", "1\n");
+  assert.equal(lane(r.dir, r.base).lane, "small");
+});
+
+test("AC-06: a change to bridge.json is sensitive with a message, and the base rules still apply", (t) => {
+  const files = { ".allye/bridge.json": rules({ protectedPaths: ["src/orders/**"] }) };
+  for (const change of [write(".allye/bridge.json", rules({})), (r) => unlinkSync(join(r.dir, ".allye/bridge.json"))]) {
+    const x = after(t, (r) => { change(r); r.put("src/orders/service.ts", "1\n"); }, files);
+    assert.equal(x.lane, "sensitive"); assert.match(x.messages.join(), /this change touches \.allye\/bridge\.json/);
+    assert.match(why(x), /service\.ts a path protected/);
+  }
+  const added = after(t, write(".allye/bridge.json", rules({})));
+  assert.equal(added.lane, "sensitive"); assert.equal(added.messages.length, 1);
+});
+
+for (const [name, text, message] of [
+  ["not JSON", "{", /not valid JSON/], ["not an object", "[]", /not an object/],
+  ["another version", '{"version":2}', /version 1/], ["no version", "{}", /version 1/],
+  ["an unknown key", rules({ lane: "small" }), /unknown key/],
+  ["a path that is no list", rules({ protectedPaths: "src" }), /protectedPaths/],
+  ["a negated path", rules({ protectedPaths: ["!src/auth"] }), /protectedPaths/],
+  ["a path with ./", rules({ protectedPaths: ["./src"] }), /protectedPaths/],
+  ["models of another shape", rules({ models: { roles: { builder: 1 } } }), /models/],
+  ["an unknown model key", rules({ models: { roles: { builder: { company: "x" } } } }), /models/],
+]) test(`AC-06: bridge.json with ${name} is sensitive`, (t) => {
+  const x = after(t, write("src/ui/button.ts", "1\n"), { ".allye/bridge.json": text });
+  assert.equal(x.lane, "sensitive"); assert.match(x.messages.join(), message);
+});
+
+test("AC-31: after the base moved, the protected paths of the old and new base apply", (t) => {
+  const r = repo(t, { ".allye/bridge.json": rules({ protectedPaths: ["src/orders/**"] }) }), old = r.base;
+  r.put(".allye/bridge.json", rules({ protectedPaths: ["src/ui/**"] })); const moved = r.commit();
+  r.put("src/orders/service.ts", `${SERVICE}// note\n`);
+  assert.equal(lane(r.dir, moved).lane, "small");
+  const x = lane(r.dir, moved, { oldBase: old });
+  assert.equal(x.lane, "sensitive"); assert.match(why(x), /service\.ts a path protected/); assert.match(x.messages.join(), /changed between the two base commits/);
+  r.put("src/orders/service.ts", SERVICE); r.put("src/ui/button.ts", "2\n");
+  assert.match(why(lane(r.dir, moved, { oldBase: old })), /button\.ts a path protected/);
+  const out = spawnSync(process.execPath, [SCRIPT, "lane", "--repo", r.dir, "--base", moved, "--old-base", old], { encoding: "utf8" });
+  assert.equal(JSON.parse(out.stdout).oldBase, old);
+});
+
+test("a script run by ignored agent settings older than the mission needs the base checkout", (t) => {
+  const files = { ".gitignore": ".claude/settings.local.json\n", "tools/guard.sh": "1\n" };
+  const r = repo(t, files); r.put(".claude/settings.local.json", '{"hooks":{"Stop":[{"command":"tools/guard.sh"}]}}\n');
+  const later = new Date(Date.now() + 60_000).toISOString(); // the settings file is older than the mission
+  r.put("tools/guard.sh", "2\n");
+  const x = since(r.dir, r.base, later);
+  assert.deepEqual(x.ignored, []); assert.equal(x.baseReview, true);
+  assert.equal(lane(r.dir, r.base).lane, "sensitive");
+});
+
+test("NFR-03: a few thousand files and hundreds of changes finish under 5 seconds", (t) => {
+  const files = { "CLAUDE.md": "Start at docs/p0.md\n" };
+  for (let i = 0; i < 3000; i++) files[`src/m${i % 50}/f${i}.ts`] = `export const v${i} = ${i};\n`;
+  for (let i = 0; i < 200; i++) files[`docs/p${i}.md`] = `See [next](p${(i + 1) % 200}.md).\n`;
+  for (let i = 0; i < 200; i++) files[`data/d${i}.json`] = "{}\n";
+  const r = repo(t, files);
+  for (let i = 0; i < 300; i++) r.put(`src/m${i % 50}/f${i}.ts`, "changed\n");
+  for (let i = 0; i < 50; i++) r.put(`data/d${i}.json`, "[]\n");
+  const from = Date.now(), x = lane(r.dir, r.base), ms = Date.now() - from;
+  t.diagnostic(`lane ${ms} ms`);
+  assert.equal(x.lane, "normal", why(x)); assert.equal(x.files, 350);
+  assert.ok(ms < 5000, `${ms} ms`);
+});
