@@ -5,6 +5,7 @@
 //   measure --runs <runs.json> --prices <prices.json> --out <measures.json>
 //   judge   --key <key.json> --measures <measures.json> --findings <findings.json> [--stage replay] [--today YYYY-MM-DD]
 //
+// The case file, --out and --key are all outside the plugin repository and its worktrees.
 // Case file (local, never committed; paths are relative to it):
 //   {"cases": [{"id", "lane": "small|normal|sensitive", "protectedPath": false, "spare": false,
 //     "repo": "<local repository>", "base": "<commit before the task>", "spec": "<text file>",
@@ -73,10 +74,7 @@ function outsidePlugin(out, key, caseFile) {
   const trees = listed.status === 0 ? String(listed.stdout).split('\0').filter((l) => l.startsWith('worktree ')).map((l) => real(l.slice(9))) : [];
   for (const tree of new Set([root, ...trees])) {
     for (const [name, target] of [['--out', out], ['--key', key], ['the case file', caseFile]]) {
-      if (!inside(target, tree)) continue;
-      need(target === caseFile && inside(target, path.join(tree, '.allye', 'missions'))
-        && spawnSync('git', ['-C', tree, 'check-ignore', '-q', '--', target], { env: cleanEnv() }).status === 0,
-      `${name} must be outside the plugin repository${target === caseFile ? ', or in its git-ignored .allye/missions/' : ''}`);
+      need(!inside(target, tree), `${name} must be outside the plugin repository`);
     }
   }
 }
@@ -412,7 +410,7 @@ export function matchRun(defects, run, decisions) {
   const decided = (finding, defect) => mine.some((d) => d.finding === finding && d.defect === defect);
   const gap = (f, d) => Math.max(0, d.lines[0] - f.to, f.from - d.lines[1]);
   spans.forEach((f, index) => {
-    if (taken.has(index) || f.to - f.from >= WIDE_RANGE) return;
+    if (taken.has(index) || dismissed.has(index) || f.to - f.from >= WIDE_RANGE) return;
     const defect = defects.find((d) => !found.has(d.id) && !decided(index, d.id) && d.file === f.file && d.type === f.type && gap(f, d) === 0);
     if (defect) { found.add(defect.id); taken.add(index); }
   });

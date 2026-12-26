@@ -30,6 +30,7 @@ const rules = [
   ["builder", "BR-10: no install", "Never install, change a runtime, migrate a real database, call the network or read secrets."],
   ["builder", "AC-29: the stop point", "**Stop point:** after the task the packet names, return. Do not start the next one."],
   ["builder", "AC-16: a correction uses the diagnosis", "If the packet has a diagnosis, work from that cause."],
+  ["builder", "a correction changes nothing else and adds a failing test", "correct every finding of the message, and the same defect elsewhere in your change, but nothing else.", "Add a test that fails without the correction."],
   ["builder", "honest limits", "list it in `notProven`", "Report only what you saw."],
   ["builder", "BR-04 / BR-11: no lane, no pages", "Never start other agents, set the lane or issue a gate.", "Knowledge base pages are never yours."],
   ["reviewer", "BR-07: all findings at once, each concrete, no style", "Give all in the first round.", "No concrete failure: no finding.", "Style is never a finding."],

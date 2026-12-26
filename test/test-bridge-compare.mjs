@@ -359,13 +359,21 @@ test('judge: a "not a match" decision counts nothing and ends the doubt', () => 
   assert.ok(!r.conditions[0].ok && r.conditions[0].values.includes('zz-serious-0'));
 });
 
+test('judge: a dismissed finding is not found, even when file, lines and type match', () => {
+  const d = good();
+  d.findings.decisions = [{ case: 'c0', flow: 'lean', repetition: 1, finding: 0, match: false }];
+  const r = judge(d);
+  assert.ok(!r.conditions[0].ok && r.conditions[0].values.includes('c0 lean 1: zz-serious-0'));
+  assert.deepEqual(r.doubtful, []);
+});
+
 test('judge: two real tasks per lane', () => {
   const d = good();
   d.findings.real[2].lane = 'small';
   assert.throws(() => judge(d), /2 real tasks per lane/);
 });
 
-test('prepare: nothing inside the plugin repository, except the case file in its ignored missions folder', () => {
+test('prepare: nothing inside the plugin repository, also not in its ignored missions folder', () => {
   const plugin = tmp();
   fs.mkdirSync(path.join(plugin, 'scripts'));
   const copy = path.join(plugin, 'scripts', 'bridge-compare.mjs');
@@ -382,7 +390,7 @@ test('prepare: nothing inside the plugin repository, except the case file in its
   assert.match(run(outside, path.join(plugin, 'copies')), /--out must be outside the plugin repository/);
   assert.match(run(outside, undefined, path.join(plugin, '.allye', 'missions', 'key')), /--key must be outside the plugin repository/);
   assert.match(run(path.join(plugin, 'cases.json')), /the case file must be outside/);
-  assert.match(run(mission), /the case file must be outside/); // not ignored
   fs.writeFileSync(path.join(plugin, '.git', 'info', 'exclude'), '.allye/missions/\n');
-  assert.match(run(mission), /AC-25/); // accepted: it fails later, on the empty case set
+  assert.match(run(mission), /the case file must be outside the plugin repository/); // ignored by git, still refused
+  assert.match(run(outside), /AC-25/); // accepted: it fails later, on the empty case set
 });
