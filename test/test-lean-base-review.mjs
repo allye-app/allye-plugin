@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const doc = readFileSync(new URL('../skills/bridge/lean/base-review.md', import.meta.url), 'utf8');
+const harnesses = ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'OMP'];
+const results = ['works', 'does not work', 'not tested'];
+const rows = doc
+  .split('\n')
+  .filter((line) => line.startsWith('|'))
+  .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()))
+  .filter(([name]) => name !== 'Harness' && !/^-+$/.test(name))
+  .map(([name, result, version, way]) => ({ name, result, version, way }));
+
+test('every supported harness has exactly one row, and no other harness has one', () => {
+  assert.deepEqual(rows.map((row) => row.name).sort(), [...harnesses].sort());
+});
+
+test('every row has one of the three results', () => {
+  for (const row of rows) assert.ok(results.includes(row.result), `${row.name}: "${row.result}"`);
+});
+
+test('a works row has a tested version and an exact way', () => {
+  for (const row of rows.filter((r) => r.result === 'works')) {
+    assert.match(row.version, /\d+\.\d+/, `${row.name}: no version`);
+    assert.ok(row.way && !row.way.startsWith('none'), `${row.name}: no way`);
+  }
+});
+
+test('anything but works stops and asks the user', () => {
+  assert.match(doc, /Anything but `works` means: stop and ask the user\./);
+});
+
+test('a patch version counts, another major or minor does not', () => {
+  assert.match(doc, /Another major or minor version is `not tested`; a different patch version counts\./);
+});
+
+test('Claude Code uses a separate session, never a subagent of the current one', () => {
+  const claude = rows.find((row) => row.name === 'Claude Code');
+  assert.match(claude.way, /separate session.*base checkout/);
+  assert.match(doc, /a subagent of the current session does not work/);
+});
+
+test('the file is under 3,000 characters', () => {
+  assert.ok(doc.length < 3000, `${doc.length} characters`);
+});
