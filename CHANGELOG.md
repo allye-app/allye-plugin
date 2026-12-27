@@ -1,3 +1,26 @@
+# [3.0.0](https://github.com/allye-app/allye-plugin/compare/v2.18.0...v3.0.0) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bridge:** check the mission folder before its log is read ([bc0a9b7](https://github.com/allye-app/allye-plugin/commit/bc0a9b7e59df5aecdc6d1dcced8402b39158472f))
+* **bridge:** docs-check gets only files that still exist ([eb5c740](https://github.com/allye-app/allye-plugin/commit/eb5c74088b1cb4b949166805a3fb56a268edca3b))
+* **bridge:** safer reports, survey and restarts of old missions ([a80df84](https://github.com/allye-app/allye-plugin/commit/a80df848586e67a8cf51c3a1f6d04f02ab09ea7d))
+
+
+### Features
+
+* **bridge:** one flow for every mode, with seven roles ([67b7250](https://github.com/allye-app/allye-plugin/commit/67b7250f0f30b38f05e99ba28c94b62836dc8728))
+
+
+### BREAKING CHANGES
+
+* **bridge:** the classic flow and the roles Armorer, Strategist, Dispatcher, Copilot, Medic and Optimizer are removed. `--flow classic` is refused, and `--flow lean` is no longer needed. A mission started with the classic flow can be finished with 2.18.0, or started again on the same branch. Bridge needs Node.js.
+
+ALY-326
+
+Co-authored-by: OpenBot <335604065+openbotgit[bot]@users.noreply.github.com>
+
 # [2.18.0](https://github.com/allye-app/allye-plugin/compare/v2.17.1...v2.18.0) (2026-12-27)
 
 
