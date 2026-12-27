@@ -12,6 +12,15 @@
     "navigator": { "strength": "balanced", "effort": "medium", "up": "—" },
     "searches": { "strength": "fast", "effort": "medium", "up": "The answer lacks evidence" }
   },
+  "names": {
+    "coordinator": { "name": "Commander", "does": "leads the mission" },
+    "planner": { "name": "Pathfinder", "does": "plans" },
+    "builder": { "name": "Engineer", "does": "builds the code" },
+    "reviewer": { "name": "Inspector", "does": "reviews the change" },
+    "security": { "name": "Shield", "does": "checks security" },
+    "navigator": { "name": "Archivist", "does": "writes the pages" },
+    "searches": { "name": "Scout", "does": "searches" }
+  },
   "classic": {
     "dispatcher": "coordinator",
     "architect": "planner",

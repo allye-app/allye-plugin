@@ -11,7 +11,7 @@ const rows = doc
   .filter((line) => line.startsWith('|'))
   .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()))
   .filter(([name]) => name !== 'Harness' && !/^-+$/.test(name))
-  .map(([name, result, version, way]) => ({ name, result, version, way }));
+  .flatMap(([names, result, version, way]) => names.split(', ').map((name) => ({ name, result, version, way })));
 
 test('every supported harness has exactly one row, and no other harness has one', () => {
   assert.deepEqual(rows.map((row) => row.name).sort(), [...harnesses].sort());
@@ -57,7 +57,7 @@ test('every option of the packet command exists in the script', () => {
 test('the Claude Code way gives the reviewer only the tools of its crew agent', () => {
   const way = rows.find((row) => row.name === 'Claude Code').way;
   assert.match(way, /`claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>\/skills --model <model> --effort <effort> --agent allye:bridge-shield` \(Reviewer: `allye:bridge-watcher`\)/);
-  assert.match(doc, /Allye is not reachable there: quote the spec and tasks too\./);
+  assert.match(doc, /Allye is not reachable there\./);
   assert.match(proof, /list its instruction files and tools\./);
   assert.match(proof, /only the crew agent's tools\./);
 });

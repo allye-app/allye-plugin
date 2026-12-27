@@ -2,13 +2,19 @@
 
 Bridge recommends a strength and an effort for each role, not a brand, and picks a model of your current company and route. The recommendation is only a default. **Your choice always wins.** A weaker choice for a review role is used, with a warning.
 
-| Role | Strength | Effort |
-|---|---|---|
-| Planner, Security | `strong` | high |
-| Coordinator, Builder, Reviewer, Navigator | `balanced` | medium |
-| Searches | `fast` | medium |
+| Name | Job | Settings key | Strength | Effort |
+|---|---|---|---|---|
+| Commander | leads the mission | `commander` or `coordinator` | `balanced` | medium |
+| Pathfinder | plans | `pathfinder` or `planner` | `strong` | high |
+| Engineer | builds the code | `engineer` or `builder` | `balanced` | medium |
+| Inspector | reviews the change | `inspector` or `reviewer` | `balanced` | medium |
+| Shield | checks security | `shield` or `security` | `strong` | high |
+| Archivist | writes the pages | `archivist` or `navigator` | `balanced` | medium |
+| Scout | searches | `scout` or `searches` | `fast` | medium |
 
-Before the first dispatch Bridge shows which model each role gets, without waiting. The Coordinator is your own conversation: its model is never changed.
+The file and the chat accept both keys of a role. Using both for one role in the same place is reported as a clash. The classic flow keeps its own role names, and each uses the row of the matching role.
+
+Before the first dispatch Bridge shows which model each role gets, without waiting. The Commander is your own conversation (in the classic flow, the Mothership): its model is never changed.
 
 ## In the chat
 
@@ -16,12 +22,12 @@ Say it in your own words. It holds for this conversation.
 
 | You say | What happens |
 |---|---|
-| "use opus for Security" | one role gets that model |
+| "use opus for Shield" | one role gets that model |
 | "use my current model for everything" | the recommendations are off |
-| "always use opus for the Builder" | Bridge also saves it, for the tool you are using |
+| "always use opus for the Engineer" | Bridge also saves it, for the tool you are using |
 | "always, in all my tools: use my current model" | saved for every tool |
 | "show my setup" | the models of all roles and what is saved |
-| "go back to the recommended model for the Builder" | your choice for that role is dropped |
+| "go back to the recommended model for the Engineer" | your choice for that role is dropped |
 
 Bridge saves a choice only when you ask for it or accept its offer, and shows what changed. A choice for all roles keeps the exceptions you saved for single roles or other tools: Bridge names them and asks before it drops any.
 
@@ -32,13 +38,13 @@ Bridge saves a choice only when you ask for it or accept its offer, and shows wh
 One role (`opus` is a name that Claude Code knows):
 
 ```json
-{"version": 1, "models": {"roles": {"builder": "opus"}}}
+{"version": 1, "models": {"roles": {"engineer": "opus"}}}
 ```
 
-Your conversation's model for every role, so no recommendations, except a strong one for Security:
+Your conversation's model for every role, so no recommendations, except a strong one for Shield:
 
 ```json
-{"version": 1, "models": {"all": "current", "roles": {"security": "strong"}}}
+{"version": 1, "models": {"all": "current", "roles": {"shield": "strong"}}}
 ```
 
 Only the effort, for all roles:
@@ -51,8 +57,8 @@ Different choices per tool:
 
 ```json
 {"version": 1, "models": {"harnesses": {
-  "claude-code": {"roles": {"builder": {"model": "opus", "effort": "high"}}},
-  "codex": {"roles": {"builder": "openai/gpt-6.3-astra"}}
+  "claude-code": {"roles": {"engineer": {"model": "opus", "effort": "high"}}},
+  "codex": {"roles": {"engineer": "openai/gpt-6.3-astra"}}
 }}}
 ```
 
@@ -67,7 +73,7 @@ When a tool cannot pass your choice, Bridge asks.
 
 ## For a project
 
-A committed `.allye/bridge.json` can only suggest models of your current company and route. It cannot weaken Planner, Reviewer, Security or the classic `copilot`, or ask for `xhigh` or `max` effort.
+A committed `.allye/bridge.json` can only suggest models of your current company and route. It cannot weaken Pathfinder, Inspector, Shield or the classic `copilot`, or ask for `xhigh` or `max` effort.
 
 ## Your data and the limits
 

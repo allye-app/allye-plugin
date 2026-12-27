@@ -372,7 +372,7 @@ test("Claude Code: another route keeps the current model, which it passes by fam
 test("Claude Code: a user model that no alias expresses is a question, not a replacement (AC-06)", (t) => {
   const r = run(t, { harness: "claude-code", current: "claude-opus-5-6", set: ["builder=openai/gpt-6.2-sol", "reviewer=haiku", "navigator=claude-haiku-5-5:low"] });
   assert.deepEqual([r.roles.builder.model, r.roles.builder.pass], ["openai/gpt-6.2-sol", "ask"]);
-  assert.match(r.questions.join("\n"), /builder/);
+  assert.match(r.questions.join("\n"), /^Engineer: this harness cannot/);
   assert.equal(r.roles.reviewer.pass, "haiku");
   assert.deepEqual([r.roles.navigator.pass, r.roles.navigator.passEffort], ["haiku", "low"], "effort per call only when the user asked");
 });
@@ -420,14 +420,14 @@ test("one ready line per model, with source and warnings (AC-07)", (t) => {
   const r = run(t, { harness: "claude-code", current: "claude-opus-5-6", set: ["builder=haiku"], classic: false });
   assert.equal(r.lines.length, 5);
   assert.equal(r.lines.filter((l) => l.startsWith("claude-sonnet-5-6:")).length, 1);
-  assert.match(r.lines.join("\n"), /claude-opus-5-6: planner \(high\), security \(high\) · recommended/);
-  assert.match(r.lines.join("\n"), /haiku: builder \(medium\) · user/);
+  assert.match(r.lines.join("\n"), /claude-opus-5-6: Pathfinder \(plans, high\), Shield \(checks security, high\) · recommended/);
+  assert.match(r.lines.join("\n"), /haiku: Engineer \(builds the code, medium\) · user/);
   // Classic names show only when they differ from their row.
-  assert.doesNotMatch(r.lines.join("\n"), /pilot|dispatcher/);
-  const own = run(t, { harness: "claude-code", current: "claude-opus-5-6", set: ["shield=sonnet"], classic: false });
-  assert.match(own.lines.join("\n"), /shield/);
+  assert.doesNotMatch(r.lines.join("\n"), /pilot|dispatcher/i);
+  const own = run(t, { harness: "claude-code", current: "claude-opus-5-6", set: ["medic=haiku"], classic: false });
+  assert.match(own.lines.join("\n"), /haiku: Medic \(medium\) · user/);
   const warned = run(t, {});
-  assert.match(warned.lines.join("\n"), /warning: .*list of models is unknown.*planner/);
+  assert.match(warned.lines.join("\n"), /warning: .*list of models is unknown.*Pathfinder/);
 });
 
 test("the same inputs give the same answer, and 1,000 models take under a second (NFR-01)", (t) => {
@@ -602,7 +602,7 @@ test("a broken place in the user file is named, never its content", (t) => {
 test("one line tells what is saved, per place", (t) => {
   const user = models({ all: "current", roles: { security: "strong", builder: { model: "opus", effort: "high" }, searches: { effort: "low" } }, harnesses: { codex: { all: "openai/gpt-6.2-sol", roles: { security: "recommended" } } } });
   assert.deepEqual(run(t, { user }).lines.filter((l) => l.startsWith("saved")),
-    ["saved choices: everywhere: all = current, security = strong, builder = opus (high), searches = effort low; codex: all = openai/gpt-6.2-sol, security = recommended"]);
+    ["saved choices: everywhere: all = current, Shield = strong, Engineer = opus (high), Scout = effort low; codex: all = openai/gpt-6.2-sol, Shield = recommended"]);
   assert.doesNotMatch(run(t, { user: models({}), set: ["all=current"] }).stdout, /saved choices/);
 });
 
@@ -615,8 +615,9 @@ function keep(t, before, set, where = "here", { harness = "codex", path = join(t
   return { status: r.status, stderr: r.stderr, path, ...(r.status === 0 && { ...JSON.parse(r.stdout), after: JSON.parse(readFileSync(path, "utf8")) }) };
 }
 
-const SETUP = models({ all: "fast", roles: { security: "opus", shield: "haiku", builder: { model: "opus", effort: "high" } },
-  harnesses: { omp: { roles: { security: "fast", medic: "strong" } }, codex: { all: "fast", roles: { builder: { model: "opus" } } } } });
+const SETUP = models({ all: "fast", roles: { reviewer: "opus", watcher: "haiku", builder: { model: "opus", effort: "high" } },
+  harnesses: { omp: { roles: { reviewer: "fast", medic: "strong" } }, codex: { all: "fast", roles: { builder: { model: "opus" } } } } });
+const NEW = { builder: "engineer", reviewer: "inspector" }; // the names a new entry gets
 /** Every entry of a file, by its place and name. */
 const entries = ({ models: m = {} }) => Object.fromEntries([["everywhere", m], ...Object.entries(m.harnesses ?? {})]
   .flatMap(([id, p]) => [...("all" in p ? [["all", p.all]] : []), ...Object.entries(p.roles ?? {})].map(([n, e]) => [`${id} ${n}`, e])));
@@ -625,7 +626,7 @@ test("all=current keeps the saved exceptions and says that they still win", (t) 
   const everywhere = keep(t, SETUP, ["all=current"], "everywhere");
   assert.deepEqual(everywhere.after, models({ ...SETUP.models, all: "current" }));
   assert.deepEqual(everywhere.saved, ["everywhere: all: fast → current"]);
-  assert.equal(everywhere.stillApply, "other saved choices still win over this: everywhere: security = opus, shield = haiku, builder = opus (high); omp: security = fast, medic = strong; codex: all = fast, builder = opus");
+  assert.equal(everywhere.stillApply, "other saved choices still win over this: everywhere: Inspector = opus, Watcher = haiku, Engineer = opus (high); omp: Inspector = fast, Medic = strong; codex: all = fast, Engineer = opus");
   assert.ok(everywhere.lines.includes(everywhere.stillApply));
   assert.match(everywhere.checks.join(" "), /With `stillApply`, show it and ask.*drop none without a yes/);
   // The roles are those of the next conversation, with the exceptions.
@@ -633,29 +634,29 @@ test("all=current keeps the saved exceptions and says that they still win", (t) 
   assert.deepEqual(everywhere.roles, JSON.parse(cli(["--harness", "codex", "--current", A[1], "--user", everywhere.path]).stdout).roles);
   const here = keep(t, SETUP, ["all=current"]);
   assert.deepEqual(here.after.models, { ...SETUP.models, harnesses: { ...SETUP.models.harnesses, codex: { all: "current", roles: { builder: { model: "opus" } } } } });
-  assert.equal(here.stillApply, "other saved choices still win over this: codex: builder = opus");
+  assert.equal(here.stillApply, "other saved choices still win over this: codex: Engineer = opus");
   assert.deepEqual([here.roles.builder.model, here.roles.planner.model], ["opus", A[1]]);
 });
 
 test("a role saved everywhere names the entries that win over it: classic names and other tools", (t) => {
   const still = (before, set, where = "everywhere") => keep(t, before, set, where).stillApply?.replace("other saved choices still win over this: ", "");
-  assert.equal(still(SETUP, ["security=strong"]), "everywhere: shield = haiku; omp: security = fast; codex: all = fast");
-  assert.equal(still(SETUP, ["builder=haiku"]), "codex: builder = opus", "its own role entry is named, not the all below it");
-  assert.equal(still(SETUP, ["shield=strong"]), "omp: security = fast; codex: all = fast", "the row of another tool wins over a classic name");
-  assert.equal(still(roles({ pilot: { effort: "low" } }), ["builder=opus"]), "everywhere: pilot = effort low", "it hides the row's model too");
+  assert.equal(still(SETUP, ["reviewer=strong"]), "everywhere: Watcher = haiku; omp: Inspector = fast; codex: all = fast");
+  assert.equal(still(SETUP, ["builder=haiku"]), "codex: Engineer = opus", "its own role entry is named, not the all below it");
+  assert.equal(still(SETUP, ["watcher=strong"]), "omp: Inspector = fast; codex: all = fast", "the row of another tool wins over a classic name");
+  assert.equal(still(roles({ pilot: { effort: "low" } }), ["builder=opus"]), "everywhere: Pilot = effort low", "it hides the row's model too");
   // The same value, another field, a weaker place or an entry said in the same call is no exception.
-  assert.equal(still(roles({ shield: "opus", builder: { effort: "low" } }), ["all=opus"]), undefined);
-  assert.equal(still(SETUP, ["security=strong"], "here"), undefined);
-  assert.equal(still(roles({ security: "opus", builder: "opus" }), ["all=current", "security=strong", "builder=fast"]), undefined);
-  assert.equal(still(models({ all: "opus" }), ["all=opus", "security=:max"]), undefined);
-  assert.equal(still(roles({ security: { effort: "low" } }), ["all=:high", "security=opus"]), "everywhere: security = opus (low)", "the effort it already had wins over the said one");
+  assert.equal(still(roles({ watcher: "opus", builder: { effort: "low" } }), ["all=opus"]), undefined);
+  assert.equal(still(SETUP, ["reviewer=strong"], "here"), undefined);
+  assert.equal(still(roles({ reviewer: "opus", builder: "opus" }), ["all=current", "reviewer=strong", "builder=fast"]), undefined);
+  assert.equal(still(models({ all: "opus" }), ["all=opus", "reviewer=:max"]), undefined);
+  assert.equal(still(roles({ reviewer: { effort: "low" } }), ["all=:high", "reviewer=opus"]), "everywhere: Inspector = opus (low)", "the effort it already had wins over the said one");
 });
 
 test("an entry that --set does not name is never changed", (t) => {
-  const files = [SETUP, models({ roles: { pilot: {}, builder: { effort: "low" }, shield: { model: "strong" } }, harnesses: { omp: {}, codex: { all: "recommended", roles: { security: "recommended" } } } })];
-  for (const file of files) for (const set of [["all=current"], ["all=recommended"], ["all=:high", "pilot=opus"], ["security=recommended"], ["builder=opus:max"], ["shield=recommended"]])
+  const files = [SETUP, models({ roles: { pilot: {}, builder: { effort: "low" }, watcher: { model: "strong" } }, harnesses: { omp: {}, codex: { all: "recommended", roles: { reviewer: "recommended" } } } })];
+  for (const file of files) for (const set of [["all=current"], ["all=recommended"], ["all=:high", "pilot=opus"], ["reviewer=recommended"], ["builder=opus:max"], ["watcher=recommended"]])
     for (const where of ["here", "everywhere"]) {
-      const named = set.map((s) => `${where === "here" ? "codex" : where} ${s.split("=")[0]}`), { after } = keep(t, file, set, where);
+      const named = set.flatMap((s) => [s.split("=")[0], NEW[s.split("=")[0]]].map((n) => `${where === "here" ? "codex" : where} ${n}`)), { after } = keep(t, file, set, where);
       const others = (data) => Object.fromEntries(Object.entries(entries(data)).filter(([k]) => !named.includes(k)));
       assert.equal(JSON.stringify(others(after)), JSON.stringify(others(file)), `${set} ${where}`);
       assert.equal(readdirSync(dirname(keep(t, file, set, where).path)).length, 1);
@@ -668,36 +669,36 @@ test("save joins the fields of the entry it names", (t) => {
   assert.deepEqual(one(roles({ builder: "opus" }), ["builder=:low"]), roles({ builder: { model: "opus", effort: "low" } }));
   assert.deepEqual(one(roles({ builder: "opus" }), ["pilot=:high"]), roles({ builder: "opus", pilot: { model: "opus", effort: "high" } }), "a classic name keeps the model it had from its row");
   assert.deepEqual(one(models({ all: "fast", roles: { builder: "recommended" } }), ["builder=opus"]), models({ all: "fast", roles: { builder: "opus" } }));
-  const cleared = keep(t, models({ all: { effort: "low" }, roles: { security: "recommended" } }), ["security=opus"], "everywhere");
-  assert.equal(cleared.roles.security.effort, "low", "shown as the file now gives it");
+  const cleared = keep(t, models({ all: { effort: "low" }, roles: { reviewer: "recommended" } }), ["reviewer=opus"], "everywhere");
+  assert.equal(cleared.roles.reviewer.effort, "low", "shown as the file now gives it");
   assert.equal(one({ models: { roles: { pilot: "opus" } } }, ["builder=:high"]).version, undefined, "a file without a version keeps it so");
-  assert.deepEqual(one(undefined, ["all=current", "builder=opus:high"], "here"), models({ harnesses: { codex: { all: "current", roles: { builder: { model: "opus", effort: "high" } } } } }));
+  assert.deepEqual(one(undefined, ["all=current", "builder=opus:high"], "here"), models({ harnesses: { codex: { all: "current", roles: { engineer: { model: "opus", effort: "high" } } } } }));
 });
 
 test("save recommended: its own entry goes, and the word stays only where a weaker place says something", (t) => {
-  const before = models({ all: "current", roles: { security: "opus" }, harnesses: { codex: { all: "fast", roles: { security: "opus" } } } });
+  const before = models({ all: "current", roles: { reviewer: "opus" }, harnesses: { codex: { all: "fast", roles: { reviewer: "opus" } } } });
   const after = (file, set, where) => keep(t, file, set, where).after;
-  assert.deepEqual(after(before, ["security=recommended"]).models.harnesses, { codex: { all: "fast", roles: { security: "recommended" } } });
-  assert.deepEqual(after(before, ["all=recommended"]).models.harnesses, { codex: { all: "recommended", roles: { security: "opus" } } });
+  assert.deepEqual(after(before, ["reviewer=recommended"]).models.harnesses, { codex: { all: "fast", roles: { reviewer: "recommended" } } });
+  assert.deepEqual(after(before, ["all=recommended"]).models.harnesses, { codex: { all: "recommended", roles: { reviewer: "opus" } } });
   const all = keep(t, before, ["all=recommended"], "everywhere");
   assert.deepEqual(all.after, models({ roles: before.models.roles, harnesses: before.models.harnesses }));
-  assert.match(all.stillApply, /: everywhere: security = opus; codex: all = fast, security = opus$/);
+  assert.match(all.stillApply, /: everywhere: Inspector = opus; codex: all = fast, Inspector = opus$/);
   // Each is dropped by its own --set.
-  const role = keep(t, undefined, ["security=recommended"], "everywhere", { path: all.path });
+  const role = keep(t, undefined, ["reviewer=recommended"], "everywhere", { path: all.path });
   assert.deepEqual(role.after, models({ harnesses: before.models.harnesses }));
-  const last = keep(t, undefined, ["all=recommended", "security=recommended"], "here", { path: all.path });
+  const last = keep(t, undefined, ["all=recommended", "reviewer=recommended"], "here", { path: all.path });
   assert.deepEqual([last.after, last.stillApply], [{ version: 1 }, undefined], "empty objects are removed");
-  assert.deepEqual(after(roles({ security: "opus" }), ["shield=recommended"], "everywhere"), roles({ security: "opus", shield: "recommended" }));
-  assert.deepEqual(after(roles({ shield: "opus" }), ["security=recommended"]).models.harnesses, { codex: { roles: { security: "recommended" } } }, "shield uses the entry of security here");
-  assert.deepEqual(after(models({ all: "opus", roles: { security: "recommended" } }), ["shield=recommended:max"], "everywhere").models.roles.shield, { model: "recommended", effort: "max" });
-  assert.deepEqual(after(models({ all: "opus" }), ["security=recommended:max"], "everywhere").models.roles, { security: { model: "recommended", effort: "max" } });
-  assert.deepEqual(after(roles({ security: "opus" }), ["security=recommended:max"], "everywhere"), roles({ security: { effort: "max" } }));
+  assert.deepEqual(after(roles({ reviewer: "opus" }), ["watcher=recommended"], "everywhere"), roles({ reviewer: "opus", watcher: "recommended" }));
+  assert.deepEqual(after(roles({ watcher: "opus" }), ["reviewer=recommended"]).models.harnesses, { codex: { roles: { inspector: "recommended" } } }, "watcher uses the entry of reviewer here");
+  assert.deepEqual(after(models({ all: "opus", roles: { reviewer: "recommended" } }), ["watcher=recommended:max"], "everywhere").models.roles.watcher, { model: "recommended", effort: "max" });
+  assert.deepEqual(after(models({ all: "opus" }), ["reviewer=recommended:max"], "everywhere").models.roles, { inspector: { model: "recommended", effort: "max" } });
+  assert.deepEqual(after(roles({ reviewer: "opus" }), ["reviewer=recommended:max"], "everywhere"), roles({ reviewer: { effort: "max" } }));
 });
 
 test("an exception is dropped by giving its role the choice of all", (t) => {
-  const { path } = keep(t, models({ roles: { security: "opus" } }), ["all=current"], "everywhere");
-  const r = keep(t, undefined, ["security=current"], "everywhere", { path });
-  assert.deepEqual([r.roles.security.model, r.stillApply], [A[1], undefined]);
+  const { path } = keep(t, models({ roles: { reviewer: "opus" } }), ["all=current"], "everywhere");
+  const r = keep(t, undefined, ["reviewer=current"], "everywhere", { path });
+  assert.deepEqual([r.roles.reviewer.model, r.stillApply], [A[1], undefined]);
   assert.equal(keep(t, undefined, ["all=current"], "everywhere", { path }).stillApply, undefined);
 });
 
@@ -758,6 +759,66 @@ test("--save needs a place, --user and --set, and nothing is saved when the run 
   }
 });
 
+// --- names of the roles -----------------------------------------------------------
+
+test("a role is written by its key or its name, in any letter case, in every input", (t) => {
+  const WRITTEN = { coordinator: "COMMANDER", planner: "Pathfinder", builder: "engineer", reviewer: "inSpector", security: "shield", navigator: "Archivist", searches: "scout" };
+  for (const [key, name] of Object.entries(WRITTEN)) for (const as of [key, name]) {
+    const at = (o) => run(t, { available: A, ...o }).roles[key];
+    if (key !== "coordinator") for (const o of [{ set: [`${as}=opus`] }, { user: roles({ [as]: "opus" }) }, { user: models({ harnesses: { codex: { roles: { [as]: "opus" } } } }) }]) assert.equal(at(o).model, "opus", as);
+    assert.equal(at({ project: roles({ [as]: A[0] }) }).model, key === "coordinator" ? A[1] : A[0], as);
+  }
+  // Shield is the row, which the classic shield follows; the other classic names stay their own.
+  const r = run(t, { available: A, user: roles({ shield: A[1], Engineer: A[0], pilot: A[2] }) });
+  assert.deepEqual([r.roles.security.model, r.roles.shield.model, r.roles.copilot.model, r.roles.pilot.model], [A[1], A[1], A[0], A[2]]);
+  assert.equal(cli(["--harness", "codex", "--current", A[0], "--set", "Pilot=opus"]).status, 2, "a key is written as it is");
+});
+
+test("one role under two names is a question in the user's choices, and ignored in a project file", (t) => {
+  const file = join(temp(t), "u.json"), ask = (args) => cli(["--harness", "codex", "--current", A[1], "--user", file, ...args]);
+  for (const [a, b, name] of [["builder", "engineer", "Engineer"], ["security", "shield", "Shield"], ["Scout", "scout", "Scout"]]) {
+    for (const [m, at] of [[{ roles: { [a]: "MARKER", [b]: "opus" } }, "models"], [{ harnesses: { omp: { roles: { [a]: "MARKER", [b]: "opus" } } } }, "models.harnesses.omp"]]) {
+      const content = JSON.stringify(models(m));
+      writeFileSync(file, content);
+      for (const args of [[], ["--set", "all=current", "--save", "here"]]) {
+        const r = ask(args);
+        assert.equal(r.status, 2); assert.ok(r.stderr.includes(`${at}.roles names the role ${name} twice, as ${a} and ${b}. Which one should I use?`), r.stderr);
+        assert.doesNotMatch(r.stderr, /MARKER/); assert.equal(readFileSync(file, "utf8"), content);
+      }
+    }
+    const p = run(t, { available: A, project: roles({ [a]: A[0], [b]: A[2], medic: A[0] }) });
+    assert.ok(p.warnings.includes(`the project file names the role ${name} twice, as ${a} and ${b}; both are ignored`));
+    assert.deepEqual([p.roles.builder.from, p.roles.security.from, p.roles.searches.from, p.roles.medic.from], ["recommended", "recommended", "recommended", "project"]);
+  }
+  writeFileSync(file, "{}");
+  for (const [a, b, say] of [["builder", "Engineer", "the role Engineer twice, as builder and Engineer"], ["builder", "builder", "the role Engineer twice, as builder and builder"], ["all", "all", "all twice, as all and all"]]) {
+    const r = ask(["--set", `${a}=opus`, "--set", `${b}=:high`]);
+    assert.equal(r.status, 2); assert.equal(r.stderr, `crew-models: --set names ${say}. Which choice should I use?\n`);
+  }
+  // The same role in two places is no clash.
+  assert.equal(run(t, { user: models({ roles: { builder: "opus" }, harnesses: { codex: { roles: { engineer: "haiku" } } } }) }).roles.builder.model, "haiku");
+});
+
+test("people read names, the keys of roles stay", (t) => {
+  const r = run(t, { classic: false, available: A, user: roles({ engineer: "opus", pilot: "haiku" }) });
+  assert.deepEqual(Object.keys(r.roles), [...Object.keys(TABLE.roles), "pilot"]);
+  assert.ok(r.lines.includes(`${A[1]}: Commander (leads the mission, medium), Inspector (reviews the change, medium), Archivist (writes the pages, medium) · recommended`), r.lines.join("\n"));
+  assert.ok(r.lines.some((l) => l === "haiku: Pilot (medium) · user"));
+  assert.ok(r.lines.some((l) => /^warning: .* \(Engineer, Pilot\)$/.test(l)));
+  assert.ok(r.lines.includes("saved choices: everywhere: Engineer = opus, Pilot = haiku"));
+  const general = run(t, { harness: "claude-code", current: "z-ai/glm-5.3", classic: false });
+  assert.match(general.lines.join("\n"), /Engineer \(builds the code\), /);
+});
+
+test("save keeps the key an entry has; a new entry gets the name", (t) => {
+  const before = models({ roles: { builder: "opus", Shield: "opus" }, harnesses: { codex: { roles: { navigator: "opus" } } } });
+  const r = keep(t, before, ["engineer=haiku", "security=haiku", "planner=opus", "copilot=opus"], "everywhere");
+  assert.deepEqual(r.after.models.roles, { builder: "haiku", Shield: "haiku", pathfinder: "opus", copilot: "opus" });
+  assert.deepEqual(r.saved, ["everywhere: Pathfinder: no choice → opus", "everywhere: Engineer: opus → haiku", "everywhere: Shield: opus → haiku", "everywhere: Copilot: no choice → opus"]);
+  assert.deepEqual(keep(t, before, ["archivist=recommended"]).after, models({ roles: before.models.roles }));
+  assert.deepEqual(keep(t, before, ["shield=haiku"]).after.models.harnesses.codex.roles, { navigator: "opus", shield: "haiku" });
+});
+
 // --- packages ----------------------------------------------------------------
 
 test("the npm packages carry the table and the resolver", () => {
@@ -805,7 +866,7 @@ test("a general subagent has no agent file, so no effort is shown unless the use
   assert.equal(r.roles.planner.effort, null);
   assert.match(r.roles.planner.warning, /general subagent has no agent file, so the effort is left out/);
   assert.deepEqual([r.roles.security.effort, r.roles.security.passEffort], ["high", "high"]);
-  assert.doesNotMatch(r.lines.join("\n"), /planner \(|builder \(|not offered/);
+  assert.doesNotMatch(r.lines.join("\n"), /(plans|builds the code), |not offered/);
 });
 
 test("classic names print only with --classic or when a choice names them, and empty fields are left out", (t) => {
@@ -815,9 +876,9 @@ test("classic names print only with --classic or when a choice names them, and e
   assert.equal(plain.questions, undefined);
   assert.equal(plain.warnings, undefined);
   assert.doesNotMatch(plain.stdout, /null|\[\]/);
-  const named = run(t, { classic: false, available: A, set: ["shield=anthropic/claude-sonnet-5-6"], user: roles({ pilot: A[2] }), project: roles({ medic: A[0] }) });
-  assert.deepEqual(Object.keys(named.roles).sort(), [...rows, "medic", "pilot", "shield"].sort());
-  assert.deepEqual([named.roles.pilot.model, named.roles.shield.from, named.roles.medic.from], [A[2], "user", "project"]);
+  const named = run(t, { classic: false, available: A, set: ["watcher=anthropic/claude-sonnet-5-6"], user: roles({ pilot: A[2] }), project: roles({ medic: A[0] }) });
+  assert.deepEqual(Object.keys(named.roles).sort(), [...rows, "medic", "pilot", "watcher"].sort());
+  assert.deepEqual([named.roles.pilot.model, named.roles.watcher.from, named.roles.medic.from], [A[2], "user", "project"]);
   assert.deepEqual(Object.keys(run(t, { available: A }).roles).sort(), [...ALL_ROLES].sort());
 });
 
@@ -832,14 +893,14 @@ test("each cause of a warning is one line with its roles", (t) => {
 test("the coordinator is the main conversation: another recommendation is only mentioned (AC-09)", (t) => {
   const r = run(t, { harness: "claude-code", current: "claude-opus-5-6", classic: false });
   assert.deepEqual(r.roles.coordinator, { model: "claude-opus-5-6", effort: null, from: "current", suggest: "claude-sonnet-5-6" });
-  assert.deepEqual(r.lines.filter((l) => /coordinator|main conversation/i.test(l)), ["main conversation: claude-opus-5-6; the Coordinator recommendation is claude-sonnet-5-6 (medium). Nothing is changed."]);
+  assert.deepEqual(r.lines.filter((l) => /commander|main conversation/i.test(l)), ["main conversation: claude-opus-5-6; the recommendation for the Commander is claude-sonnet-5-6 (medium). Nothing is changed."]);
   const same = run(t, { harness: "claude-code", current: "claude-sonnet-5-6", classic: false });
   assert.doesNotMatch(same.lines.join("\n"), /main conversation/);
-  assert.match(same.lines.join("\n"), /claude-sonnet-5-6: coordinator \(medium\)/);
+  assert.match(same.lines.join("\n"), /claude-sonnet-5-6: Commander \(leads the mission, medium\)/);
   const chosen = run(t, { available: A, set: [`coordinator=openrouter/openai/gpt-6.2-sol`] });
   assert.equal(chosen.roles.coordinator.model, A[1]);
   assert.equal(chosen.questions, undefined);
-  assert.match(chosen.lines[0], /recommendation is openrouter\/openai\/gpt-6.2-sol.*Nothing is changed/);
+  assert.match(chosen.lines[0], /recommendation for the Commander is openrouter\/openai\/gpt-6.2-sol.*Nothing is changed/);
 });
 
 test("Codex: ids carry the provider and the pass is the bare name", (t) => {
@@ -878,7 +939,7 @@ test("S-03: the bare name is passed only on its own route", (t) => {
   for (const current of ["azure/openai/gpt-6.2-sol", "openrouter/openai/gpt-6.2-sol"]) {
     const r = run(t, { current, set: ["security=openai/gpt-6.3-astra"] });
     assert.deepEqual([r.roles.security.pass, r.roles.builder.pass], ["ask", current]);
-    assert.match(r.questions.join(" "), /security/);
+    assert.match(r.questions.join(" "), /Shield/);
   }
   // A listed openai id on another route keeps its full form.
   const other = run(t, { current: "azure/openai/gpt-6.2-sol", set: ["security=azure/openai/gpt-6.3-astra"] });

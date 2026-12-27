@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 const root = resolve(import.meta.dirname, "..");
 const file = join(root, "skills/bridge/lean/flow.md");
 const flow = readFileSync(file, "utf8");
+const { names } = JSON.parse(readFileSync(join(root, "crew/models.json"), "utf8"));
 const chars = (path) => [...readFileSync(path, "utf8")].length;
 
 const section = (t, n) => t.split(new RegExp(`^## ${n}\\. .*$`, "m"))[1]?.split(/^## \d/m)[0] ?? "";
@@ -126,8 +127,12 @@ const checks = [
     (t) => has(step(t, 5), "**Check the plan** (Small skips it)") && !step(t, 5).includes("in Small, to you"), "(Small skips it)"],
   ["accepted medium or low findings give the gate without a new review",
     (t) => has(step(t, 10), "User accepts medium or low ones: record, gate from that and the reviewer's `passed`, no new review."), "gate from that and the reviewer's `passed`, no new review."],
-  ["a Builder with several tasks reports task: global, as its role file says",
-    (t) => has(section(t, 9), "A Builder with several tasks reports `task: global`.") && readFileSync(join(dirname(file), "builder.md"), "utf8").includes("task: <the task key if the packet has one task, else global>"), "A Builder with several tasks reports `task: global`."],
+  ["a Builder with several tasks reports task: global: its role file says so",
+    (t) => t && readFileSync(join(dirname(file), "builder.md"), "utf8").includes("task: <the task key if the packet has one task, else global>")],
+  ["the user and Live see the shown names, the same as in the model table",
+    (t) => has(t, "You are the Coordinator, shown as Commander") && has(section(t, 1), "To the user, use only the shown names, with the job the first time.") && has(section(t, 9), "- Description: the shown name, then for one task its key,")
+      && Object.entries(names).filter(([r]) => !["coordinator", "searches"].includes(r)).every(([r, n]) => row(section(t, 1), r[0].toUpperCase() + r.slice(1)).endsWith(`| ${n.name} (${n.does}) |`)) && names.coordinator.name === "Commander",
+    ", shown as Commander", "To the user, use only the shown names", "the shown name, then ", "Engineer (builds the code)", "Shield (checks security)"],
   ["S-01: a scan before every commit, and a secret already committed leaves the history",
     (t) => has(sub(t, 7, 4), "Before every commit, `check scan --repo <repo> --base <base>`; never commit a real secret or personal text", "`git reset --soft <mission base>`, one commit, ", "tell the user to replace the secret.") && sub(t, 7, 4).indexOf("check scan") < sub(t, 7, 4).indexOf("git commit"),
     "Before every commit, ", "never commit a real secret or personal text", "`git reset --soft <mission base>`, one commit", "tell the user to replace the secret."],

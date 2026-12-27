@@ -137,10 +137,10 @@ Tell the user:
 
 ## Models per role
 
-OpenCode takes a model per agent only from its own config (`agent.bridge-<crew agent>.model`, for example `agent.bridge-pilot.model` for the Builder). The plugin sets none: without it, a subagent uses the current model, and Bridge shows the recommendation for you to set there. The list of models comes from `opencode models`; without a list, the current model is kept. To name a choice to Bridge, say so in the conversation ("use X for Security"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.opencode` applies only in OpenCode:
+OpenCode takes a model per agent only from its own config (`agent.bridge-<crew agent>.model`, for example `agent.bridge-pilot.model` for the Engineer, who builds the code). The plugin sets none: without it, a subagent uses the current model, and Bridge shows the recommendation for you to set there. The list of models comes from `opencode models`; without a list, the current model is kept. To name a choice to Bridge, say so in the conversation ("use X for Shield", the role that checks security), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.opencode` applies only in OpenCode:
 
 ```json
-{"version": 1, "models": {"harnesses": {"opencode": {"roles": {"security": "<provider>/<id>"}}}}}
+{"version": 1, "models": {"harnesses": {"opencode": {"roles": {"shield": "<provider>/<id>"}}}}}
 ```
 
 Bridge asks, because it cannot pass it.

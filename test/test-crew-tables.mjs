@@ -18,6 +18,12 @@ function problems(t) {
   for (const [name, row] of Object.entries(t.roles ?? {}))
     if (!STRENGTHS.includes(row.strength) || !EFFORTS.includes(row.effort) || !row.up) out.push(`role ${name}`);
   if (!same(Object.keys(t.classic ?? {}), Object.keys(CLASSIC)) || Object.entries(CLASSIC).some(([k, v]) => t.classic?.[k] !== v)) out.push("classic");
+  if (!same(Object.keys(t.names ?? {}), ROWS)) out.push("names");
+  const shown = Object.entries(t.names ?? {}).map(([row, n]) => [row, String(n.name).toLowerCase()]);
+  for (const [row, n] of Object.entries(t.names ?? {})) if (!/^[A-Z][a-z]+$/.test(n.name ?? "") || !n.does) out.push(`name of ${row}`);
+  if (new Set(shown.map(([, n]) => n)).size !== shown.length) out.push("names are not unique");
+  // A name that is a key of another role would change what that key means.
+  for (const [row, n] of shown) if ((ROWS.includes(n) && n !== row) || (n in CLASSIC && CLASSIC[n] !== row) || n === "all") out.push(`name of ${row} is taken`);
   if (!same(t.protected ?? [], ["planner", "reviewer", "security", "copilot"])) out.push("protected");
   if (!same(Object.keys(t.companies ?? {}), COMPANIES)) out.push("companies");
   for (const [name, c] of Object.entries(t.companies ?? {})) {
@@ -39,6 +45,11 @@ test("a missing field, an unknown role or an empty strength fails", () => {
     [(t) => delete t.companies.openai.source, "openai source"],
     [(t) => delete t.companies.zai.reviewed, "zai reviewed"],
     [(t) => (t.roles.tester = { ...t.roles.builder }), "roles"],
+    [(t) => delete t.names.builder, "names"],
+    [(t) => delete t.names.builder.does, "name of builder"],
+    [(t) => (t.names.builder.name = "Scout"), "names are not unique"],
+    [(t) => (t.names.builder.name = "Navigator"), "name of builder is taken"],
+    [(t) => (t.names.builder.name = "Medic"), "name of builder is taken"],
     [(t) => (t.companies.meta.fast = []), "meta fast is empty"],
   ]) {
     const table = load("models");

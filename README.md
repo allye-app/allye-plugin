@@ -37,7 +37,7 @@ Allye keeps your projects, epics, specs and tasks on the server. This plugin con
 
 ## Models per role
 
-Bridge recommends a model for each role within your current company and route. It is only a default: **your choice always wins**, and Bridge never changes company, route or the model of your own conversation by itself. Say it in the chat ("use opus for Security", "always use my current model for everything", "show my setup", "go back to the recommended"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`: `{"version": 1, "models": {"all": "current", "roles": {"security": "strong"}}}`. Examples, choices per tool, your data and the limits: [Choose the model of each Bridge role](docs/bridge-models.md).
+Bridge recommends a model for each role within your current company and route. It is only a default: **your choice always wins**, and Bridge never changes company, route or the model of your own conversation by itself. Say it in the chat ("use opus for Shield", the security check, "always use my current model for everything", "show my setup", "go back to the recommended"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`: `{"version": 1, "models": {"all": "current", "roles": {"shield": "strong"}}}`. Examples, choices per tool, your data and the limits: [Choose the model of each Bridge role](docs/bridge-models.md).
 
 ## Supported harnesses
 

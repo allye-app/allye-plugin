@@ -17,6 +17,22 @@ const ID = /^(?=.{1,200}$)~?[A-Za-z0-9][A-Za-z0-9._:@-]*(\/~?[A-Za-z0-9][A-Za-z0
 const PROJECT_ID = /^~?[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$/; // the only project text that is ever printed
 const ROLES = Object.keys({ ...TABLE.roles, ...TABLE.classic });
 const rowOf = (role) => (Object.hasOwn(TABLE.classic, role) ? TABLE.classic[role] : role);
+const NAMES = Object.entries(TABLE.names ?? {});
+/** The settings key of a role as a person or a file writes it: a display name in any letter case, or a key.
+ * A display name comes first, so "shield" is the row security, which the classic shield follows. */
+const roleOf = (written) => NAMES.find(([, n]) => n.name.toLowerCase() === written.toLowerCase())?.[0] ?? (ROLES.includes(written) ? written : undefined);
+/** What a person reads: the display name of a row, a classic name with its first letter in upper case. */
+const nameOf = (role) => (role === "all" ? role : TABLE.names[role]?.name ?? role[0].toUpperCase() + role.slice(1));
+/** The written name of each role, and the roles that are written twice, where no one can know which counts. */
+function written(names) {
+  const keys = {}, twice = [];
+  for (const name of names) {
+    const role = name === "all" ? name : roleOf(name);
+    if (role && Object.hasOwn(keys, role)) twice.push({ role, say: `the role ${nameOf(role)} twice, as ${keys[role]} and ${name}` });
+    else if (role) keys[role] = name;
+  }
+  return { keys, twice };
+}
 const isProtected = (role) => TABLE.protected.includes(role) || TABLE.protected.includes(rowOf(role));
 const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const onlyKeys = (x, keys) => Object.keys(x).every((k) => keys.includes(k));
@@ -252,7 +268,7 @@ function mainConversation(c, [v, all]) {
   const wanted = v.suggest ?? v.model;
   const same = wanted.toLowerCase() === c.current.toLowerCase() || wanted === c.family;
   const out = present({ model: c.current, effort: same ? v.effort : null, from: same ? v.from : "current", warning: causes.join("; ") || undefined, suggest: same ? undefined : wanted });
-  const line = same ? undefined : `main conversation: ${c.current}; the Coordinator recommendation is ${wanted}${v.effort ? ` (${v.effort})` : ""}. Nothing is changed.`;
+  const line = same ? undefined : `main conversation: ${c.current}; the recommendation for the ${nameOf("coordinator")} is ${wanted}${v.effort ? ` (${v.effort})` : ""}. Nothing is changed.`;
   return [out, causes, line];
 }
 
@@ -264,18 +280,20 @@ function readyLines(resolved) {
     for (const key of [keys(r)].flat()) if (key !== undefined) map.set(key, [...(map.get(key) ?? []), name]);
     return map;
   }, new Map());
+  const people = (roles) => roles.map(nameOf).join(", ");
   const lines = [...group(shown, ([v]) => v.model)].map(([model, names]) => {
     const entries = shown.filter(([n]) => names.includes(n));
     const sources = [...group(entries, ([v]) => v.from)];
+    const detail = (n, v) => [TABLE.names[n]?.does, v.effort].filter(Boolean).join(", ");
     return [
-      `${model}: ${entries.map(([n, [v]]) => (v.effort ? `${n} (${v.effort})` : n)).join(", ")}`,
-      sources.length === 1 ? sources[0][0] : sources.map(([from, who]) => `${from}: ${who.join(", ")}`).join("; "),
-      ...[...group(entries, ([v]) => v.suggest)].map(([s, who]) => `suggested: ${s} (${who.join(", ")})`),
+      `${model}: ${entries.map(([n, [v]]) => (detail(n, v) ? `${nameOf(n)} (${detail(n, v)})` : nameOf(n))).join(", ")}`,
+      sources.length === 1 ? sources[0][0] : sources.map(([from, who]) => `${from}: ${people(who)}`).join("; "),
+      ...[...group(entries, ([v]) => v.suggest)].map(([s, who]) => `suggested: ${s} (${people(who)})`),
     ].join(" · ");
   });
   const main = Object.values(resolved).map((r) => r[2]).filter(Boolean);
   const causes = [...group(Object.entries(resolved).filter(([n, r]) => r[2] || shown.some(([s]) => s === n)), (r) => r[1])];
-  return [...main, ...lines, ...causes.map(([cause, who]) => `warning: ${cause} (${who.join(", ")})`)];
+  return [...main, ...lines, ...causes.map(([cause, who]) => `warning: ${cause} (${people(who)})`)];
 }
 
 // --- input ---------------------------------------------------------------------
@@ -329,17 +347,19 @@ function readUser(path, save) {
     if (e.effort !== undefined && !EFFORTS.includes(e.effort)) broken(`${at}.effort is not ${EFFORTS.join(", ")}`);
     return choice(e);
   };
-  const place = (value, at, keys) => {
+  const place = (value, at, allowed) => {
     if (!isObject(value)) broken(`${at} has another shape`);
-    if (!onlyKeys(value, keys)) broken(`${at}: an unknown key`);
+    if (!onlyKeys(value, allowed)) broken(`${at}: an unknown key`);
     const roles = value.roles ?? {};
     if (!isObject(roles)) broken(`${at}.roles has another shape`);
+    const names = Object.keys(roles), unknown = names.findIndex((n) => !roleOf(n));
+    if (unknown >= 0) broken(`entry ${unknown + 1} of ${at}.roles: an unknown role`);
+    const { keys, twice } = written(names);
+    if (twice.length) fail(`the user file ${given}: ${at}.roles names ${twice[0].say}. Which one should I use?`);
     return {
       ...(value.all !== undefined && { all: entry(value.all, `${at}.all`) }),
-      roles: Object.fromEntries(Object.entries(roles).map(([name, e], i) => {
-        if (!ROLES.includes(name)) broken(`entry ${i + 1} of ${at}.roles: an unknown role`);
-        return [name, entry(e, `${at}.roles.${name}`)];
-      })),
+      roles: Object.fromEntries(Object.entries(keys).map(([role, name]) => [role, entry(roles[name], `${at}.roles.${name}`)])),
+      keys,
     };
   };
   const everywhere = place(data.models ?? {}, "models", ["all", "roles", "harnesses"]), harnesses = data.models?.harnesses ?? {};
@@ -361,21 +381,26 @@ function readProject(text) {
   if (!onlyKeys(data, ["version", "protectedPaths", "models"])) warnings.push("the project file has an unknown key");
   const models = data.models ?? {}, roles = isObject(models) ? models.roles ?? {} : undefined;
   if (!isObject(roles) || !onlyKeys(models, ["roles"])) return none("has a models part of another shape");
-  if (!onlyKeys(roles, ROLES)) warnings.push("the project file names an unknown role");
-  return { roles, warnings };
+  const { keys, twice } = written(Object.keys(roles).filter(roleOf));
+  if (!Object.keys(roles).every(roleOf)) warnings.push("the project file names an unknown role");
+  for (const { role, say } of twice) { delete keys[role]; warnings.push(`the project file names ${say}; both are ignored`); }
+  return { roles: Object.fromEntries(Object.entries(keys).map(([role, name]) => [role, roles[name]])), warnings };
 }
 
 /** `said` holds the choices from the conversation, as "<role|all>=<choice>[:<effort>]"; they win over the user file. */
 function choicesSaid(said) {
+  const { twice } = written(said.map((text) => text.slice(0, Math.max(0, text.indexOf("=")))));
+  if (twice.length) fail(`--set names ${twice[0].say.replace(/^the role all/, "all")}. Which choice should I use?`);
   const { all, ...roles } = Object.fromEntries(said.map((text) => {
     const at = text.indexOf("="), name = text.slice(0, at);
     if (at < 1) fail(USAGE);
-    if (name !== "all" && !ROLES.includes(name)) fail("--set names an unknown role");
+    const role = name === "all" ? name : roleOf(name);
+    if (!role) fail("--set names an unknown role");
     let model = text.slice(at + 1), effort;
     const colon = model.lastIndexOf(":");
     if (colon >= 0 && EFFORTS.includes(model.slice(colon + 1))) [model, effort] = [model.slice(0, colon), model.slice(colon + 1)];
     if (model ? !ID.test(model) : !effort) fail(`--set ${name}: not a plain model id or word`);
-    return [name, choice({ ...(model && worded(model)), effort })];
+    return [role, choice({ ...(model && worded(model)), effort })];
   }));
   return { ...(all && { all }), roles };
 }
@@ -407,7 +432,7 @@ const inFile = ({ which, effort }) => {
 };
 const placesOf = (choices) => [["everywhere", choices], ...Object.entries(choices.harnesses)];
 const entriesOf = (place) => [...(place.all ? [["all", place.all]] : []), ...Object.entries(place.roles)];
-const list = (entries) => entries.map(([n, e]) => `${n} = ${show(e)}`).join(", ");
+const list = (entries) => entries.map(([n, e]) => `${nameOf(n)} = ${show(e)}`).join(", ");
 
 /** Writes the said choices into the user file, each into its own entry and no other.
  * Returns the choices the file now holds, one line per changed entry, and the entries that still win. */
@@ -436,9 +461,10 @@ function save({ real, data, choices }, said, harness, where, given) {
     const target = all ? place : place.roles;
     if (isEmpty(now)) delete target[name]; else target[name] = now;
     if (fieldsOf(old) === fieldsOf(target[name])) continue;
-    saved.push(`${id}: ${name}: ${show(old)} → ${show(now)}`);
-    const slot = all ? holder : (holder.roles ??= {});
-    if (isEmpty(now)) delete slot[name]; else slot[name] = inFile(now);
+    saved.push(`${id}: ${nameOf(name)}: ${show(old)} → ${show(now)}`);
+    // An entry keeps the name the file has for it; a new one gets the name the user knows.
+    const slot = all ? holder : (holder.roles ??= {}), key = all ? name : was.keys?.[name] ?? nameOf(name).toLowerCase();
+    if (isEmpty(now)) delete slot[key]; else slot[key] = inFile(now);
   }
   const stillApply = winners(next, said, id);
   if (!saved.length) return { choices, saved: ["nothing changed"], stillApply };
@@ -518,10 +544,10 @@ function main(argv) {
   }));
   const roles = Object.fromEntries(Object.entries(resolved).map(([name, [v]]) => [name, v]));
   const questions = Object.entries(roles).filter(([, v]) => v.pass === "ask")
-    .map(([name, v]) => `${name}: this harness cannot pass your choice ${v.model} in a dispatch. Which model should it use, or will you set it in the harness?`);
+    .map(([name, v]) => `${nameOf(name)}: this harness cannot pass your choice ${v.model} in a dispatch. Which model should it use, or will you set it in the harness?`);
   const checks = [
     c.h.check,
-    `A choice the user says in the conversation goes in as --set <role|all>=<choice>[:<effort>]; a choice is a model, ${CURRENT} (the model of this conversation), strong, balanced, fast or ${RECOMMENDED} (back to the recommended). --available takes the list of models as a file, one id per line.`,
+    `A choice the user says in the conversation goes in as --set <role|all>=<choice>[:<effort>]; a role is its name (engineer) or its key (builder), a choice is a model, ${CURRENT} (the model of this conversation), strong, balanced, fast or ${RECOMMENDED} (back to the recommended). --available takes the list of models as a file, one id per line.`,
     ...(opt.user === undefined ? [] : ['Add --save only when the user asked to keep a choice ("always", "from now on") or agreed to an offer, with only those --set: always here (this tool); everywhere only when the user clearly means all their tools, never because the choice is a word. Then show `saved`. With `stillApply`, show it and ask whether to drop those entries; drop none without a yes. To drop one, give that role the choice just saved (recommended after recommended), with --save in the place of the entry; for another tool, its --harness and --save here. "Show my setup": show `lines`.']),
     ...(Object.values(roles).some((v) => v.agent === "general") ? [c.h.generalCheck] : []),
     ...(c.h.aliases ? [] : [askRule]),

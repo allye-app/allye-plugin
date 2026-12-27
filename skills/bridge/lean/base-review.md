@@ -6,15 +6,12 @@ For changed agent instructions or configuration, ignored files too. Every review
 | Harness | Result | Version | Exact way |
 |---|---|---|---|
 | Claude Code | works | 2.1.358 | separate session in the base checkout: `claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>/skills --model <model> --effort <effort> --agent allye:bridge-shield` (Reviewer: `allye:bridge-watcher`) |
-| Codex | not tested | - | - |
-| OpenCode | not tested | - | - |
-| Pi | not tested | - | - |
-| OMP | not tested | - | - |
+| Codex, OpenCode, Pi, OMP | not tested | - | - |
 
-**Claude Code: a subagent of the current session does not work** if started in the changed folder. A plain `claude -p` has every tool: use the exact way. Allye is not reachable there: quote the spec and tasks too.
+**Claude Code: a subagent of the current session does not work** if started in the changed folder. A plain `claude -p` has every tool: use the exact way. Allye is not reachable there.
 
 `<model>`: the role's `pass` (on `upWhen`, `up.pass`; `agent: general`: the current model's id). Its alias checks apply too. `<effort>`: its `passEffort`, else its `effort` (`upWhen`: `up`'s); none: no `--effort`.
-## Steps (only for `works`)
+## Steps
 1. Check out outside the repository, hooks off:
    `dir=$(mktemp -d)`
    `git -c core.hooksPath=/dev/null worktree add --detach "$dir/base" <mission base commit>`

@@ -62,10 +62,10 @@ Tell the user:
 
 ## Models per role
 
-Bridge passes a model per task only when the task tool offers it (`task.perCallModel` and a model you approved); otherwise OMP's own settings (`modelRoles`, `task.agentModelOverrides`) decide, and Bridge asks before a dispatch that could reach another company or route. The list of models comes from `omp models`; without a list, the current model is kept. To change a choice, say so in the conversation ("use X for Security"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.omp` applies only in OMP:
+Bridge passes a model per task only when the task tool offers it (`task.perCallModel` and a model you approved); otherwise OMP's own settings (`modelRoles`, `task.agentModelOverrides`) decide, and Bridge asks before a dispatch that could reach another company or route. The list of models comes from `omp models`; without a list, the current model is kept. To change a choice, say so in the conversation ("use X for Shield", the role that checks security), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.omp` applies only in OMP:
 
 ```json
-{"version": 1, "models": {"harnesses": {"omp": {"roles": {"security": "<provider>/<id>"}}}}}
+{"version": 1, "models": {"harnesses": {"omp": {"roles": {"shield": "<provider>/<id>"}}}}}
 ```
 
 Words such as `current` and `strong`, one choice for all roles and saving from the chat are in the [Choose the model of each Bridge role](bridge-models.md).
