@@ -261,7 +261,13 @@ Tell the user:
 
 ## Models per role
 
-Bridge recommends a model per role and passes it in each spawn request. The list of models comes from `codex debug models` (experimental in Codex); without a list, every role keeps the current model. To change one, say so in the conversation ("use X for Security"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`: `{"version": 1, "models": {"roles": {"security": "openai/<id>"}}}`.
+Bridge recommends a model per role and passes it in each spawn request. The list of models comes from `codex debug models` (experimental in Codex); without a list, every role keeps the current model. To change one, say so in the conversation ("use X for Security"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.codex` applies only in Codex. Write the model as `openai/<id>`:
+
+```json
+{"version": 1, "models": {"harnesses": {"codex": {"roles": {"security": "openai/<id>"}}}}}
+```
+
+Words such as `current` and `strong`, one choice for all roles and saving from the chat are in the [Choose the model of each Bridge role](bridge-models.md).
 
 ## Organization skills and CODEX_HOME
 

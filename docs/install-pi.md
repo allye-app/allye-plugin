@@ -87,7 +87,13 @@ pi -e ./packages/allye-pi/src/index.ts -p "Which Allye tools and Bridge modes ar
 
 ## Models per role
 
-Core Pi has no subagents, so one model runs every role: Bridge shows its recommendation and does not switch. The list of models comes from `pi --list-models`; without a list, the current model is kept. A role gets its own model only through a subagent extension that accepts one; Bridge asks before a dispatch whose model could be of another company or route. To change a choice, say so in the conversation ("use X for Security"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`: `{"version": 1, "models": {"roles": {"security": "<provider>/<id>"}}}`.
+Core Pi has no subagents, so one model runs every role: Bridge shows its recommendation and does not switch. The list of models comes from `pi --list-models`; without a list, the current model is kept. A role gets its own model only through a subagent extension that accepts one; Bridge asks before a dispatch whose model could be of another company or route. To change a choice, say so in the conversation ("use X for Security"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.pi` applies only in Pi:
+
+```json
+{"version": 1, "models": {"harnesses": {"pi": {"roles": {"security": "<provider>/<id>"}}}}}
+```
+
+Words such as `current` and `strong`, one choice for all roles and saving from the chat are in the [Choose the model of each Bridge role](bridge-models.md).
 
 ## Organization skills
 

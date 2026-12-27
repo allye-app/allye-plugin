@@ -33,11 +33,11 @@ Allye keeps your projects, epics, specs and tasks on the server. This plugin con
 | `inspect` | Read-only review of a diff |
 | `survey` | Map the codebase and create or update the code guide |
 
+**Lean flow (optional).** `/bridge launch PROJ-12 --flow lean` builds all tasks, checks them with a script and then reviews the whole change once, in one of three lanes by risk (Small, Normal, Sensitive). It works for `launch`, `mission`, `dispatch` and `blueprint` and needs Node.js. The classic flow stays the default; leave the flag out, or use `--flow classic`, to go back. Quality and cost of the two flows have not been compared yet. Rules: [`skills/bridge/lean/flow.md`](skills/bridge/lean/flow.md).
+
 ## Models per role
 
-Bridge recommends a strength and an effort for each role, not a brand: `strong`/high for Planner and Security, `balanced`/medium for Coordinator, Builder, Reviewer and Navigator, `fast`/medium for Searches. It turns them into a model of your current company and route. **Your choice always wins.** Before the first dispatch of a mission it shows one line per model, with roles, source and warnings, without waiting; it never changes the model of your own conversation. To change one, say it in the conversation ("use opus for Security") or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`, outside any repository: `{"version": 1, "models": {"roles": {"builder": "opus"}}}`. What you say wins over the file, and Bridge asks when the harness cannot pass your choice. A project's `.allye/bridge.json` can only suggest models of your current company and route; it cannot weaken Planner, Reviewer, Security or the classic `copilot`, or ask for `xhigh` or `max` effort.
-
-**Your data and the limits.** Bridge never changes company or route by itself. The company that made a model is who receives your code only on a direct route; OpenRouter can serve one model through several hosts, which you set in your own OpenRouter settings. Strengths come from public descriptions and prices, not from a benchmark of this workflow, and the same strength is not the same quality between companies. Only Claude Code was observed running a model passed per dispatch (not the model and effort of its agent files); the other harnesses in [`crew/harnesses.json`](crew/harnesses.json) are only documented. With no suitable model known to be available, the current model is kept, with a warning. The models per company are in [`crew/models.json`](crew/models.json).
+Bridge recommends a model for each role within your current company and route. It is only a default: **your choice always wins**, and Bridge never changes company, route or the model of your own conversation by itself. Say it in the chat ("use opus for Security", "always use my current model for everything", "show my setup", "go back to the recommended"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`: `{"version": 1, "models": {"all": "current", "roles": {"security": "strong"}}}`. Examples, choices per tool, your data and the limits: [Choose the model of each Bridge role](docs/bridge-models.md).
 
 ## Supported harnesses
 
@@ -128,8 +128,8 @@ hooks/                      Claude Code hooks (bootstrap, pinned preferences, Li
 .claude-plugin/, .mcp.json  Claude Code plugin and marketplace manifests
 manifests/                  Codex copy of the bootstrap (codex/AGENTS.md, synced) and a sample OpenCode config (opencode/)
 packages/                   allye-opencode (OpenCode plugin) and allye-pi (Pi/OMP extension, root package.json), both on npm
-install.sh, install/        organization skills installer and its tests
-docs/                       per-harness install and update guides, organization skills details
+install.sh, install/        organization skills installer and its tests; the Bridge scripts (their model tables are in crew/)
+docs/                       per-harness install and update guides, models per role, organization skills details
 ```
 
 ## Development
