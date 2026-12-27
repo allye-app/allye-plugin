@@ -143,6 +143,11 @@ test("Git LFS content is named as not quoted, and a file name that is not UTF-8 
   writeFileSync(Buffer.concat([Buffer.from(`${r.dir}/`), Buffer.from([0xff, 0x2e, 0x6a, 0x73])]), "1"); r.commit(); refuses(r, {}, /file name is not valid UTF-8/);
 });
 
+test("R-20: a given source file is no markup, a page is", (t) => {
+  const r = repo(t), text = 'const open = "<!--";\nplain\n', p = r.packet({ files: ["a.mjs", "b.md", "c.mdc", "notes"].map((n) => r.aside(n, text)) });
+  assert.ok(!/hidden-markup.*a\.mjs/.test(p.head)); for (const n of ["b\\.md", "c\\.mdc", "notes"]) assert.match(p.head, new RegExp(`hidden-markup, line 2 of: ".*${n}"`));
+});
+
 test("a scan finding of the diff is a fact with place and type only", (t) => {
   const r = repo(t, { "src/old.js": `"${TOKEN}"\n` }); r.put("src/old.js", `"${TOKEN}"\nmore\n`); r.put("src/key.js", `1\n"${TOKEN}"\n`); r.commit();
   const p = r.packet(); assert.match(p.head, /- scan finding, access-token, line 2 of: "src\/key\.js"\n/);

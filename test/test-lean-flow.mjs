@@ -126,7 +126,7 @@ const checks = [
   ["S-02: no attribute or submodule setting hides content from a reviewer",
     (t) => has(section(t, 9), "- Diff: `git diff --no-ext-diff --no-textconv --text --ignore-submodules=none --submodule=short <base> <commit>`."), " --text", " --ignore-submodules=none"],
   ["S-04: a commit that the Coordinator did not make never reaches the push",
-    (t) => has(step(t, 7), "On return, HEAD must be your last commit; else `git reset --soft` to it and record it."), "HEAD must be your last commit", "else `git reset --soft` to it and record it"],
+    (t) => sub(t, 7, 1).startsWith("   1. HEAD must be your last commit; else `git reset --soft` to it and record it.") && has(sub(t, 11, 3), "Repeat 7.1 to 7.5.") && has(sub(t, 8, 2), "7.1 to 7.4 again"), "HEAD must be your last commit", "else `git reset --soft` to it and record it"],
   ["Small has no plan check",
     (t) => has(step(t, 5), "**Check the plan** (Small skips it)") && !step(t, 5).includes("in Small, to you"), "(Small skips it)"],
   ["accepted medium or low findings give the gate without a new review",
