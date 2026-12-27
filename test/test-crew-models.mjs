@@ -321,6 +321,12 @@ test("a broken or odd project file is ignored with a fixed warning, and nothing 
   assert.equal(r.roles.reviewer.from, "recommended");
 });
 
+test("an unknown strength in the project file is ignored, not a failure (R-03)", (t) => {
+  const r = refused(t, { available: A, project: roles({ builder: { strength: "MARKER-7d1" } }) }, "builder", /project choice ignored: an unknown strength/);
+  assert.equal(r.roles.builder.model, A[1]);
+  assert.doesNotMatch(r.stdout, /MARKER/);
+});
+
 test("the project content can come from standard input", () => {
   const r = cli(["--harness", "codex", "--current", A[1], "--available", "/dev/null", "--project", "-"], JSON.stringify(roles({ builder: A[1] })));
   assert.equal(JSON.parse(r.stdout).roles.builder.from, "project", r.stderr);

@@ -47,10 +47,16 @@ test('the reviewer gets as data what it cannot open', () => {
 
 test('the Claude Code way gives the reviewer only the tools of its crew agent', () => {
   const way = rows.find((row) => row.name === 'Claude Code').way;
-  assert.match(way, /`claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>\/skills --agent allye:bridge-shield` \(Reviewer: `allye:bridge-watcher`\)/);
+  assert.match(way, /`claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>\/skills --model <model> --agent allye:bridge-shield` \(Reviewer: `allye:bridge-watcher`\)/);
   assert.match(doc, /Allye is not reachable there: quote the spec and tasks too\./);
   assert.match(doc, /list its instruction files and tools\./);
   assert.match(doc, /only the crew agent's tools\./);
+});
+
+test('S-09: the Claude Code way names the resolved model, never the agent file alias', () => {
+  const way = rows.find((row) => row.name === 'Claude Code').way;
+  assert.match(way, /--model <model> --agent/);
+  assert.match(doc, /`<model>`: the role's `pass` \(on `upWhen`, `up\.pass`; `agent: general`: the current model's id\)\. Its alias checks apply too\./);
 });
 
 test('the file is under 3,000 characters', () => {

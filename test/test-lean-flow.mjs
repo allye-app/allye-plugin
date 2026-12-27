@@ -17,6 +17,7 @@ const section = (t, n) => t.split(new RegExp(`^## ${n}\\. .*$`, "m"))[1]?.split(
 const step = (t, n) => t.match(new RegExp(`^${n}\\. \\*\\*[\\s\\S]*?(?=^\\d+\\. \\*\\*|^\\*\\*|^## )`, "m"))?.[0] ?? "";
 const sub = (t, n, m) => step(t, n).match(new RegExp(`^ {3,4}${m}\\. .*$`, "m"))?.[0] ?? "";
 const row = (t, first) => t.split("\n").find((l) => l.startsWith(`| ${first} |`)) ?? "";
+const section2 = (t, name) => t.split(`\n## ${name}\n`)[1]?.split(/^## /m)[0] ?? "";
 const has = (text, ...parts) => parts.every((p) => (p instanceof RegExp ? p.test(text) : text.includes(p)));
 
 // [name, holds, the exact text whose removal must break it, more such texts ...]
@@ -187,7 +188,7 @@ const checks = [
   ...[
     ["AC-07: resolved at the start, on a change and on resume", "Resolve before the first dispatch, on changed choices and resume:"],
     ["the resolver command, with the user file", "`node <plugin>/install/crew-models.mjs --harness <id> --current <provider/id> --user \"${XDG_CONFIG_HOME:-$HOME/.config}/allye/bridge.json\"`"],
-    ["AC-06: only the user's message or file counts as the user", "Add `--set role=model` per choice (user's message or file only)"],
+    ["AC-06 / R-04: --set takes only what was said in this conversation; the file goes in --user", "Add `--set role=model` only for what the user said in this conversation (their file: `--user`)"],
     ["BR-04: the project file comes from the base commit, as a regular file, by stdin", "`--project -` from `git cat-file blob <base>:.allye/bridge.json` (`ls-tree` mode `100…` only, never the working path)."],
     ["AC-07: checks, lines before dispatching without waiting, questions", "Do its `checks`, show `lines` before dispatching, without waiting, ask `questions`."],
     ["AC-09: the main conversation's model is never changed", "Never change the main conversation's model."],
@@ -249,6 +250,20 @@ test("NFR-01: what a launch reads is at most 40,000 characters, also with base-r
   assert.ok(total + chars(join(dirname(file), "base-review.md")) <= 40_000, "with base-review.md");
   // A reference added to the launch row is counted.
   assert.equal(launchFiles(flow.replace("this file, `../references/memory.md` |", "this file, `../references/memory.md`, `../references/publish.md` |")).length, 4);
+});
+
+test("R-01 / S-10: every classic mode that dispatches a crew agent uses the model rules", () => {
+  const sentence = "Every classic mode that dispatches a crew agent, the Armorer included, follows `../lean/flow.md` §11 before its first dispatch, and adds `--classic` to the command.";
+  const delegation = readFileSync(join(root, "skills/bridge/references/delegation.md"), "utf8");
+  const holds = (t) => has(section2(t, "Harness adapters"), sentence);
+  assert.ok(holds(delegation));
+  assert.ok(!holds(delegation.replace(sentence, "")));
+});
+
+test("the three shortened steps say what to do", () => {
+  for (const [at, text] of [[step(flow, 4), "--planned <JSON file with a list of paths>`"],
+    [step(flow, 3), "write the entry into the file that `git rev-parse --git-path info/exclude` names."],
+    [section(flow, 5), "Until the key exists, log and draft live in `.allye/missions/draft-<words>` (excluded, step 3); then rename that folder to `<M>`."]]) assert.ok(at.includes(text), text);
 });
 
 test("NFR-02: the model rules add at most 1,500 characters", () => {

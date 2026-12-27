@@ -200,7 +200,7 @@ The contracts above are identical everywhere; only the dispatch mechanism change
 
 When unsure whether a mechanism exists, check the tool list; do not assume.
 
-**Models.** A classic mission uses the model rules of the lean flow: follow `../lean/flow.md` §11 and add `--classic` to the command, so the output names the classic roles.
+**Models.** Every classic mode that dispatches a crew agent, the Armorer included, follows `../lean/flow.md` §11 before its first dispatch, and adds `--classic` to the command.
 
 ### Sequential fallback
 

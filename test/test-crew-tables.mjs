@@ -55,6 +55,14 @@ test("the table says where strengths come from and that companies differ (BR-06)
   assert.deepEqual(t.companies.google.balanced.map((m) => m.direct), ["gemini-helium", "gemini-4-hydrogen"]);
 });
 
+test("Claude Code: the check names everything that can redirect an alias (R-02)", () => {
+  const { check } = load("harnesses").harnesses["claude-code"];
+  for (const part of ["Always pass model to an allye:bridge-* agent.", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_BASE_URL", "a cloud provider switch is set, never print values",
+    "resolve again with --remapped-aliases.", "Ask the user first when CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on."])
+    assert.ok(check.includes(part), part);
+});
+
 test("the harness table covers every harness with a way, a source and a status (AC-11)", () => {
   const { harnesses } = load("harnesses");
   assert.deepEqual(Object.keys(harnesses).sort(), ["antigravity", "claude-code", "codex", "cursor", "gemini-cli", "omo", "omp", "openbot", "opencode", "pi", "windsurf-devin"]);
