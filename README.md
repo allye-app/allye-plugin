@@ -10,13 +10,11 @@
   <a href="https://www.npmjs.com/package/allye-pi"><img src="https://img.shields.io/npm/v/allye-pi?label=allye-pi" alt="allye-pi"></a>
 </p>
 
-Allye keeps your projects, epics, specs and tasks on the server. This plugin connects your coding agent to it:
+Allye keeps your projects, epics, specs and tasks on the server. This plugin connects your coding agent to it (**[create a free Allye account](https://allye.app/)**):
 
 - **Allye MCP** (`https://mcp.allye.app/mcp`, OAuth 2.1) — `projects`, `epics`, `specs`, `tasks` and `team` tools, plus context, memory and your organization's skills.
 - **Bridge** (`/bridge <mode>`) — a skill that designs specs with you and drives an approved spec to a reviewed branch and, with your approval, one PR, through seven roles with security and review gates.
 - **Bootstrap** — a short session-start note telling the agent that the MCP and Bridge are available, that the team follows the project (identified with `project_resolve`), and that a default team is only needed to create projects and for memory, todo and doc calls without a `team_id`.
-
-**[Create a free Allye account →](https://allye.app/)**
 
 ## Bridge modes
 
@@ -32,7 +30,7 @@ Allye keeps your projects, epics, specs and tasks on the server. This plugin con
 | `inspect` | Read-only review of a diff |
 | `survey` | Map the repository, then propose git docs and the Allye page tree; written after your yes |
 
-**One flow, seven roles.** Every mode uses the same flow: Bridge builds all tasks, checks them with a script and then reviews the whole change once, in one of three lanes by risk (Small, Normal, Sensitive). The Commander leads the mission, the Pathfinder plans, the Engineer builds the code, the Inspector reviews the change, the Shield checks security, the Archivist writes the pages and the Scout searches. A Small change has no separate Shield review: the Inspector answers the security checklist, and any doubt raises the lane. Rules: [`skills/bridge/flow.md`](skills/bridge/flow.md).
+**No mode needed.** Ask for a new feature in plain words and Bridge starts the full interview; for a small and clear change it asks at most three questions and says so. You can always ask for the other one, or name a mode. **One flow, seven roles.** Every mode uses the same flow: Bridge builds all tasks, checks them with a script and then reviews the whole change once, in one of three lanes by risk (Small, Normal, Sensitive). The Commander leads the mission, the Pathfinder plans, the Engineer builds the code, the Inspector reviews the change, the Shield checks security, the Archivist writes the pages and the Scout searches. A Small change has no separate Shield review: the Inspector answers the security checklist, and any doubt raises the lane. Rules: [`skills/bridge/flow.md`](skills/bridge/flow.md).
 
 **Requirements and the way back.** Bridge needs Node.js; without it, it refuses and says so. `--flow` is no longer needed. Release 2.18.0 is the last one with the old flow: name it as the version in the guides below; in Claude Code, clone the tag `v2.18.0` and start with `claude --plugin-dir <folder>`. The quality of this flow was not measured against the old one.
 
@@ -49,8 +47,11 @@ Bridge recommends a model for each role within your current company and route. I
 | OpenCode | `opencode.json` | `allye-opencode` plugin | `allye-opencode` plugin | [install](docs/install-opencode.md) · [update](docs/update-opencode.md) |
 | Pi | `pi mcp add` | `allye-pi` package | `allye-pi` extension | [install](docs/install-pi.md) |
 | OMP (oh-my-pi) | `/mcp add` | `allye-pi` package | `allye-pi` extension | [install](docs/install-omp.md) |
+| OpenBot | OpenBot connection | skill `allye-commander` | instructions of each Commander bot | [set up](docs/install-openbot.md) |
 
 Every harness uses one server named `allye`. Tenant selection happens during OAuth consent; the harness owns client registration, token storage and refresh.
+
+**OpenBot:** paste into the chat of any bot: "Set up Allye for my projects: read docs/install-openbot.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step." The bot asks a few questions, shows one plan and creates nothing before your yes. You get one **Commander** bot per project; each spec gets its own thread, its own copy of the code and temporary helpers, so two specs can run at the same time. Your other bots stay as they are. Paste it again into the same bot to add a project, update or go on after a stop.
 
 ### Claude Code
 
@@ -126,10 +127,10 @@ skills/bridge/              the Bridge skill: the core, the flow, one text per r
 agents/bridge-*.md          native crew subagents (Claude Code; OpenCode registers them from here): load the role text under a per-role tool allowlist
 hooks/                      Claude Code hooks (bootstrap, pinned preferences, Live reporter, blocking answer hook) and the script behind /allye:hooks
 .claude-plugin/, .mcp.json  Claude Code plugin and marketplace manifests
-manifests/                  Codex copy of the bootstrap (codex/AGENTS.md, synced) and a sample OpenCode config (opencode/)
+manifests/                  Codex copy of the bootstrap (codex/AGENTS.md, synced), a sample OpenCode config (opencode/) and the Commander skill entry and instructions (openbot/)
 packages/                   allye-opencode (OpenCode plugin) and allye-pi (Pi/OMP extension, root package.json), both on npm
-install.sh, install/        organization skills installer and its tests; the Bridge scripts (their model tables are in crew/)
-docs/                       per-harness install and update guides, models per role, organization skills details
+install.sh, install/        organization skills installer and its tests; the Bridge scripts (their model tables are in crew/), the setup helper (setup.mjs) and the helper for specs that run at the same time (running.mjs)
+docs/                       per-harness install and update guides, the shared project setup steps, models per role, organization skills details
 ```
 
 ## Development
@@ -145,6 +146,4 @@ cd packages/allye-opencode && bun install && bun run typecheck && bun run build
 
 Releases are automated by semantic-release on every push to `main` (Conventional Commits). It bumps the version in `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `packages/allye-opencode/package.json`, `package.json` and `package-lock.json`, updates `CHANGELOG.md`, tags and creates the GitHub release. CI then publishes `allye-opencode` and `allye-pi` to npm when their version changed. `./release.sh [major|minor|patch]` is the manual fallback.
 
-## License
-
-MIT, see [LICENSE](LICENSE).
+**License:** MIT, see [LICENSE](LICENSE).
