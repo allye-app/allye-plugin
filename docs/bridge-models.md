@@ -12,9 +12,9 @@ Bridge recommends a strength and an effort for each role, not a brand, and picks
 | Archivist | writes the pages | `archivist` or `navigator` | `balanced` | medium |
 | Scout | searches | `scout` or `searches` | `fast` | medium |
 
-The file and the chat accept both keys of a role. Using both for one role in the same place is reported as a clash. The classic flow keeps its own role names, and each uses the row of the matching role.
+The file and the chat accept both keys of a role. Using both for one role in the same place is reported as a clash. The classic flow shows the same names; its other roles (Armorer, Strategist, Dispatcher, Copilot, Medic, Optimizer) keep theirs and use the row of the matching role.
 
-Before the first dispatch Bridge shows which model each role gets, without waiting. The Commander is your own conversation (in the classic flow, the Mothership): its model is never changed.
+Before the first dispatch Bridge shows which model each role gets, without waiting. The Commander is your own conversation: its model is never changed.
 
 ## In the chat
 

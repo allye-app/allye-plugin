@@ -71,3 +71,12 @@ for (const [name, text, holds, damage] of checks) test(name, () => {
   assert.notEqual(bad, text, `${name}: the damaged copy must differ`);
   assert.ok(!holds(bad), `${name}: a damaged copy must fail`);
 });
+
+test("the classic flow shows the user the same names, and only there", () => {
+  const { names } = JSON.parse(readFileSync(join(root, "crew/models.json"), "utf8"));
+  const classic = readFileSync(join(root, "skills/bridge/references/classic.md"), "utf8").match(/^\*\*Names for the user\.\*\* .*$/m)[0];
+  for (const [id, role] of Object.entries({ Mothership: "coordinator", Architect: "planner", Pilot: "builder", Watcher: "reviewer", Navigator: "navigator", Recon: "searches" })) {
+    assert.match(classic, new RegExp(`${id} (is )?the ${names[role].name} \\(${names[role].does}\\)`), id);
+  }
+  assert.match(classic, /Ids, report lines, gates, packets and files keep the internal names\.$/);
+});
