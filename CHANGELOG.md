@@ -1,3 +1,10 @@
+## [3.0.1](https://github.com/allye-app/allye-plugin/compare/v3.0.0...v3.0.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **codex:** install from the real release archives ([2a5513f](https://github.com/allye-app/allye-plugin/commit/2a5513fdcf4e52bfc93bc754b511ec29db951dc3))
+
 # [3.0.0](https://github.com/allye-app/allye-plugin/compare/v2.18.0...v3.0.0) (2026-12-27)
 
 
