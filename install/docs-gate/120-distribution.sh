@@ -67,7 +67,7 @@ has_line "$DOC" 'echo "Installing Allye $VERSION"'
 count_line "$DOC" ': "${VERSION:?run Step 0 first}"' 2
 count_line "$DOC" '[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }' 2
 has_line "$DOC" '  if ! curl --proto '"'"'=https'"'"' --proto-redir '"'"'=https'"'"' --tlsv1.2 -fsSL https://github.com/allye-app/allye-plugin/archive/refs/tags/v"$VERSION".tar.gz -o "$ALLYE_TMP/release.tar.gz"; then'
-has_line "$DOC" '  if [ -n "$(find "$ALLYE_TMP" -type l -print -quit)" ]; then'
+has_line "$DOC" '  if [ -n "$(find "$ALLYE_TMP" \( -type l -o -type f -links +1 \) -print -quit)" ]; then'
 has_line "$DOC" '  case "$ALLYE_TMP" in "$td"/tmp.*) ;; *) echo "Unexpected temp dir; nothing changed." >&2; unset ALLYE_TMP; return 1 ;; esac'
 has_line "$DOC" '  { ( umask 077; mkdir -p "$HOME/.allye/backups/codex" ) && chmod 700 "$HOME/.allye/backups/codex"; } || { echo "Backup directory failed; nothing changed." >&2; allye_clean; return 1; }'
 has_line "$DOC" '  ( umask 077; cp -a "$1" "$b" ) || return 1'
@@ -89,8 +89,9 @@ has_line "$DOC" '  elif [ -L "$K" ] || { [ -e "$K" ] && ! grep -Fxq "// bridge-c
 has_line docs/update-codex.md 'Repeat Step 2 of [install-codex.md](install-codex.md): download the release archive of that version and replace `~/.codex/skills/bridge*` with the `skills/bridge*` directories it contains. The git docs templates and the scripts docs-check and bridge-check are updated the same way, as are the model tables in `~/.codex/crew` with their resolver crew-models; a copy that is not Allye'"'"'s (a foreign skill, templates, tables or script, or any symbolic link) is skipped with a message and left alone. Existing copies are backed up under `~/.allye/backups/codex/` first (a failed backup stops the step before anything is replaced); report the paths.'
 has_line "$DOC" 'Without `~/.codex/templates/git-docs` and `~/.codex/install/docs-check.mjs`, Bridge reports docs-check as `unresolved` and never improvises a substitute.'
 deny "$DOC" 'refs/heads/|/main/|allye-plugin-main|/tmp/allye|raw\.githubusercontent'
-has_line "$DOC" '  if grep -Eq '"'"'^/|(^|/)\.\.(/|$)'"'"' "$ALLYE_TMP/names" || grep -Eq '"'"'^[lh]'"'"' "$ALLYE_TMP/types"; then'
-has_line "$DOC" '  if ! tar -xzf "$ALLYE_TMP/release.tar.gz" --no-same-owner -C "$ALLYE_TMP"; then'
+has_line "$DOC" '  links=$(LC_ALL=C grep -a '"'"'^[lh]'"'"' "$ALLYE_TMP/types" | LC_ALL=C grep -a -Ev "^l[^/>]*(/[^/>]*)? $P/hooks/test/shims/[A-Za-z0-9_]+ -> _wrap\.sh$" || :)'
+has_line "$DOC" '  if LC_ALL=C grep -a -Eq '"'"'^/|(^|/)\.\.(/|$)'"'"' "$ALLYE_TMP/names" || [ -n "$links" ]; then'
+has_line "$DOC" '  if [ "${#parts[@]}" = 0 ] || ! tar -xzf "$ALLYE_TMP/release.tar.gz" --no-same-owner -C "$ALLYE_TMP" "${parts[@]}"; then'
 has_line "$DOC" '  [ -d "$ALLYE_TMP" ] && [ ! -L "$ALLYE_TMP" ] && [ -O "$ALLYE_TMP" ] && [ -f "$ALLYE_TMP/.allye-tmp" ] || { echo "ALLYE_TMP is not the directory Step 2 made for you; AGENTS.md is unchanged." >&2; return 1; }'
 has_line "$DOC" '  if [ -n "${ALLYE_TMP:-}" ]; then allye_clean; fi'
 has_line "$DOC" '      NEWFILE="$NEW" awk '"'"'$0 == "<!-- allye:begin -->" { while ((getline l < ENVIRON["NEWFILE"]) > 0) print l; skip = 1; next } skip && $0 == "<!-- allye:end -->" { skip = 0; next } !skip { print }'"'"' "$DEST" >"$OUT" || allye_abort "Replacing the Allye section failed; AGENTS.md is unchanged." || return 1'
@@ -522,6 +523,31 @@ diff -r "$TMP/c4/.codex/skills" "$TMP/fxd/allye-plugin-$VER/skills" >/dev/null |
 [ -f "$TMP/c4/$BKD/bridge-pilot.allye.backup.$S/OLD.md" ] || fail "codex crew (downgrade): the old copy is not backed up"
 out=$(codex_run "$TMP/c4" "$TMP/step2.sh") || fail "codex crew (update after a downgrade): exit $?"
 [ "$(ls -A "$TMP/c4/.codex/skills")" = bridge ] || fail "codex crew (update after a downgrade): not moved"
+# A release archive as GitHub builds it holds links in the plugin's own tests: installed, and none of them unpacked.
+mkdir -p "$TMP/s1" "$TMP/s2" "$TMP/s3"
+cp -R "$TMP/fx" "$TMP/fxs"
+mkdir -p "$TMP/fxs/allye-plugin-$VER/hooks/test/shims"
+echo x >"$TMP/fxs/allye-plugin-$VER/hooks/test/shims/_wrap.sh"
+ln -s _wrap.sh "$TMP/fxs/allye-plugin-$VER/hooks/test/shims/sha256sum"
+tar -czf "$TMP/fxs.tar.gz" -C "$TMP/fxs" "allye-plugin-$VER"
+out=$(codex_run "$TMP/s1" "$TMP/step2.sh" FAKE_TARBALL="$TMP/fxs.tar.gz") || fail "codex step (test links): exit $?"
+[ -z "$out" ] && [ -f "$TMP/s1/.codex/skills/bridge/flow.md" ] && [ -f "$TMP/s1/.codex/crew/models.json" ] || fail "codex step (test links): got: $out"
+[ -z "$(find "$(cat "$TMP/lasttd")" -path '*/hooks*' -print -quit)" ] || fail "codex step (test links): more than the needed folders unpacked"
+# Every other link is refused: another place, another target, below a needed folder.
+for l in "hooks/x _wrap.sh" "hooks/test/shims/y ../../../../../x" "hooks/test/shims/z /etc/passwd" "skills/bridge/w _wrap.sh"; do
+  rm -rf "$TMP/fxt"; cp -R "$TMP/fxs" "$TMP/fxt"
+  ln -s "${l#* }" "$TMP/fxt/allye-plugin-$VER/${l% *}"
+  tar -czf "$TMP/fxt.tar.gz" -C "$TMP/fxt" "allye-plugin-$VER"
+  code=0; out=$(codex_run "$TMP/s2" "$TMP/step2.sh" FAKE_TARBALL="$TMP/fxt.tar.gz") || code=$?
+  [ "$code" -ne 0 ] && [ ! -e "$TMP/s2/.codex" ] || fail "codex step (link $l): accepted"
+done
+# The links of this very repository are all of the known kind, so its next release installs.
+if git -C "$ROOT" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+  git -C "$ROOT" archive --format=tar.gz --prefix="allye-plugin-$VER/" -o "$TMP/real.tar.gz" HEAD
+  out=$(codex_run "$TMP/s3" "$TMP/step2.sh" FAKE_TARBALL="$TMP/real.tar.gz") || fail "codex step (archive of this commit): exit $?: $(tail -2 "$TMP/codex-stderr")"
+  [ -f "$TMP/s3/.codex/skills/bridge/SKILL.md" ] || fail "codex step (archive of this commit): nothing installed"
+fi
+
 # Archives with absolute paths, parent paths or link entries are refused before extraction.
 if tar --version 2>/dev/null | grep -q GNU; then
   # Absolute paths: the archive holds the whole expected tree under a leading slash.
@@ -535,6 +561,24 @@ if tar --version 2>/dev/null | grep -q GNU; then
   ln "$TMP/fxh/allye-plugin-$VER/install/docs-check.mjs" "$TMP/fxh/allye-plugin-$VER/install/dup.mjs"
   tar -czf "$TMP/hl.tar.gz" -C "$TMP/fxh" "allye-plugin-$VER"
   [ -n "$(tar -tvzf "$TMP/hl.tar.gz" | grep '^h')" ] || fail "fixture hl.tar.gz has no hard-link entry"
+  # Listings made to hide a link: the owner's name is no text, the known name stands in the target, or the owner's
+  # name ends the line early, so that only the check after unpacking sees the link.
+  tar -czf "$TMP/hidehl.tar.gz" --owner=$'\377:0' -C "$TMP/fxh" "allye-plugin-$VER"
+  rm -rf "$TMP/fxt"; cp -R "$TMP/fx" "$TMP/fxt"
+  ln -s "/tmp/x allye-plugin-$VER/hooks/test/shims/a -> _wrap.sh" "$TMP/fxt/allye-plugin-$VER/skills/bridge/w"
+  tar -czf "$TMP/hidetarget.tar.gz" -C "$TMP/fxt" "allye-plugin-$VER"
+  tar -czf "$TMP/hideowner.tar.gz" --format=pax --owner="x allye-plugin-$VER/hooks/test/shims/a -> _wrap.sh"$'\n:0' -C "$TMP/fxt" "allye-plugin-$VER"
+  sed '1i set -eo pipefail' "$TMP/step2.sh" >"$TMP/step2-strict.sh"
+  mkdir -p "$TMP/s4"
+  for bad in hidehl:absolute hidetarget:absolute hideowner:contains; do
+    for sc in step2 step2-strict; do
+      : >"$TMP/codex-stderr"
+      code=0; codex_run "$TMP/s4" "$TMP/$sc.sh" FAKE_TARBALL="$TMP/${bad%:*}.tar.gz" LC_ALL=C.UTF-8 >/dev/null || code=$?
+      [ "$code" -ne 0 ] && [ ! -e "$TMP/s4/.codex" ] || fail "codex step (${bad%:*}, $sc): accepted"
+      grep -q "The archive .*${bad#*:}.* links\|The archive holds ${bad#*:}" "$TMP/codex-stderr" || fail "codex step (${bad%:*}, $sc): another check refused it: $(tail -1 "$TMP/codex-stderr")"
+    done
+  done
+  out=$(codex_run "$TMP/s4" "$TMP/step2-strict.sh" FAKE_TARBALL="$TMP/fxs.tar.gz") || fail "codex step (strict shell): exit $?"
   # Skill directory names that are not bridge[A-Za-z0-9_-]*: refused, nothing is word-split.
   for odd in 'bridge x' 'bridge?z' 'bridge*'; do
     k=$(printf '%s' "$odd" | tr -c 'A-Za-z0-9' _)
