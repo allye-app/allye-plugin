@@ -113,3 +113,17 @@ test("BR-01: the bootstrap says it in one line", () => {
   assert.ok(holds(bootstrap));
   assert.ok(!holds(bootstrap.replace("needs a project, an approved spec", "needs a project, a spec")));
 });
+
+// --- no mode named (ALY-327 [BR-05] [AC-08] [D-05]) -----------------------------
+const discovery = read("skills/bridge/references/discovery.md");
+for (const [name, text, place, ...rule] of [
+  ["the core points to the choice", core, (t) => section(t, "Modes").split("Before every mode:\n")[1] ?? "", "- No mode named: `discovery.md`."],
+  ["discovery.md holds the choice", discovery, (t) => section(t, "No mode named"),
+    "A new feature starts `blueprint`: the full interview.", "Small and clear means the Small lane of `../flow.md` §2", "at most three questions", "say that you chose the short way",
+    "The user can ask for the other one in plain words.", "Doubt means the full interview.", "A mode that the user names keeps its own questions.", "`blueprint` ends at `in_review`"],
+  ["the bootstrap of every harness starts it", bootstrap, (t) => section(t, "Bridge (`/bridge <mode>`)"),
+    "or asks for a new feature in plain words", "a new feature starts `blueprint`, the full interview", "a small and clear change takes `dispatch`, at most three questions, and you say that you chose the short way", "The user can ask for the other one.", "A mode that the user names keeps its own questions."],
+]) test(`ALY-327 BR-05: ${name}`, () => {
+  const holds = (t) => rule.every((x) => place(t).includes(x));
+  for (const x of rule) { assert.ok(place(text).includes(x), x); assert.ok(!holds(text.replace(x, "")), x); }
+});

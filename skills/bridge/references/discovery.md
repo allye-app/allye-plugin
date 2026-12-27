@@ -2,6 +2,15 @@
 
 How `blueprint` learns the intent of the user. `blueprint --auto` asks nothing and keeps the same records. The other modes that write a spec follow the three-question rule in `../flow.md` §5.
 
+## No mode named
+
+Plain words choose the mode, in every harness:
+
+- A new feature starts `blueprint`: the full interview.
+- A small and clear change takes `dispatch`: at most three questions, and say that you chose the short way. Small and clear means the Small lane of `../flow.md` §2, judged on what the user said. Doubt means the full interview.
+- The user can ask for the other one in plain words. A mode that the user names keeps its own questions.
+- `blueprint` ends at `in_review`; go on to approval and build only as the core says.
+
 ## Who does what
 
 - **You, the Coordinator, ask**, in the main conversation. Subagents cannot talk to the user.

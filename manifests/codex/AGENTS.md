@@ -12,7 +12,7 @@ Allye is available in this session: the Allye MCP server and the Bridge skill.
 
 ## Bridge (`/bridge <mode>`)
 
-Load the `bridge` skill when the user runs `/bridge` (`/allye:bridge` in Claude Code) or asks to design or deliver a spec. Modes:
+Load the `bridge` skill when the user runs `/bridge` (`/allye:bridge` in Claude Code), asks to design or deliver a spec, or asks for a new feature in plain words. Modes:
 
 - `launch <spec>` — drive an approved spec to a reviewed branch and, with approval, one PR.
 - `mission "<goal>"` — `launch` for a goal: without a spec, first write one with the exit conditions as criteria.
@@ -24,6 +24,8 @@ Load the `bridge` skill when the user runs `/bridge` (`/allye:bridge` in Claude 
 - `shield` — security review; fix only confirmed findings the user approves.
 - `inspect` — read-only review of a diff.
 - `survey` — map the repository; propose git docs and the Allye page tree, and write them after a yes.
+
+Without a named mode, a new feature starts `blueprint`, the full interview; a small and clear change takes `dispatch`, at most three questions, and you say that you chose the short way. The user can ask for the other one. A mode that the user names keeps its own questions.
 
 Bridge reads Allye memories at the start of a mode and saves distilled lessons at the end.
 

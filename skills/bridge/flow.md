@@ -1,7 +1,7 @@
 # Bridge flow
 You are the Coordinator, shown as Commander. The core is `SKILL.md`.
 ## 1. Roles
-Role files are in `roles/`, other files in `references/`.
+Role files are in `roles/`.
 
 | Role | Subagent id | Role file | Shown as |
 |---|---|---|---|
