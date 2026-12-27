@@ -22,6 +22,7 @@
     "crew",
     "docs/install-pi.md",
     "docs/install-omp.md",
+    "docs/bridge-models.md",
     "LICENSE"
   ],
   "pi": {

@@ -24,7 +24,7 @@ const has = (text, ...parts) => parts.every((p) => (p instanceof RegExp ? p.test
 // [name, holds, the exact text whose removal must break it, more such texts ...]
 const checks = [
   ["AC-01: project, memory and pages before any plan, with page ids or the failure",
-    (t) => has(step(t, 1), "`projects.project_resolve`") && has(step(t, 2), "before any plan", "`memory.md` §1", "`kb.kb_search`", "Record the page ids, or the failure") && t.indexOf("2. **Read knowledge") < t.indexOf("5. **Check the plan**"),
+    (t) => has(step(t, 1), "`projects.project_resolve`") && has(step(t, 2), "before any plan", "`memory.md` §1", "`kb.kb_search`", "Record the page ids, or the failure") && t.indexOf("2. **Knowledge before any plan.**") > 0 && t.indexOf("2. **Knowledge before any plan.**") < t.indexOf("5. **Check the plan**"),
     "`projects.project_resolve` with", "Record the page ids, or the failure as a risk.", "`kb.kb_search`, then"],
   ["AC-02: no spec means propose, with the user's yes; no Builder without a task key",
     (t) => has(section(t, 5), /With the user's yes, propose a spec under the matching epic or, for an existing criterion, a task in an open spec without a running mission\. A new criterion: spec update and new approval\./) && has(step(t, 7), "No Builder without a task key of an `approved`/`in_progress` spec."),
@@ -123,6 +123,10 @@ const checks = [
     "excerpts of needed pages (it has no `kb`)", "repository path, ", "gates and their commit, ", "scanned and approved sha256 per file", "phase `tasks`", "phase `correct`", "phase `final`"],
   ["a second look diffs from the commit that role last reviewed",
     (t) => has(section(t, 9), "Second look: `<base>` is the role's last reviewed commit."), "Second look: `<base>` is the role's last reviewed commit."],
+  ["S-02: no attribute or submodule setting hides content from a reviewer",
+    (t) => has(section(t, 9), "- Diff: `git diff --no-ext-diff --no-textconv --text --ignore-submodules=none --submodule=short <base> <commit>`."), " --text", " --ignore-submodules=none"],
+  ["S-04: a commit that the Coordinator did not make never reaches the push",
+    (t) => has(step(t, 7), "On return, HEAD must be your last commit; else `git reset --soft` to it and record it."), "HEAD must be your last commit", "else `git reset --soft` to it and record it"],
   ["Small has no plan check",
     (t) => has(step(t, 5), "**Check the plan** (Small skips it)") && !step(t, 5).includes("in Small, to you"), "(Small skips it)"],
   ["accepted medium or low findings give the gate without a new review",
@@ -213,7 +217,7 @@ const checks = [
     ["AC-12: a crew agent always gets a model", "Crew agents always get a model;"],
     ["AC-12: without one, the general subagent with the role file", "`agent: general`: general subagent with the role file."],
     ["AC-10: move up, or record why not", "On `upWhen` use `up`, else record why not."],
-    ["BR-07: a failed resolver keeps the current model", "Resolver failed: current model (Claude Code: family alias, else general)."],
+    ["BR-07: a failed resolver keeps the current model", "Resolver failed: current model (Claude Code: family alias; none or remapped: general)."],
     ["BR-07: a broken user file is a question", "Broken user file: ask."],
     ["a choice is saved only when the user asks or agrees", "User asks to keep a choice (\"always\") or accepts your offer: run with only its `--set` and `--save here|everywhere`, show `saved`. Never otherwise."],
     ["resume: another company or route needs a new yes", "Resume: a logged `user` choice of another company or route needs a new yes."],
@@ -293,9 +297,9 @@ test("NFR-02: the model rules add at most 1,500 characters", () => {
 });
 
 test("AC-12: the text has both paths, the model of a crew agent and the general subagent", () => {
-  const holds = (t) => has(section(t, 11), "Crew agents always get a model;", "`agent: general`: general subagent with the role file.", "family alias, else general");
+  const holds = (t) => has(section(t, 11), "Crew agents always get a model;", "`agent: general`: general subagent with the role file.", "family alias; none or remapped: general");
   assert.ok(holds(flow));
-  for (const path of ["Crew agents always get a model;", "general subagent with the role file", "family alias, else general"]) assert.ok(!holds(flow.replace(path, "")), path);
+  for (const path of ["Crew agents always get a model;", "general subagent with the role file", "family alias; none or remapped: general"]) assert.ok(!holds(flow.replace(path, "")), path);
 });
 
 test("S-01: the scan before a commit sees uncommitted and untracked files", (t) => {

@@ -69,7 +69,7 @@ Different choices per tool:
 - Put model names under `harnesses` when you use more than one tool: a name works only in the tools that know it. The tool names are the ids in [`crew/harnesses.json`](../crew/harnesses.json).
 - A broken file, or a key Bridge does not know, is reported with its place. Bridge never guesses.
 
-When a tool cannot pass your choice, Bridge asks.
+When a tool cannot pass the model you chose, Bridge asks. When it cannot pass the effort, Bridge leaves it out and says so.
 
 ## For a project
 

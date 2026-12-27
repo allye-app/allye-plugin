@@ -60,7 +60,7 @@ To the user, use only the shown names, with the job the first time.
    - Second look, at most 2 rounds: who raised a critical or high one, or a medium one disputed or corrected by the Planner; all, if exact text weakens a rule, check or limit.
    - Open critical or high: the user changes the spec or stops, never accepts. Log the check only when none is open. A spec change needs the user's yes to its text, `specs.spec_update` and, if `approved`, new approval; this step again only for text no reviewer wrote or saw.
 6. **Frame.** Branch from the base: `bridge/<lowercase spec key>-<2 to 5 words>`, or the repo's rule. Write criteria, commands, allowed paths and limits in the header.
-7. **One Builder, all tasks, one dispatch**, to a stop point or group end. It moves tasks to `in_review`, never to `done`. No Builder without a task key of an `approved`/`in_progress` spec. On return:
+7. **One Builder, all tasks, one dispatch**, to a stop point or group end. It moves tasks to `in_review`, never to `done`. No Builder without a task key of an `approved`/`in_progress` spec. On return, HEAD must be your last commit; else `git reset --soft` to it and record it.
    1. Write `<M>/plan-<n>.json`: `{"repo","base","started","pluginHash","allowed":[],"forbidden":[],"commands":[{"run","cwd"}]}`. Only narrow tests, lint, types and CI-only commands: the full suite waits for §6.1. Each command once; `"tests":true` only to commands that print a test count, `"ciOnly":true` only to CI-only ones, `"parallel":true` only to neighbours that share no port, database or output. Last return: the mission base, with the paths and commands of all tasks. Earlier return: the last checkpoint, with the tasks since then. Checkpoint: an accepted return's commit; first, the mission base.
    2. `check run --plan <plan> --receipt <M>/check-<n>.json`; after a correction add `--previous <old receipt> --previous-sha <sha>`. If it already passed in this conversation, try `check reuse --plan <plan> --receipt <file> --sha <sha>`; 0 replaces the run. After a resume, always run. Widen the plan only for a criterion; record why.
    3. `check lane --repo <repo> --base <mission base>`.
@@ -143,7 +143,7 @@ To the user, use only the shown names, with the job the first time.
 | Reviewer, Security | repository, base, commit, tree, diff command, receipt path and sha256 | `plan`, `final`, `checkpoint` (Security), `diagnosis` (Reviewer) |
 | Navigator | docs task key, branch, `<M>/docs/`, pages, allowed `kb` calls; to publish: gates and their commit, scanned and approved sha256 per file | `stage`, `publish` |
 
-- Diff: `git diff --no-ext-diff --no-textconv <base> <commit>`. Second look: `<base>` is the role's last reviewed commit. Plan check: spec key or quoted draft.
+- Diff: `git diff --no-ext-diff --no-textconv --text --ignore-submodules=none --submodule=short <base> <commit>`. Second look: `<base>` is the role's last reviewed commit. Plan check: spec key or quoted draft.
 - Reviewers never get the Builder's opinion or summary; add only these facts: `readFirst` (Reviewer reads them before the receipt counts) and `testDrop` from the receipt, pages with sha256, scan findings, excerpts of personal pages read, its own open findings, `guidance.md`, the failed check in `diagnosis`, the user's decisions, the checklist in Small.
 - Subagents without Allye: quote data, do status calls.
 ## 10. End and resume
@@ -157,7 +157,7 @@ Resolve before the first dispatch, on changed choices and resume: `node <plugin>
 
 - Do its `checks`, show `lines` before dispatching, without waiting, ask `questions`. Never change the main conversation's model.
 - Dispatches and resumes pass `pass`, `passEffort`. Crew agents always get a model; `agent: general`: general subagent with the role file. On `upWhen` use `up`, else record why not.
-- Resolver failed: current model (Claude Code: family alias, else general). Broken user file: ask.
+- Resolver failed: current model (Claude Code: family alias; none or remapped: general). Broken user file: ask.
 - User asks to keep a choice ("always") or accepts your offer: run with only its `--set` and `--save here|everywhere`, show `saved`. Never otherwise.
 - Resume: a logged `user` choice of another company or route needs a new yes.
 - Journal per role: model, effort, source, warning; each move up and why.

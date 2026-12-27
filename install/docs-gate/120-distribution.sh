@@ -19,7 +19,7 @@ trap 'rm -rf "$TMP"' EXIT
 # 1. allye-pi tarball (root): every template and the script are packed.
 if packed=$(cd "$ROOT" && npm pack --dry-run --json --offline --ignore-scripts 2>/dev/null); then
   files=$(node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const f of p[0].files)console.log(f.path)' <<<"$packed")
-  want=(install/docs-check.mjs install/bridge-check.mjs install/crew-models.mjs crew/models.json crew/harnesses.json)
+  want=(install/docs-check.mjs install/bridge-check.mjs install/crew-models.mjs crew/models.json crew/harnesses.json docs/bridge-models.md)
   for t in "$ROOT"/skills/bridge/lean/*.md; do want+=("skills/bridge/lean/$(basename "$t")"); done
   for t in "$ROOT"/templates/git-docs/*.md; do want+=("templates/git-docs/$(basename "$t")"); done
   [ "$(ls "$ROOT"/templates/git-docs/*.md | wc -l)" -ge 4 ] || fail "templates/git-docs: expected at least 4 templates"
