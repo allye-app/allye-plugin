@@ -1,3 +1,43 @@
+# [2.18.0](https://github.com/allye-app/allye-plugin/compare/v2.17.1...v2.18.0) (2026-12-27)
+
+
+### Bug Fixes
+
+* **bridge:** a base review also carries the effort of the role ([9d2ca33](https://github.com/allye-app/allye-plugin/commit/9d2ca33305724d1b15fb4fe6c20cd887563ba119))
+* **bridge:** a remapped alias is never passed, and an effort nobody applies is not shown ([d2e08c2](https://github.com/allye-app/allye-plugin/commit/d2e08c2f1608280785fae4663a2b29a3d8183463))
+* **bridge:** base reviews and every classic mode follow the model rules ([8c324f5](https://github.com/allye-app/allye-plugin/commit/8c324f56ce5ce561371d1bca681c9cebd1942133))
+* **bridge:** close the gaps the review found in the new lane rule ([fd4df6c](https://github.com/allye-app/allye-plugin/commit/fd4df6c4c03d983f070d7f61e78d728dd6ee53b2))
+* **bridge:** corrections from the review of the flow changes ([9f41d54](https://github.com/allye-app/allye-plugin/commit/9f41d54a6a82e4a37a0b83a41f9656ed8af71610))
+* **bridge:** corrections from the review of the whole lean change ([f722c24](https://github.com/allye-app/allye-plugin/commit/f722c24ae504a5d4e3e71a7bb45e35180f4f87aa))
+* **bridge:** gaps in the check script and the comparison kit found by the final review ([5a3f1a1](https://github.com/allye-app/allye-plugin/commit/5a3f1a139046ff5e340fba90edfd38a6089eee28))
+* **bridge:** ignored repositories that agents load, padded LFS pointers and PowerShell text ([ca23963](https://github.com/allye-app/allye-plugin/commit/ca23963b6326ba2f2779d0704a2055b936bff602))
+* **bridge:** last corrections of the final review ([039005b](https://github.com/allye-app/allye-plugin/commit/039005bf60dddee08dceeaa128a995fc9b37cd4f))
+* **bridge:** last corrections of the whole-change review ([348a22d](https://github.com/allye-app/allye-plugin/commit/348a22df9e2cf1c7ed881722bc6a4ce35fa07ec7))
+* **bridge:** only compiled code in build output is exempt, stricter test names ([54eee0a](https://github.com/allye-app/allye-plugin/commit/54eee0ab8d1e3353f139e04c73c4ecb285bce210))
+* **bridge:** patterns without quotes, block commands and ignored hook lists load a page too ([6b2a98d](https://github.com/allye-app/allye-plugin/commit/6b2a98d1c8bef9170f136b8d9df5431a5dcb08a7))
+* **bridge:** product code in a skills module does not make build output an agent file ([41c4dc6](https://github.com/allye-app/allye-plugin/commit/41c4dc667d973da29a70852055ccadb2d9118d65))
+* **bridge:** tests and documents about a protected topic are normal, build output is no agent file ([d07d678](https://github.com/allye-app/allye-plugin/commit/d07d678a744c5483b30a5546ec895d51b85e1043))
+* **bridge:** the published OpenCode package holds the scripts and tables; clearer flow rules ([404eddb](https://github.com/allye-app/allye-plugin/commit/404eddb078a4025065cbbc3aa23d469609b569a7))
+
+
+### Features
+
+* **bridge:** a table and a resolver recommend one model per role ([9220778](https://github.com/allye-app/allye-plugin/commit/9220778cd102c335d62db047c627f4f2fb055cbd))
+* **bridge:** check script that proves scope, tests and reviewed state ([9c73dba](https://github.com/allye-app/allye-plugin/commit/9c73dba7d59c7d00d7481e96b967f6a6054c2538))
+* **bridge:** compute the risk lane from the real diff ([ae30ec7](https://github.com/allye-app/allye-plugin/commit/ae30ec7d086632dc78b506adfc8a75063d6c9688))
+* **bridge:** kit that compares the classic and lean flows ([8103dd6](https://github.com/allye-app/allye-plugin/commit/8103dd60dc947adfb2ad1764a60409b0a7e95bd1))
+* **bridge:** lean Coordinator flow, one build and one review of the whole change ([36e9966](https://github.com/allye-app/allye-plugin/commit/36e9966353829effefe0ff8b5d0b234b0a36d4ca))
+* **bridge:** lean role files, packaging for every harness and Live proof ([44a170f](https://github.com/allye-app/allye-plugin/commit/44a170f5cd0db281c724d0d127a4f055ca03629c))
+* **bridge:** model choices for all roles, per harness and kept on request ([8568bc2](https://github.com/allye-app/allye-plugin/commit/8568bc2905b22d0f300a36e578dacad78e9977a9))
+* **bridge:** one full test run, fewer second looks and a calmer lane, from the first real feature ([9ab897e](https://github.com/allye-app/allye-plugin/commit/9ab897e7bb5766e0cabcdc9804c197bf7952ebe0))
+* **bridge:** plan findings with exact text or guidance need no extra hand-off ([4a63e31](https://github.com/allye-app/allye-plugin/commit/4a63e31d9042f504bfa57970db70dc00d4e6d1c0))
+* **bridge:** small findings are fixed before the full check, and the spec is created without a dispatch ([abc89b5](https://github.com/allye-app/allye-plugin/commit/abc89b5445862fb1752e7383b61b972473cb553b))
+* **bridge:** space names for the lean roles ([5d235e5](https://github.com/allye-app/allye-plugin/commit/5d235e5efb3927849b7f2079bffe71109ee4bd24))
+* **bridge:** the check script writes review packets and runs independent commands side by side ([0883f16](https://github.com/allye-app/allye-plugin/commit/0883f168a62d3d4b1367b49587a61a144972c98d))
+* **bridge:** the classic flow shows the user the same names ([137486b](https://github.com/allye-app/allye-plugin/commit/137486b770a3d044f4dc5357a38af34eae7accba))
+* **bridge:** the lean and classic flows use the resolved models ([29a6712](https://github.com/allye-app/allye-plugin/commit/29a6712f50f2664e3073789c3b0f60514a107802))
+* **bridge:** the lean Reviewer checks every test and every untested branch ([8ed0f8b](https://github.com/allye-app/allye-plugin/commit/8ed0f8ba660d28b6c1bccf5b8a4af88e05da1bd8))
+
 ## [2.17.1](https://github.com/allye-app/allye-plugin/compare/v2.17.0...v2.17.1) (2026-11-04)
 
 
