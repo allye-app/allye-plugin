@@ -2,6 +2,7 @@
   "version": 1,
   "reviewed": "2026-12-27",
   "note": "way: how one subagent gets a model. per-call: named in the dispatch; per-agent: only in an agent's settings; level: a named level whose model the plugin does not know; none: one model for every role. Only an observed run is verified.",
+  "askRule": "When a model is not passed (none to pass, or the harness does not take it), read the model the subagent would use; if it is unknown or of another company or route, ask the user before the dispatch, whoever set it, and correct the model line to what runs.",
   "harnesses": {
     "claude-code": {
       "way": "per-call",
@@ -30,7 +31,7 @@
       "list": "opencode models",
       "source": "https://opencode.ai/docs/agents/",
       "status": "documented",
-      "check": "Before a dispatch read the effective agent.bridge-*.model. Another company or route: ask. Weaker for Planner, Reviewer, Security or copilot and set by a project file: warn and ask. The same for a provider, role or model that project configuration redefines. Never write Claude aliases into OpenCode agents; set no model at plugin load."
+      "check": "Before a dispatch read the effective agent.bridge-*.model. Weaker for Planner, Reviewer, Security or copilot and set by a project file: warn and ask. The same for a provider, role or model that project configuration redefines. Never write Claude aliases into OpenCode agents; set no model at plugin load."
     },
     "pi": {
       "way": "none",

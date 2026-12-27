@@ -39,9 +39,9 @@ Do not edit the credential store or remove unrelated MCP servers.
 
 ## Step 2: Install the Bridge skill
 
-Copy the Bridge skill (and any `bridge-*` crew skills) into Codex's user skills directory, then the git docs templates into `~/.codex/templates/git-docs` and the scripts docs-check and bridge-check into `~/.codex/install/` (two levels above `~/.codex/skills/bridge`, where the Bridge resolves them). Everything comes from the release archive of the version resolved in Step 0 (`v$VERSION` tag), a single download over HTTPS into a private temporary directory (`ALLYE_TMP`). Release tags are trusted as published; the archive is not checksum-verified.
+Copy the Bridge skill (and any `bridge-*` crew skills) into Codex's user skills directory, then the git docs templates into `~/.codex/templates/git-docs` and the scripts docs-check, bridge-check and crew-models into `~/.codex/install/`, with the model tables into `~/.codex/crew/` (two levels above `~/.codex/skills/bridge`, where the Bridge resolves them). Everything comes from the release archive of the version resolved in Step 0 (`v$VERSION` tag), a single download over HTTPS into a private temporary directory (`ALLYE_TMP`). Release tags are trusted as published; the archive is not checksum-verified.
 
-Replace an existing `~/.codex/skills/bridge*` skill, `~/.codex/templates/git-docs`, `~/.codex/install/docs-check.mjs` and `~/.codex/install/bridge-check.mjs` only when they are Allye's copies; otherwise ask the user. The script below checks them (an Allye skill is a directory whose `SKILL.md` has the line `name: <directory name>`; Allye's templates directory holds the `.allye-templates` marker this step writes and its `CLAUDE.md` starts with `@AGENTS.md`; each of Allye's scripts carries its own header line; a symbolic link is never Allye's copy) and skips a foreign copy with a message.
+Replace an existing `~/.codex/skills/bridge*` skill, `~/.codex/templates/git-docs`, `~/.codex/crew`, `~/.codex/install/docs-check.mjs`, `~/.codex/install/bridge-check.mjs` and `~/.codex/install/crew-models.mjs` only when they are Allye's copies; otherwise ask the user. The script below checks them (an Allye skill is a directory whose `SKILL.md` has the line `name: <directory name>`; Allye's templates directory holds the `.allye-templates` marker this step writes and its `CLAUDE.md` starts with `@AGENTS.md`; each of Allye's scripts carries its own header line; Allye's `crew/models.json` holds `"plugin": "allye"`, and the tables and their resolver are replaced together or not at all; a symbolic link is never Allye's copy) and skips a foreign copy with a message.
 
 The script works in two passes. It first checks the archive (its entries are relative, contain no `..` and no links, and the expected files exist) and copies everything it is going to replace to `~/.allye/backups/codex/<name>.allye.backup.<UTC timestamp>` (private directory); if any check or backup fails it stops with `~/.codex` unchanged. Only then does it replace. Report each backup path to the user (printed to stderr).
 
@@ -61,7 +61,7 @@ allye_backup() {
   echo "Backup: $b" >&2
 }
 allye_step2() {
-  local td="${TMPDIR:-/tmp}" SRC T C K dir dst name replace_t=yes replace_c=yes replace_k=yes
+  local td="${TMPDIR:-/tmp}" SRC T C K M R dir dst name replace_t=yes replace_c=yes replace_k=yes replace_m=yes
   local -a todo=()
   td="${td%/}"
   if [ -n "${ALLYE_TMP:-}" ]; then allye_clean; fi
@@ -130,6 +130,22 @@ allye_step2() {
   elif [ -e "$K" ]; then
     allye_backup "$K" bridge-check.mjs || { echo "Backup of bridge-check.mjs failed; ~/.codex is unchanged (backups already made stay under ~/.allye/backups/codex)." >&2; allye_clean; return 1; }
   fi
+  M="$HOME/.codex/crew"
+  R="$HOME/.codex/install/crew-models.mjs"
+  if [ ! -f "$SRC/install/crew-models.mjs" ] || [ ! -f "$SRC/crew/models.json" ]; then
+    echo "v$VERSION has no model tables: Bridge keeps the current model for every role."
+    replace_m=no
+  elif [ -L "$M" ] || [ -L "$R" ] || { [ -e "$M" ] && ! grep -Fq '"plugin": "allye"' "$M/models.json" 2>/dev/null; } || { [ -e "$R" ] && ! grep -Fxq "// crew-models: one model and effort per Bridge role, from the models the user already has." "$R"; }; then
+    echo "Skipped $M and $R: not Allye's model tables and resolver. Ask the user before replacing them."
+    replace_m=no
+  else
+    if [ -e "$M" ]; then
+      allye_backup "$M" crew || { echo "Backup of crew failed; ~/.codex is unchanged (backups already made stay under ~/.allye/backups/codex)." >&2; allye_clean; return 1; }
+    fi
+    if [ -e "$R" ]; then
+      allye_backup "$R" crew-models.mjs || { echo "Backup of crew-models.mjs failed; ~/.codex is unchanged (backups already made stay under ~/.allye/backups/codex)." >&2; allye_clean; return 1; }
+    fi
+  fi
   mkdir -p "$HOME/.codex/skills" "$HOME/.codex/templates" "$HOME/.codex/install" || { echo "Cannot create the Codex directories; nothing changed." >&2; allye_clean; return 1; }
   for name in ${todo[@]+"${todo[@]}"}; do
     dir="$SRC/skills/$name"
@@ -146,6 +162,10 @@ allye_step2() {
   if [ "$replace_k" = yes ]; then
     cp "$SRC/install/bridge-check.mjs" "$K" || { echo "Copy of bridge-check.mjs failed after the backups above; restore from it." >&2; allye_clean; return 1; }
   fi
+  if [ "$replace_m" = yes ]; then
+    rm -rf "$M"
+    { cp -R "$SRC/crew" "$HOME/.codex/" && cp "$SRC/install/crew-models.mjs" "$R"; } || { echo "Copy of the model tables failed after the backups above; restore from them." >&2; allye_clean; return 1; }
+  fi
 }
 allye_step2 || { unset -f allye_step2 allye_backup allye_clean; return 1 2>/dev/null || exit 1; }
 unset -f allye_step2 allye_backup allye_clean
@@ -153,6 +173,7 @@ unset -f allye_step2 allye_backup allye_clean
 
 Without `~/.codex/templates/git-docs` and `~/.codex/install/docs-check.mjs`, Bridge reports docs-check as `unresolved` and never improvises a substitute.
 Without `~/.codex/install/bridge-check.mjs`, a mission on the lean flow stops as blocked; the classic flow does not need it.
+Without `~/.codex/crew` and `~/.codex/install/crew-models.mjs`, Bridge keeps the current model for every role.
 
 ## Step 3: Install the bootstrap in AGENTS.md
 
@@ -237,6 +258,10 @@ Tell the user:
 > Allye is configured for Codex: the `allye` MCP server, the Bridge skill and the Allye bootstrap in `~/.codex/AGENTS.md`.
 >
 > Start a new Codex session and run `/bridge survey` (or another mode) to begin. The agent identifies the repository's project with `project_resolve`; it asks for a team only when it needs to create a project and you have no default team.
+
+## Models per role
+
+Bridge recommends a model per role and passes it in each spawn request. The list of models comes from `codex debug models` (experimental in Codex); without a list, every role keeps the current model. To change one, say so in the conversation ("use X for Security"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`: `{"version": 1, "models": {"roles": {"security": "openai/<id>"}}}`.
 
 ## Organization skills and CODEX_HOME
 

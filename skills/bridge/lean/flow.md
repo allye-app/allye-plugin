@@ -9,120 +9,120 @@ You are the Coordinator (the core's Mothership). Build all, then review once.
 | `launch`, `mission` with a spec | the core, this file, `../references/memory.md` |
 | `mission` without a spec, `dispatch`, `blueprint` | also `../references/publish.md` (§1 to §5) and `../references/spec-lint.md`; `blueprint` also `../references/discovery.md` |
 
-Read `base-review.md` only on `baseReview`. The core's approval rules hold; this file replaces the others it names. Do not run the Armorer: steps 1 to 3 replace its preflight.
+`base-review.md`: only on `baseReview`. Core approval rules hold; other named rules are replaced. No Armorer: steps 1 to 3 are its preflight.
 
-| Role | Subagent id | Role file | Does the work of |
+| Role | Subagent id | Role file | Replaces |
 |---|---|---|---|
 | Planner | `bridge-architect` | `planner.md` | Architect, Dispatcher, Strategist, Recon |
 | Builder | `bridge-pilot` | `builder.md` | Pilot; also repo docs |
 | Reviewer | `bridge-watcher` | `reviewer.md` | Medic, Watcher, challenge round |
 | Security | `bridge-shield` | `security.md` | Shield |
-| Navigator | `bridge-navigator` | its skill | Navigator, for pages only |
+| Navigator | `bridge-navigator` | its skill | pages only |
 
 ## 2. Lanes
 
-| Lane | Before coding | After coding | Gates | Hand-off limit |
+| Lane | Before coding | After coding | Gates | Hand-offs |
 |---|---|---|---|---|
 | Small | you write the spec | check, Reviewer | `WATCHER_APPROVED` | 8 |
 | Normal | Planner; plan check by Reviewer | check, Reviewer and Security | also `SHIELD_CLEAR` | 14 |
 | Sensitive | Planner; plan check by Reviewer and Security | as Normal, plus Security at stop points | also `SHIELD_CLEAR` | 22 |
 
 - The lane is the strictest of script, your judgment and any reviewer. Doubt means stricter. It never goes down.
-- In Small the Reviewer answers yes or no, with file and line, for each topic of the script's `checklist`. A yes, gap or doubt raises the lane.
-- **The lane rises:** record why, stop the current step, say so. Before coding, run the plan checks of the new lane. After coding, its reviewers check spec and change together. A Small spec approved by §5's question needs the user's yes again.
+- Small: the Reviewer says yes or no, with file and line, per `checklist` topic. A yes, gap or doubt raises the lane.
+- **The lane rises:** record why, stop the step, say so. Before coding: the new lane's plan checks. After coding, its reviewers check spec and change together. A Small spec approved in §5 needs the user's yes again.
 
 ## 3. Check script
 
-`check` = `node <plugin>/install/bridge-check.mjs`. `<M>`: full path of `.allye/missions/<lowercase spec key>`. Only you write plans and run it; no agent report replaces its receipt.
+`check` = `node <plugin>/install/bridge-check.mjs`. `<M>`: full path of `.allye/missions/<lowercase spec key>`. Only you write plans and run it; no report replaces a receipt.
 
-- `<plugin>` must be outside every checkout of the repository.
-- Compare each sha256 with this conversation's, never a file's. Each use: `check hash --plugin --expect <sha>`.
-- Before each dispatch, with `<M>` written, `check hash --mission <M>`. After all agents return, before writing: the same with `--expect <sha>`. For Navigator `stage`, add `--except-docs` both times.
+- `<plugin>`: outside every checkout of the repository.
+- Compare sha256s with this conversation's, never a file's. Each use: `check hash --plugin --expect <sha>`.
+- Before each dispatch, `<M>` written, `check hash --mission <M>`. After all agents return, before writing: same with `--expect <sha>`. Navigator `stage`: `--except-docs` both times.
 
 | Exit | Meaning | Do |
 |---|---|---|
-| 0 | passed; for `lane` and `since`, read the JSON | go on |
+| 0 | passed (`lane`, `since`: read the JSON) | go on |
 | 1 | `run`: a problem | step 11 |
 | 1 | `confirm`, `reuse`: receipt not valid | `check run` again |
 | 1 | `scan`: findings | 7.4; reviewers, step 9 |
 | 1 | `hash`: something changed | `blocked` |
-| 2 | wrong call, or the script refused | correct the call once, then `blocked` |
+| 2 | wrong call or refusal | fix the call once, then `blocked` |
 | 3 | `run`: waits for CI, not passed | go on; §7 |
 
 ## 4. Launch
 
 **Prepare**
 
-1. **Find the work.** `projects.project_resolve` with the credential-free `origin` URL, then `specs.spec_context`. Need: project and app match, spec `approved` or `in_progress`, no open question. None, several, or a dependency spec not `done`: ask once, create nothing.
-2. **Read knowledge before any plan.** Memory: `memory.md` §1. Pages: `kb.kb_search`, then `kb.kb_read`. Record the page ids, or the failure as a risk. `kb` is read-only for you; another call is a violation: record it. Read repo rules.
-3. **Open the mission.** Need Allye, `git`, a clean tree, installed packages, the runtime versions the repository asks for (also in its scripts); else ask. `git fetch`; the base commit is the mission base. If `git check-ignore -q .allye/missions/` fails, add it to `git rev-parse --git-path info/exclude`'s file. Write `<M>/log.md` (§8). `check hash --plugin`: record path, commit and hash.
-4. **Set the lane and order.** `check lane --repo <repo> --base <base> --planned <JSON file with a list of paths>`. If anyone read a personal page, add `--personal-page` to every `lane` call.
+1. **Find the work.** `projects.project_resolve` with the credential-free `origin` URL, then `specs.spec_context`. Need: project and app match, spec `approved`/`in_progress`, no open question. None, several, or a dependency spec not `done`: ask once, create nothing.
+2. **Knowledge before any plan.** Memory: `memory.md` §1. Pages: `kb.kb_search`, then `kb.kb_read`. Record the page ids, or the failure as a risk. `kb` is read-only for you; record any other call. Read repo rules.
+3. **Open the mission.** Need Allye, `git`, a clean tree, installed packages, the runtime versions the repository asks for (scripts too); else ask. `git fetch`: the base commit is the mission base. Not ignored (`git check-ignore -q .allye/missions/`): add it to `git rev-parse --git-path info/exclude`. Write `<M>/log.md` (§8). `check hash --plugin`: record path, commit and hash.
+4. **Lane and order.** `check lane --repo <repo> --base <base> --planned <JSON list of paths>`. If anyone read a personal page, add `--personal-page` to every `lane` call.
    - Risky task: a `sensitive` reason names its path, now or in the real diff.
    - Sensitive only: put a stop point before a task that builds on a risky one. Put risky tasks early and together.
    - Write the order in the task notes. Remove order-only dependencies, also the docs task's (`tasks.task_update remove_depends_on`, nothing else; record it). Keep one only where a task waits for a separately checked one: groups, each checked before the next.
-   - Commands run scripts you inspected here, without a shell; others need the user's yes.
-   - Missing tasks or uncovered criterion: the Planner, phase `tasks`, proposes, the user says yes, you create.
-5. **Check the plan** (Small skips it) with the lane's reviewers, phase `plan`, in parallel. Skip if logged for this lane and spec version. Findings: one message to the Planner, phase `correct`; reviewers with a corrected or disputed medium or higher finding again; at most 2 rounds. Only low findings: correct, no second look. Critical or high still open: the user changes the spec or stops, never accepts them. Log the check only when none is open. A spec change needs the user's yes, `specs.spec_update`, this step again (not for low-only corrections: the logged check covers the new version) and, if `approved`, new approval.
-6. **Fix the frame.** Branch from the base: `bridge/<lowercase spec key>-<2 to 5 words>`, or the repo's rule. Write criteria, commands, allowed paths and limits in the header.
+   - Commands run scripts inspected here, without a shell; others need a yes.
+   - Missing tasks or uncovered criterion: Planner phase `tasks` proposes, on the user's yes you create.
+5. **Check the plan** (Small skips it) with the lane's reviewers in parallel, phase `plan`, unless logged for this lane and spec version. Findings: one message to the Planner, phase `correct`; reviewers with a corrected or disputed medium or higher finding again; at most 2 rounds. Only low findings: correct, no second look. Open critical or high: the user changes the spec or stops, never accepts. Log the check only when none is open. A spec change needs the user's yes, `specs.spec_update`, this step again (not for low-only corrections: the logged check covers the new version) and, if `approved`, new approval.
+6. **Frame.** Branch from the base: `bridge/<lowercase spec key>-<2 to 5 words>`, or the repo's rule. Write criteria, commands, allowed paths and limits in the header.
 
 **Build**
 
-7. **One Builder, all tasks, one dispatch**, up to a stop point or the end of a group. It moves tasks to `in_review`, never to `done`. No Builder starts without a task key of an `approved` or `in_progress` spec. When it returns:
-   1. Write `<M>/plan-<n>.json`: `{"repo","base","started","pluginHash","allowed":[],"forbidden":[],"commands":[{"run","cwd"}]}`. Only narrow tests, lint, types and CI-only commands: the full suite waits for §6.1. Each command once; add `"tests":true` only to test commands, `"ciOnly":true` only to CI-only ones. Last return: the mission base, with the paths and commands of all tasks. Earlier return: the last checkpoint, with the tasks since then. A checkpoint: an accepted earlier return's commit, first the mission base.
-   2. `check run --plan <plan> --receipt <M>/check-<n>.json`; after a correction add `--previous <old receipt> --previous-sha <sha>`. If this plan already passed in this conversation, try `check reuse --plan <plan> --receipt <file> --sha <sha>`; 0 replaces the run. After a resume, always run. Widen the plan only if a criterion needs the path; record why.
+7. **One Builder, all tasks, one dispatch**, to a stop point or group end. It moves tasks to `in_review`, never to `done`. No Builder without a task key of an `approved`/`in_progress` spec. On return:
+   1. Write `<M>/plan-<n>.json`: `{"repo","base","started","pluginHash","allowed":[],"forbidden":[],"commands":[{"run","cwd"}]}`. Only narrow tests, lint, types and CI-only commands: the full suite waits for §6.1. Each command once; `"tests":true` only to test commands, `"ciOnly":true` only to CI-only ones. Last return: the mission base, with the paths and commands of all tasks. Earlier return: the last checkpoint, with the tasks since then. Checkpoint: an accepted return's commit; first, the mission base.
+   2. `check run --plan <plan> --receipt <M>/check-<n>.json`; after a correction add `--previous <old receipt> --previous-sha <sha>`. If it already passed in this conversation, try `check reuse --plan <plan> --receipt <file> --sha <sha>`; 0 replaces the run. After a resume, always run. Widen the plan only for a criterion; record why.
    3. `check lane --repo <repo> --base <mission base>`.
-   4. Before every commit, `check scan --repo <repo> --base <base>`; never commit a real secret or personal text (step 11). In an unpushed commit: `git reset --soft <mission base>`, one commit, check, then step 8: all reviews from the mission base, tell the user to replace the secret. Then `git add -A`, `git commit`. Then `check confirm --receipt <file> --sha <sha> --repo <repo>`; keep its new sha256.
+   4. Before every commit, `check scan --repo <repo> --base <base>`; never commit a real secret or personal text (step 11). In an unpushed commit: `git reset --soft <mission base>`, one commit, check, then step 8: all reviews from the mission base, tell the user to replace the secret. `git add -A`, `git commit`. Then `check confirm --receipt <file> --sha <sha> --repo <repo>`; keep its new sha256.
    5. `tasks.task_complete` for checked tasks. Stay `in_review`: the last task of the spec, a risky task in Sensitive before its Security review, a `ciOnly` task.
-   6. Stop point: `check since` as in 8.4, then Security, phase `checkpoint`, on the diff since the last checkpoint. No critical or high open: complete the risky tasks and resume the Builder, with the lower findings. Else step 11. After a group, resume it with the next.
+   6. Stop point: `check since` as in 8.4, then Security, phase `checkpoint`, on the diff since the last checkpoint. No critical or high open: complete the risky tasks and resume the Builder, with lower findings. Else step 11. After a group, the next.
 
 **Review once**
 
-8. **Prepare the reviewed point.**
-   1. `git fetch`. Base moved: `git merge` it, never rebase; it is the new mission base. Repeat 7.1 to 7.4, with `--old-base <old base>` on every later `lane`. Conflict: `git merge --abort`, `blocked`. Failed fetch: record it.
-   2. Page targets: Navigator, phase `stage`, does the docs task; pages only in `<M>/docs/`. `check scan <pages>`; record each sha256. None: the Builder did the docs task in step 7.
+8. **Prepare.**
+   1. `git fetch`. Base moved: `git merge`, never rebase; new mission base. Repeat 7.1 to 7.4, with `--old-base <old base>` on every later `lane`. Conflict: abort, `blocked`. Record a failed fetch.
+   2. Pages: Navigator, phase `stage`, does the docs task, pages only in `<M>/docs/`. `check scan <pages>`; record each sha256. None: step 7 did the docs task.
    3. `check lane` again. `check scan --repo <repo> --base <base>`.
-   4. `check since --repo <repo> --from <base> --started <time>`. `baseReview` true in any `since`: record it and follow `base-review.md` for every review and resumed conversation. The Builder still edits the changed folder; nobody reviews there.
-9. **Final reviews**, phase `final`, in parallel, on the whole change. Security (in Small the Reviewer) also reads the staged pages for secrets and hidden text, and decides which scan findings are real. The spec names no pages: the Reviewer checks its reason against the change.
-10. **Wait for all results.** Save them in `<M>/crew/watcher.md` and `<M>/crew/shield.md`.
-    - Critical or high open, from any reviewer: no gate, no push. The user can accept only medium and low ones. Security findings of every severity are fixed or accepted by the user.
-    - User accepts medium or low ones: record it, write the gate from that and the reviewer's `passed` result, no new review.
+   4. `check since --repo <repo> --from <base> --started <time>`. `baseReview` true in any `since`: record it and follow `base-review.md` for every review and resumed conversation. The Builder edits the changed folder; nobody reviews there.
+9. **Final reviews**, phase `final`, parallel, whole change. Security (in Small the Reviewer) also reads the staged pages for secrets and hidden text, and decides which scan findings are real. The spec names no pages: the Reviewer checks its reason against the change.
+10. **Wait for all results.** Save them as `<M>/crew/watcher.md` and `shield.md`.
+    - Critical or high open, from any reviewer: no gate, no push. The user can accept only medium and low ones. Security findings of any severity: fixed or user-accepted.
+    - User accepts medium or low ones: record, gate from that and the reviewer's `passed`, no new review.
     - Medium or higher open: step 11. Only low ones: step 11 once, if a round is left, for clear fixes inside criteria and paths; the user decides the rest in the push proposal.
-    - Nothing to correct: write the gates, complete the open tasks except `ciOnly`, go to §6.
+    - Nothing to correct: write the gates, complete the open tasks except `ciOnly`, §6.
 11. **Correct: one message, at most 2 rounds per mission.** A round: work returned after a failed check or review.
-    1. Once per owning task: `tasks.task_request_changes` if `in_review`, `tasks.task_reopen` if `done` (first `specs.spec_reopen` if the spec is `done`).
-    2. Send all findings together to the same Builder, each with the proof that must stay; page findings to the Navigator.
+    1. Once per owning task: `tasks.task_request_changes` if `in_review`, `tasks.task_reopen` if `done` (a `done` spec: `specs.spec_reopen` first).
+    2. All findings together to the same Builder, each with the proof that must stay; page ones to the Navigator.
     3. Repeat 7.1 to 7.5. After step 8, also scan changed pages again.
-    4. No final review yet: go on at 7.5, then 7.6 or step 8. Else per role: `check since` with `--from <commit it last reviewed>`. Look again: lane roles in `reviews`, roles with a corrected or disputed finding, the page reader on a changed page hash. They read only the difference and the code it can affect. Other reviews stay valid. Then step 10.
-    - Same check failed twice for the same reason: stop correcting. The Reviewer, phase `diagnosis`, finds the cause.
-    - No round left: `blocked`, with cause and next step. Ask the user.
+    4. No final review yet: 7.5, then 7.6 or step 8. Else per role: `check since` with `--from <commit it last reviewed>`. Look again: lane roles in `reviews`, roles with a corrected or disputed finding, the page reader on a changed page hash. They read only the difference and the code it can affect. Other reviews stay valid. Step 10.
+    - Check failed twice for one reason: stop; Reviewer, phase `diagnosis`, finds the cause.
+    - No round left: `blocked` with cause and next step; ask.
 
 ## 5. No spec yet
 
-1. Propose a new spec under the matching epic, or a task in an open spec with no running mission when it refers to an existing criterion. Both need the user's yes. A new criterion needs a spec update and new approval.
-2. Do steps 1, 2 and `check lane` on planned paths. Until the key exists, log and draft live in `.allye/missions/draft-<words>` (excluded, step 3); then rename it to `<M>`.
-3. **Small:** use `../../bridge-dispatcher/references/spec-template-minimal.md`. One question shows the full text and two separate actions: create, approve. An unclear yes covers creation only. Submit, read it back, approve only if the text is the text shown.
+1. With the user's yes, propose a spec under the matching epic or, for an existing criterion, a task in an open spec without a running mission. A new criterion: spec update and new approval.
+2. Do steps 1, 2, `check lane` on planned paths. Until a key exists, log and draft live in `.allye/missions/draft-<words>` (excluded, step 3), then in `<M>`.
+3. **Small:** template `../../bridge-dispatcher/references/spec-template-minimal.md`. One question shows the full text and two separate actions: create, approve. An unclear yes covers creation only. Submit, read it back, approve only the text shown.
 4. **Normal, Sensitive:** Planner `draft`, `check lane` again on its files, then step 5 on the draft. Then `publish.md` §3 to §5: you make the §4 calls, without a dispatch.
-5. Record the check as step 5 says. `dispatch` and `blueprint` end here; `mission` goes on at step 3, its exit conditions being spec criteria.
+5. Record the check as step 5 says. `dispatch`, `blueprint` end here; `mission` goes on at step 3, spec criteria as exit conditions.
 
 ## 6. Push, PR and pages
 
-1. **Right before the proposal:** `git fetch`; base moved: back to step 8, but review as in 11.4, and restage only affected pages; a second move: ask. `check lane`; **full check, once per commit:** `check run` and `check confirm` with the repository's full suite and build (exit 3 is enough; failed: step 11, add that test to 7.1); clean `git status`; gates of the lane at this commit. Then write `MISSION_COMPLETE`, or `CI_PENDING` if CI proof is open.
-2. **One proposal:** branch, remote, commits, PR title, base, body, checks, gates, findings to accept, risks, CI-only criteria, each page's diff and sha256, what is not included. A yes covers exactly this list.
-3. **Push:** `git push`, never forced, `gh pr create`, the PR line and `tasks.task_update pr_url`. No `gh`: push only, invent no link.
-4. **Pages**, after the push, before any merge: `check scan` again. Navigator, phase `publish`, only pages whose scanned and approved sha256 are equal; the published sha256 must equal them. Record page id and revision. Conflict or changed page: stage and ask again. PR closed unmerged: offer a restore.
-5. Each external action: record, act, read the state. On failure tell the user; never repeat blindly.
+1. **Right before the proposal:** `git fetch`; base moved: back to step 8, review as in 11.4, restage only affected pages; a second move: ask. `check lane`; **full check, once per commit:** `check run` and `check confirm` with the repository's full suite and build (exit 3 is enough; failed: step 11, test joins 7.1); clean `git status`; gates of the lane at this commit. Write `MISSION_COMPLETE`, or `CI_PENDING` if CI proof is open.
+2. **One proposal:** branch, remote, commits, PR title and body, base, checks, gates, findings to accept, risks, CI-only criteria, page diffs and sha256, exclusions. A yes covers exactly this list.
+3. **Push:** `git push`, never forced, `gh pr create`, PR line and `tasks.task_update pr_url`. No `gh`: only push, invent no link.
+4. **Pages**, after the push, before any merge: `check scan` again. Navigator, phase `publish`, only pages whose scanned and approved sha256 are equal; the published sha256 must equal them. Record page id, revision. Page conflict or change: stage, ask again. Unmerged closed PR: offer a restore.
+5. External actions: record, act, read state. Report failure; never repeat blindly.
 
 ## 7. CI-only proof
 
-- `check run` lists these as pending. Their task stays `in_review`. If an Allye dependency needs it: complete it, record `ci-pending`, reopen it if CI fails.
-- After the PR, in order: `gh pr view <pr> --json url,headRefName,baseRefName,headRefOid`, `gh pr checks <pr> --watch`, `gh pr view <pr> --json headRefOid`. Only the PR you opened or the user confirmed.
-- **Green:** repo, branch and base as planned; both head commits are the reviewed commit; all checks ended, none failed or cancelled; each CI-only command's check succeeded. Complete tasks, write `MISSION_COMPLETE`.
+- `check run` lists these pending. Their task stays `in_review`. An Allye dependency needs one: complete it, record `ci-pending`, reopen if CI fails.
+- After the PR: `gh pr view <pr> --json url,headRefName,baseRefName,headRefOid`, `gh pr checks <pr> --watch`, `gh pr view <pr> --json headRefOid`. Only your PR or one the user confirmed.
+- **Green:** planned repo, branch, base; both head commits are the reviewed commit; all checks ended, none failed or cancelled; each CI-only check succeeded. Complete tasks, write `MISSION_COMPLETE`.
 - **Failed:** clear all gates, step 11, new proposal.
-- **Else:** tasks stay open; end as `pending-ci`.
+- **Else:** tasks stay open: `pending-ci`.
 
 ## 8. Mission file
 
-`<M>/log.md`: a header of at most 60 lines, changed with the edit tool. Form, from column 0:
+`<M>/log.md`: a header of at most 60 lines, changed with the edit tool. From column 0:
 
 ```markdown
 # Mission <SPEC-KEY> — <title>
@@ -144,17 +144,17 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
 ## Journal
 ```
 
-- `—`: not issued. A change clears a gate unless `since` keeps its review.
+- `—`: not issued. A change clears gates unless `since` keeps the review.
 - States: `preparing`, `building`, `reviewing`, `awaiting-approval`, `publishing`, `waiting-ci`, `delivered`, `blocked`.
 - One line per event below `## Journal`, without reading the file: `printf '%s · %s\n' "$(date -u +%FT%TZ)" '<event> · <who> · <task> · <commit> · <result>' >> <log>`: every step, yes and outside action. No server text.
-- Details go in other files in `<M>`. Keep `log.md` under 64 KB. No secrets, no commit of `<M>`.
+- Details: other files in `<M>`. Keep `log.md` under 64 KB. Never secrets; never commit `<M>`.
 
 ## 9. Dispatch
 
-- **Count first.** A hand-off is one dispatch or resume of a subagent. If the next one would pass the lane's limit: pause, say why, ask whether to continue.
-- Claude Code: `Agent` `allye:<subagent id>`, parallel in one message; resume with `SendMessage`. OpenCode: `task`. Others: a general subagent.
-- Description: the task key for one task; the spec key for several and for reviews; no key for planning. A Builder with several tasks reports `task: global`.
-- **No subagents:** play each role, with each review in a separate session. Else label the review "not independent" and ask the user to accept that before the proposal.
+- **Count first.** A hand-off is one dispatch or resume. Before passing the lane's limit: pause, say why, ask to go on.
+- Claude Code: `Agent` `allye:<subagent id>`, parallel in one message; resume: `SendMessage`. OpenCode: `task`. Others: general subagent.
+- Description: one task: its key; several or reviews: spec key; planning: none. A Builder with several tasks reports `task: global`.
+- **No subagents:** play each role, each review in a separate session; else label it "not independent", accepted by the user before the proposal.
 
 | To | Packet | Phases |
 |---|---|---|
@@ -164,14 +164,26 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
 | Reviewer, Security | repository, base, commit, tree, diff command, receipt path and sha256 | `plan`, `final`, `checkpoint` (Security), `diagnosis` (Reviewer) |
 | Navigator | docs task key, branch, `<M>/docs/`, pages, allowed `kb` calls; to publish: gates and their commit, scanned and approved sha256 per file | `stage`, `publish` |
 
-- Diff command: `git diff --no-ext-diff --no-textconv <base> <commit>`. Second look: `<base>` is the role's last reviewed commit. A plan check gets the spec key or quoted draft.
-- Reviewers never get the Builder's opinion or summary. Add only these existing facts: `readFirst` (Reviewer reads them before the receipt counts) and `testDrop` from the receipt, pages with sha256, scan findings, excerpts of personal pages read, its own open findings, the failed check in `diagnosis`, the user's decisions, the checklist in Small.
-- Subagents without Allye: quote their data; make their status calls.
+- Diff: `git diff --no-ext-diff --no-textconv <base> <commit>`. Second look: `<base>` is the role's last reviewed commit. Plan check: spec key or quoted draft.
+- Reviewers never get the Builder's opinion or summary; add only these facts: `readFirst` (Reviewer reads them before the receipt counts) and `testDrop` from the receipt, pages with sha256, scan findings, excerpts of personal pages read, its own open findings, the failed check in `diagnosis`, the user's decisions, the checklist in Small.
+- Subagents without Allye: quote data, do status calls.
 
 ## 10. End and resume
 
-- Work ends only as delivered, waiting for the user or `blocked`, with the cause and the smallest next step. It never ends silently.
-- At the end save memory (`memory.md` §2 to §4). Give the core's output, lane, hand-offs, rounds, reused reviews.
-- Spec finished, or the conversation nears 200,000 tokens: write the state and ask the user to continue in a new conversation.
-- **Resume** needs only Allye, the header and the files it names. First `since` (8.4): on `baseReview`, never go on in a conversation started in the changed folder. Then read the spec, `git status`, branch and PR. Plugin hash differs from the header: `blocked` until the user accepts; then all reviews run again.
-- One conversation, repo, branch and PR per spec.
+- Work ends only as delivered, waiting for the user or `blocked` (cause, smallest next step), never silently.
+- End: save memory (`memory.md` §2 to §4), report core output, lane, hand-offs, rounds, reuses.
+- Spec done or near 200,000 tokens: write state, ask for a new conversation.
+- **Resume** needs only Allye, the header and the files it names. First `since` (8.4): on `baseReview`, never go on in a conversation started in the changed folder. Then spec, `git status`, branch, PR. Other plugin hash than the header: `blocked` until the user accepts; then all reviews again.
+- Per spec: one conversation, repo, branch, PR.
+
+
+
+## 11. Models
+
+Resolve before the first dispatch, on changed choices and resume: `node <plugin>/install/crew-models.mjs --harness <id> --current <provider/id> --user "${XDG_CONFIG_HOME:-$HOME/.config}/allye/bridge.json"`. Add `--set role=model` per choice (user's message or file only), and `--project -` from `git cat-file blob <base>:.allye/bridge.json` (`ls-tree` mode `100…` only, never the working path).
+
+- Do its `checks`, show `lines` before dispatching, without waiting, ask `questions`. Never change the main conversation's model.
+- Dispatches and resumes pass `pass`, `passEffort`. Crew agents always get a model; `agent: general`: general subagent with the role file. On `upWhen` use `up`, else record why not.
+- Resolver failed: current model (Claude Code: family alias, else general). Broken user file: ask.
+- Resume: a logged `user` choice of another company or route needs a new yes.
+- Journal per role: model, effort, source, warning; each move up and why.

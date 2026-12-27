@@ -85,6 +85,10 @@ npm run test:pi
 pi -e ./packages/allye-pi/src/index.ts -p "Which Allye tools and Bridge modes are available?"
 ```
 
+## Models per role
+
+Core Pi has no subagents, so one model runs every role: Bridge shows its recommendation and does not switch. The list of models comes from `pi --list-models`; without a list, the current model is kept. A role gets its own model only through a subagent extension that accepts one; Bridge asks before a dispatch whose model could be of another company or route. To change a choice, say so in the conversation ("use X for Security"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`: `{"version": 1, "models": {"roles": {"security": "<provider>/<id>"}}}`.
+
 ## Organization skills
 
 `./install.sh install pi <skill>` (see the [README](../README.md#your-organizations-skills)) installs into `$PI_CODING_AGENT_DIR/skills` when `PI_CODING_AGENT_DIR` is set, otherwise `~/.pi/agent/skills`. The value must be an absolute path; only the empty string means unset, a trailing `/` is stripped, and a relative value stops the Pi install before any request. Changing it changes the install target; copies left in the old directory are not migrated. The API sees runtime `pi` and the skill is installed as a plain directory, with no package receipt.

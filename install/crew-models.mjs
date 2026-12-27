@@ -8,12 +8,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const USAGE = "usage: crew-models.mjs --harness <id> --current <route/company/model> [--available <file|->] [--project <file|->] [--user <file>] [--set <role>=<model>[:<effort>]]... [--remapped-aliases] [--classic]";
-const load = (name) => JSON.parse(readFileSync(new URL(`../crew/${name}.json`, import.meta.url), "utf8"));
-const TABLE = load("models"), HARNESSES = load("harnesses").harnesses;
+const load = (name) => { try { return JSON.parse(readFileSync(new URL(`../crew/${name}.json`, import.meta.url), "utf8")); } catch { return {}; } };
+const TABLE = load("models"), { harnesses: HARNESSES = {}, askRule } = load("harnesses");
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"], STRENGTHS = ["fast", "balanced", "strong"];
 const ID = /^(?=.{1,200}$)~?[A-Za-z0-9][A-Za-z0-9._:@-]*(\/~?[A-Za-z0-9][A-Za-z0-9._:@-]*)*$/;
 const PROJECT_ID = /^~?[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$/; // the only project text that is ever printed
-const ROLES = [...Object.keys(TABLE.roles), ...Object.keys(TABLE.classic)];
+const ROLES = Object.keys({ ...TABLE.roles, ...TABLE.classic });
 const rowOf = (role) => (Object.hasOwn(TABLE.classic, role) ? TABLE.classic[role] : role);
 const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const onlyKeys = (x, keys) => Object.keys(x).every((k) => keys.includes(k));
@@ -57,6 +57,7 @@ function context({ harness, current, available, remapped }) {
   const family = h.families && cur.company === "anthropic" ? h.families.find((f) => cur.name.split("-").includes(f)) : undefined;
   // A documented family alias stays on the session's route, unless the settings change what it means.
   const aliasOk = !!h.aliases && !remapped && cur.company === "anthropic" && [null, "anthropic"].includes(cur.route) && !cur.suffix;
+  const ownRoute = !!h.barePrefix && `${cur.route}/` === h.barePrefix;
   const perCall = h.way === "per-call" && !h.userOnly;
   const prefix = current.slice(0, current.lastIndexOf("/") + 1);
   const currentPass = h.aliases ? family ?? null : perCall ? current : null;
@@ -64,10 +65,11 @@ function context({ harness, current, available, remapped }) {
   const here = (name) => `${prefix}${name}${cur.suffix ? `:${cur.suffix}` : ""}`;
   /** The alias that means exactly this id, if any. */
   const aliasOf = (p) => (aliasOk && p.company === "anthropic" && !p.suffix && (p.route === null || p.route === cur.route)
-    ? STRENGTHS.filter((s) => TABLE.companies.anthropic[s].some((m) => m[field(cur)] === p.name)).map((s) => h.aliases[s])[0] : undefined);
+    // The alias of the current family runs the current version, so it stands for no other one.
+    ? STRENGTHS.filter((s) => TABLE.companies.anthropic[s].some((m) => m[field(cur)] === p.name)).map((s) => h.aliases[s]).find((a) => a !== family || p.name === cur.name) : undefined);
   const why = h.userOnly ? "this harness takes a model only when the user asks"
     : h.way !== "per-call" ? "this harness takes no model per dispatch" : "this harness cannot pass that model here";
-  return { h, cur, current, listed, family, aliasOk, perCall, currentPass, here, aliasOf, cannot: why };
+  return { h, cur, current, listed, family, aliasOk, ownRoute, perCall, currentPass, here, aliasOf, cannot: why };
 }
 
 /** How a model that the user did not name reaches a subagent: the value to pass, or why it cannot. */
@@ -138,15 +140,20 @@ function userModel(c, model, fileNote) {
   const p = parse(model), isAlias = !!c.h.families?.includes(model);
   const isCurrent = p.key === c.cur.key || (p.route === null && p.name === c.cur.name && p.suffix === c.cur.suffix);
   const warnings = [];
-  if (isAlias && !c.aliasOk) warnings.push("this alias may run another model, company or route here");
+  if (isAlias && !c.aliasOk) warnings.push(`this alias may run another model, company or route here${fileNote}`);
   if (!isAlias && !isCurrent) {
     const listedKey = c.h.barePrefix && p.route === null ? `${c.h.barePrefix}${p.key}` : p.key;
     if (c.listed.size && !c.listed.has(listedKey)) warnings.push("not in the list of available models");
     const sameCompany = p.company !== null && p.company === c.cur.company && (p.route === null || p.route === c.cur.route);
     if (!sameCompany) warnings.push(`another company or route than the current one${fileNote}`);
   }
+  // A bare name is safe only for Claude Code's session and for a harness on its own provider's route.
+  const unrouted = p.route === null && !c.h.aliases && !c.ownRoute;
+  if (unrouted && !isCurrent) warnings.push(`it names no route${fileNote}`);
   let pass;
-  if (c.h.aliases) pass = isAlias ? model : isCurrent ? c.currentPass : c.aliasOf(p) ?? "ask";
+  if (c.h.barePrefix && !c.ownRoute && p.key.startsWith(c.h.barePrefix)) pass = "ask"; // its bare name would lose the route
+  else if (unrouted && isCurrent) pass = c.currentPass;
+  else if (c.h.aliases) pass = isAlias ? model : isCurrent ? c.currentPass : c.aliasOf(p) ?? "ask";
   else if (c.h.way === "per-call") pass = model;
   else pass = isCurrent ? null : "ask";
   return { model, pass, from: "user", warnings };
@@ -222,7 +229,7 @@ function role(c, name, user, project, fileNote) {
 /** Without the empty fields: absent says the same. `effort` always stays. */
 const present = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k === "effort" || (v !== null && v !== undefined)));
 /** The name the harness expects, where it names its own provider's models without it. */
-const bare = (c, id) => (c.h.barePrefix && id?.startsWith(c.h.barePrefix) ? id.slice(c.h.barePrefix.length) : id);
+const bare = (c, id) => (c.ownRoute && id?.startsWith(c.h.barePrefix) ? id.slice(c.h.barePrefix.length) : id);
 
 /** AC-09: the main conversation keeps its model; another recommendation is only mentioned. */
 function mainConversation(c, [v, all]) {
@@ -339,7 +346,9 @@ function main(argv) {
     if (key === "set") set.push(value); else opt[key] = value;
   }
   if (!opt.harness || !opt.current || (opt.available === "-" && opt.project === "-")) fail(USAGE);
+  if (TABLE.plugin !== "allye") fail("the tables beside this script are not Allye's");
   if (!Object.hasOwn(HARNESSES, opt.harness)) fail(`unknown harness; one of ${Object.keys(HARNESSES).join(", ")}`);
+  opt.current = opt.current.replace(/\[\d+[km]\]$/i, ""); // a context size marker is not part of the id
   if (!ID.test(opt.current)) fail("--current is not a plain model id");
   const read = (from, what) => {
     if (from === undefined) return undefined;
@@ -350,22 +359,28 @@ function main(argv) {
   const project = readProject(read(opt.project, "project file"));
   const note = opt.user === undefined ? "" : ` (chosen in ${resolve(opt.user)})`;
 
-  // A classic name without a choice of its own uses the one of its row.
+  // A classic name without a choice of its own uses the one of its row; the conversation is resolved before the file.
   const pick = (from, name) => (Object.hasOwn(from, name) ? from[name] : Object.hasOwn(from, rowOf(name)) ? from[rowOf(name)] : undefined);
-  const users = Object.fromEntries([...new Set([...Object.keys(file), ...Object.keys(said)])].map((n) => [n, { ...file[n], ...said[n] }]));
   // The seven rows, and a classic name when asked for or named by a choice.
-  const names = ROLES.filter((n) => classic || rowOf(n) === n || Object.hasOwn(users, n) || Object.hasOwn(project.roles, n));
+  const names = ROLES.filter((n) => classic || rowOf(n) === n || Object.hasOwn(file, n) || Object.hasOwn(said, n) || Object.hasOwn(project.roles, n));
   const resolved = Object.fromEntries(names.map((name) => {
-    const one = role(c, name, pick(users, name) ?? {}, pick(project.roles, name), note);
+    const one = role(c, name, { ...pick(file, name), ...pick(said, name) }, pick(project.roles, name), note);
     return [name, name === "coordinator" ? mainConversation(c, one) : one];
   }));
   const roles = Object.fromEntries(Object.entries(resolved).map(([name, [v]]) => [name, v]));
   const questions = Object.entries(roles).filter(([, v]) => v.pass === "ask")
     .map(([name, v]) => `${name}: this harness cannot pass your choice ${v.model} in a dispatch. Which model should it use, or will you set it in the harness?`);
-  const checks = [c.h.check, ...(Object.values(roles).some((v) => v.agent === "general") ? [c.h.generalCheck] : [])];
+  const checks = [
+    c.h.check,
+    "A choice the user says in the conversation goes in as --set <role>=<model>[:<effort>]; --available takes the list of models as a file, one id per line.",
+    ...(Object.values(roles).some((v) => v.agent === "general") ? [c.h.generalCheck] : []),
+    ...(c.h.aliases ? [] : [askRule]),
+    ...(c.h.list && !c.listed.size ? [`List the models with \`${c.h.list}\` and resolve again with --available <file>.`] : []),
+  ];
+  const change = opt.user === undefined ? [] : [`To change a model, say which role uses which, or write it in ${resolve(opt.user)}.`];
   const result = {
     harness: opt.harness, current: opt.current,
-    lines: [...readyLines(resolved), ...project.warnings.map((w) => `warning: ${w}`)],
+    lines: [...readyLines(resolved), ...project.warnings.map((w) => `warning: ${w}`), ...change],
     roles, ...(questions.length && { questions }), checks, ...(project.warnings.length && { warnings: project.warnings }),
   };
   const block = (key, value) => (key === "roles"

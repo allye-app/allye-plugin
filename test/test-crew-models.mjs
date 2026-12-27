@@ -546,10 +546,10 @@ test("the coordinator is the main conversation: another recommendation is only m
   const same = run(t, { harness: "claude-code", current: "claude-sonnet-5-6", classic: false });
   assert.doesNotMatch(same.lines.join("\n"), /main conversation/);
   assert.match(same.lines.join("\n"), /claude-sonnet-5-6: coordinator \(medium\)/);
-  const chosen = run(t, { available: A, set: [`coordinator=openai/gpt-6.2-sol`] });
+  const chosen = run(t, { available: A, set: [`coordinator=openrouter/openai/gpt-6.2-sol`] });
   assert.equal(chosen.roles.coordinator.model, A[1]);
   assert.equal(chosen.questions, undefined);
-  assert.match(chosen.lines[0], /recommendation is openai\/gpt-6.2-sol.*Nothing is changed/);
+  assert.match(chosen.lines[0], /recommendation is openrouter\/openai\/gpt-6.2-sol.*Nothing is changed/);
 });
 
 test("Codex: ids carry the provider and the pass is the bare name", (t) => {
@@ -561,4 +561,79 @@ test("Codex: ids carry the provider and the pass is the bare name", (t) => {
   const said = run(t, { current: "openai/gpt-6.2-sol", available, set: ["builder=gpt-6.3-astra"] });
   assert.deepEqual([said.roles.builder.pass, said.roles.builder.warning], ["gpt-6.3-astra", undefined]);
   assert.equal(run(t, { harness: "omp", current: "openai/gpt-6.2-sol", available }).roles.planner.pass, "openai/gpt-6.3-astra");
+});
+
+// --- security checkpoint ------------------------------------------------------
+
+test("S-01: every harness that may run a subagent without the passed model says to read it and ask", (t) => {
+  const harnesses = Object.keys(JSON.parse(readFileSync(join(root, "crew/harnesses.json"), "utf8")).harnesses);
+  for (const harness of harnesses.filter((h) => h !== "claude-code")) {
+    const checks = run(t, { harness, available: A }).checks.join(" ");
+    assert.match(checks, /not passed.*read the model the subagent would use.*unknown or of another company or route, ask the user before the dispatch, whoever set it/s, harness);
+    assert.match(checks, /correct the model line to what runs/, harness);
+  }
+});
+
+test("S-02: an alias of the current family never stands for another version", (t) => {
+  const options = { harness: "claude-code", current: "claude-opus-5-5", set: ["security=claude-opus-5-6"] };
+  assert.deepEqual([run(t, options).roles.security.pass, run(t, options).roles.security.model], ["ask", "claude-opus-5-6"]);
+  for (const available of [undefined, ["anthropic/claude-opus-5-6"]]) {
+    const r = run(t, { harness: "claude-code", current: "anthropic/claude-opus-5-5", available, project: roles({ security: "anthropic/claude-opus-5-6" }) });
+    assert.deepEqual([r.roles.security.model, r.roles.security.from], ["anthropic/claude-opus-5-5", "recommended"]);
+    assert.match(r.roles.security.warning, /project choice .* ignored/);
+  }
+});
+
+test("S-03: the bare name is passed only on its own route", (t) => {
+  for (const current of ["azure/openai/gpt-6.2-sol", "openrouter/openai/gpt-6.2-sol"]) {
+    const r = run(t, { current, set: ["security=openai/gpt-6.3-astra"] });
+    assert.deepEqual([r.roles.security.pass, r.roles.builder.pass], ["ask", current]);
+    assert.match(r.questions.join(" "), /security/);
+  }
+  // A listed openai id on another route keeps its full form.
+  const other = run(t, { current: "azure/openai/gpt-6.2-sol", set: ["security=azure/openai/gpt-6.3-astra"] });
+  assert.equal(other.roles.security.pass, "azure/openai/gpt-6.3-astra");
+});
+
+test("S-04: a choice that may change company or route is announced with the user file", (t) => {
+  const alias = run(t, { harness: "claude-code", current: "z-ai/glm-5.3", user: roles({ builder: "opus" }) });
+  assert.ok(alias.roles.builder.warning.includes(join(alias.dir, "user.json")), alias.roles.builder.warning);
+  const bare = run(t, { harness: "omp", current: "openrouter/z-ai/glm-5.3", user: roles({ builder: "glm-5.3", reviewer: "glm-5.4" }) });
+  assert.equal(bare.roles.builder.pass, "openrouter/z-ai/glm-5.3", "the current model keeps its route");
+  assert.equal(bare.roles.builder.warning?.includes("names no route") ?? false, false);
+  assert.match(bare.roles.reviewer.warning, /names no route/);
+  assert.ok(bare.roles.reviewer.warning.includes(join(bare.dir, "user.json")));
+});
+
+test("S-05: tables that are not Allye's are refused", (t) => {
+  const dir = temp(t);
+  for (const p of ["install", "crew"]) cpSync(join(root, p), join(dir, p), { recursive: true });
+  const call = () => spawnSync(process.execPath, [join(dir, "install/crew-models.mjs"), "--harness", "codex", "--current", A[0]], { encoding: "utf8" });
+  assert.equal(call().status, 0);
+  for (const content of [JSON.stringify({ ...TABLE, plugin: "other", protected: [] }), '{"plugin":"other"}', "MARKER-7d1"]) {
+    write(dir, "crew/models.json", content);
+    const r = call();
+    assert.equal(r.status, 2, r.stdout); assert.equal(r.stdout, "");
+    assert.equal(r.stderr, "crew-models: the tables beside this script are not Allye's\n");
+  }
+});
+
+test("S-06: the conversation wins over the file, also through a row", (t) => {
+  const r = run(t, { available: A, user: roles({ shield: A[2], pilot: { model: A[2], effort: "low" } }), set: [`security=${A[0]}`, "builder=:high"] });
+  assert.deepEqual([r.roles.shield.model, r.roles.security.model], [A[0], A[0]]);
+  assert.deepEqual([r.roles.pilot.model, r.roles.pilot.effort], [A[2], "high"]);
+});
+
+test("S-08: a context marker on the current id is left out", (t) => {
+  const r = run(t, { harness: "claude-code", current: "claude-opus-5-6[1m]" });
+  assert.equal(r.current, "claude-opus-5-6");
+  assert.equal(r.roles.planner.pass, "opus");
+});
+
+test("the output says how to change a model and how to list them", (t) => {
+  const r = run(t, { user: roles({}) });
+  assert.match(r.lines.at(-1), /To change a model, say which role uses which, or write it in .*user\.json/);
+  assert.match(r.checks.join(" "), /`codex debug models`.*resolve again with --available/);
+  assert.match(r.checks.join(" "), /--set <role>=<model>\[:<effort>\].*--available takes the list/s);
+  assert.doesNotMatch(run(t, { available: A }).checks.join(" "), /resolve again with --available/);
 });

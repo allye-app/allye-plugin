@@ -200,6 +200,8 @@ The contracts above are identical everywhere; only the dispatch mechanism change
 
 When unsure whether a mechanism exists, check the tool list; do not assume.
 
+**Models.** A classic mission uses the model rules of the lean flow: follow `../lean/flow.md` §11 and add `--classic` to the command, so the output names the classic roles.
+
 ### Sequential fallback
 
 When the harness has no subagents (or they are unavailable this session), the Mothership plays each role in turn, in the same order and with the same contracts:
