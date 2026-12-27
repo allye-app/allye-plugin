@@ -77,6 +77,7 @@ test("the harness table covers every harness with a way, a source and a status (
   }
   const claude = harnesses["claude-code"];
   assert.match(claude.observed, /2026-12-27.*2\.1\.358.*[Nn]ot observed.*agent file/s);
+  assert.match(claude.observed, /--agent ran on the alias of its agent file without --model, and on the --model one with it\. Not observed: the effort of an agent file\./);
   assert.deepEqual(claude.aliases, { strong: "opus", balanced: "sonnet", fast: "haiku" });
   assert.deepEqual(["codex", "pi", "omp", "opencode", "openbot"].map((n) => harnesses[n].list), ["codex debug models", "pi --list-models", "omp models", "opencode models", "list_models"]);
   assert.match(harnesses.omo.source, /^https:\/\/github\.com\/code-yeongyu\/oh-my-openagent/);

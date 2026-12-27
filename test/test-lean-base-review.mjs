@@ -47,7 +47,7 @@ test('the reviewer gets as data what it cannot open', () => {
 
 test('the Claude Code way gives the reviewer only the tools of its crew agent', () => {
   const way = rows.find((row) => row.name === 'Claude Code').way;
-  assert.match(way, /`claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>\/skills --model <model> --agent allye:bridge-shield` \(Reviewer: `allye:bridge-watcher`\)/);
+  assert.match(way, /`claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>\/skills --model <model> --effort <effort> --agent allye:bridge-shield` \(Reviewer: `allye:bridge-watcher`\)/);
   assert.match(doc, /Allye is not reachable there: quote the spec and tasks too\./);
   assert.match(doc, /list its instruction files and tools\./);
   assert.match(doc, /only the crew agent's tools\./);
@@ -55,8 +55,16 @@ test('the Claude Code way gives the reviewer only the tools of its crew agent', 
 
 test('S-09: the Claude Code way names the resolved model, never the agent file alias', () => {
   const way = rows.find((row) => row.name === 'Claude Code').way;
-  assert.match(way, /--model <model> --agent/);
+  assert.match(way, /--model <model> --effort <effort> --agent/);
   assert.match(doc, /`<model>`: the role's `pass` \(on `upWhen`, `up\.pass`; `agent: general`: the current model's id\)\. Its alias checks apply too\./);
+});
+
+test('S-12 / R-06: the session runs with the effort of the shown line', () => {
+  assert.match(doc, /`<effort>`: its `passEffort`, else its `effort` \(`upWhen`: `up`'s\); none: no `--effort`\./);
+});
+
+test('S-11 / R-05: the proof checks the model of the session', () => {
+  assert.match(doc, /^- Test: started as in the table, [^\n]*The session's model must be `<model>`\.$/m);
 });
 
 test('the file is under 3,000 characters', () => {
