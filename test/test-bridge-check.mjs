@@ -1,13 +1,13 @@
 // The check script of the lean flow (ALY-313.1), on real temporary repositories.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { confirm, counts, folderHash, glob, markdownRisk, plugin, reuse, run, scanDiff, scanFiles, since, words } from "../install/bridge-check.mjs";
+import { confirm, counts, folderHash, glob, markdownRisk, plugin, reuse, run, scanDiff, scanFiles, sideBySide, since, words } from "../install/bridge-check.mjs";
 
 process.env.GIT_CONFIG_GLOBAL = "/dev/null"; // the user's configuration does not change the results
 process.env.GIT_CONFIG_NOSYSTEM = "1";
@@ -161,6 +161,92 @@ test("flags fewer tests than before, also when the drop was planned", async (t) 
   r.put("src/s.test.mjs", `import test from "node:test";\n${suite(2)}\n`);
   const after = await run(plan(r, p), before);
   assert.equal(after.status, "passed"); assert.deepEqual(after.testDrop, [{ run: "node --test src/s.test.mjs", before: 3, now: 2 }]);
+});
+
+// --- side by side -----------------------------------------------------------
+
+const LIMIT = sideBySide();
+const ALONE = LIMIT < 2 && "needs four processors";
+// Logs its start, waits until enough others started, holds, logs its end. No clock decides who overlaps.
+const WORKER = `const fs = require("fs"), [log, id, need, hold, exit, out] = process.argv.slice(2);
+fs.appendFileSync(log, "start " + id + " " + process.pid + "\\n");
+const wait = setInterval(() => {
+  if (fs.readFileSync(log, "utf8").split("start ").length - 1 < +need) return;
+  clearInterval(wait);
+  setTimeout(() => { fs.appendFileSync(log, "end " + id + "\\n"); console.log(out || "# pass 1\\n# fail 0"); process.exit(+exit); }, +hold);
+}, 10);`;
+function workers(t) {
+  const r = repo(t, { "src/w.js": WORKER }), log = join(temp(t), "log"); writeFileSync(log, ""); r.put("src/a.js", "2\n");
+  const events = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => l.split(" "));
+  const most = () => { let now = 0, max = 0; for (const [what] of events()) max = Math.max(max, now += what === "start" ? 1 : -1); return max; };
+  return { r, events, most, command: (id, { need = 1, hold = 0, exit = 0, out = "", ...more } = {}) => ({ run: `node src/w.js "${log}" ${id} ${need} ${hold} ${exit} "${out}"`, parallel: true, timeoutSec: 30, ...more }) };
+}
+const started = (events) => events.filter(([what]) => what === "start").map(([, id]) => id).sort();
+
+test("side by side: the limit is 4 and half the processors, at least 1", () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 7, 8, 64].map(sideBySide), [1, 1, 1, 1, 2, 3, 4, 4]);
+});
+
+test("side by side: neighbours overlap up to the limit, results stay in plan order", async (t) => {
+  const w = workers(t), commands = [0, 1, 2, 3, 4, 5].map((i) => w.command(i, { need: LIMIT, hold: i ? 200 : 400, tests: true }));
+  const x = await run(plan(w.r, { commands }));
+  assert.equal(x.status, "passed", x.problems.join()); assert.equal(w.most(), LIMIT);
+  assert.deepEqual(x.results.map((c) => c.run), commands.map((c) => c.run)); assert.ok(x.commands.every((c) => c.parallel === true));
+});
+
+test("side by side: a command without the flag runs alone, and only true is the flag", async (t) => {
+  const w = workers(t), hold = 150;
+  const x = await run(plan(w.r, { commands: [w.command("a", { hold }), w.command("b", { hold }), w.command("alone", { hold, parallel: undefined }), w.command("yes", { hold, parallel: "yes" }), w.command("c", { hold })] }));
+  assert.equal(x.status, "passed", x.problems.join());
+  const e = w.events().map(([what, id]) => `${what} ${id}`);
+  assert.deepEqual(e.slice(4), ["start alone", "end alone", "start yes", "end yes", "start c", "end c"]);
+  assert.deepEqual(x.commands.map((c) => c.parallel), [true, true, false, false, true]);
+});
+
+test("side by side: after a failure nothing starts, what runs ends, every failure is shown", { skip: ALONE }, async (t) => {
+  const w = workers(t), out = temp(t), p = join(out, "p.json"), rc = join(out, "r.json");
+  const first = Array.from({ length: LIMIT }, (_, i) => w.command(i, { need: LIMIT, hold: [500, 0][i] ?? 300, exit: [3, 4][i] ?? 0, out: `text of ${i}` })); // the second one fails first
+  writeFileSync(p, JSON.stringify(plan(w.r, { commands: [...first, w.command("never"), w.command("later", { parallel: false })] })));
+  const x = cli("run", "--plan", p, "--receipt", rc), receipt = JSON.parse(readFileSync(rc));
+  assert.equal(x.status, 1, x.stderr); assert.equal(started(w.events()).length, LIMIT); assert.equal(w.events().length, 2 * LIMIT);
+  assert.deepEqual(receipt.results.map((c) => c.exit), first.map((_, i) => [3, 4][i] ?? 0));
+  assert.deepEqual(receipt.problems.map((l) => l.slice(-6)), ["exit 3", "exit 4"]);
+  assert.match(x.stdout, /output of node src\/w\.js .* 0 .*\n    \| text of 0[^]*output of node src\/w\.js .* 1 .*\n    \| text of 1/);
+});
+
+test("side by side: what waits for CI and fewer tests stay per command and in plan order", async (t) => {
+  const w = workers(t);
+  w.r.put("src/skip.js", "setTimeout(() => console.log('# pass 0\\n# fail 0\\n# skipped 1'), +process.argv[2])");
+  const commands = [500, 0].flatMap((ms) => [{ run: `node src/skip.js ${ms}`, tests: true, ciOnly: true, parallel: true }, w.command(ms, { hold: ms, tests: true })]);
+  const previous = { results: commands.map((c, i) => ({ run: c.run, cwd: ".", tests: { passed: i + 2, failed: 0, skipped: 0 } })) };
+  const x = await run(plan(w.r, { commands }), previous), runs = commands.map((c) => c.run);
+  assert.equal(x.status, "ci-pending", x.problems.join()); assert.deepEqual(x.ciPending, [runs[0], runs[2]]);
+  assert.deepEqual(x.testDrop, runs.map((run, i) => ({ run, before: i + 2, now: i % 2 })));
+});
+
+test("side by side: a signal reaches every running command, nothing starts and nothing stays", { skip: ALONE }, async (t) => {
+  const w = workers(t), p = join(temp(t), "p.json");
+  w.r.put("src/deaf.js", 'process.on("SIGTERM", () => {}); require("./w.js");');
+  const commands = [0, 1, 2, 3, 4, 5].map((i) => w.command(i, { need: 99 }));
+  commands[0].run = commands[0].run.replace("w.js", "deaf.js");
+  writeFileSync(p, JSON.stringify(plan(w.r, { commands })));
+  const child = spawn(process.execPath, [SCRIPT, "run", "--plan", p], { stdio: ["ignore", "pipe", "pipe"] });
+  let text = "", errors = ""; child.stdout.on("data", (d) => { text += d; }); child.stderr.on("data", (d) => { errors += d; });
+  const ended = new Promise((done) => child.on("close", done));
+  while (w.events().length < LIMIT) { assert.equal(child.exitCode, null, errors); await new Promise((done) => setTimeout(done, 20)); }
+  child.kill("SIGTERM");
+  assert.equal(await ended, 1); assert.equal(errors, "");
+  assert.equal(text.match(/problem: .*interrupted/g).length, LIMIT); assert.equal(started(w.events()).length, LIMIT);
+  for (const [, , pid] of w.events()) assert.throws(() => process.kill(+pid, 0), /ESRCH/);
+});
+
+test("side by side: the flag is part of the receipt, and an old receipt without it is not reused", async (t) => {
+  const { file, sha, p } = await passed(t), base = JSON.parse(readFileSync(p));
+  assert.match(reuse({ ...base, commands: [{ ...base.commands[0], parallel: true }] }, file, sha).why, /commands/);
+  const old = JSON.parse(readFileSync(file)); delete old.commands[0].parallel;
+  old.key = createHash("sha256").update(JSON.stringify(["commit", "tree", "base", "allowed", "forbidden", "commands", "runtime", "lockfiles", "plugin"].map((k) => old[k]))).digest("hex");
+  writeFileSync(file, JSON.stringify(old));
+  assert.match(reuse(base, file, createHash("sha256").update(readFileSync(file)).digest("hex")).why, /different commands/);
 });
 
 // --- receipts (AC-09, AC-13) ------------------------------------------------

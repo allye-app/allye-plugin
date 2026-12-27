@@ -169,6 +169,13 @@ test("AC-05: more than 5 files or 150 lines, without tests and documentation", (
   assert.equal(x.lane, "small", why(x)); assert.equal(x.files, 4); assert.equal(x.lines, 4);
 });
 
+test("AC-05: an odd line break in the text cannot hide the lines after it", (t) => {
+  for (const br of ["\r", "\u2028"]) {
+    const x = after(t, write("src/big.ts", `a${br}diff --git a b\n${"x = 1;\n".repeat(200)}`));
+    assert.match(why(x), /201 changed lines/, JSON.stringify(br));
+  }
+});
+
 test("AC-05: renames and deletions keep the protection of the old path", (t) => {
   const files = { "src/auth/a.ts": "1\n" };
   assert.equal(after(t, (r) => r.git("mv", "src/auth/a.ts", "src/a.ts"), files).lane, "sensitive");
