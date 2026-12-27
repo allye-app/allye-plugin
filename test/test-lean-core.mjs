@@ -78,6 +78,6 @@ test("the classic flow shows the user the same names, and only there", () => {
   for (const [id, role] of Object.entries({ Mothership: "coordinator", Architect: "planner", Pilot: "builder", Watcher: "reviewer", Navigator: "navigator", Recon: "searches" })) {
     assert.match(classic, new RegExp(`${id} (is )?the ${names[role].name} \\(${names[role].does}\\)`), id);
   }
-  assert.match(classic, /In the model lines, a line for one of these internal names is the one that counts/);
+  assert.match(classic, /In the model lines, a line for one of these internal names is the one that counts: show it under the user's name and leave that role out of the other line, whose other roles stay\./);
   assert.match(classic, /Ids, report lines, gates, packets and files keep the internal names\.$/);
 });

@@ -467,7 +467,7 @@ test("S-05: a tracked hook does not run inside the check", async (t) => {
 });
 
 test("S-06: other shells, option letters and env -S are refused, scripts are not", () => {
-  for (const c of ["bash -Ec ls", "ash -c ls", "tcsh -c ls", "mksh -c ls", "fish --command ls", "fish --init-command=ls", "pwsh -Command ls", "pwsh -enc AAAA", "pwsh -wd x.ps1 -c ls", "pwsh -wd -File -c ls", "pwsh -c x.ps1", 'powershell "ls; ls"', "powershell.exe -c ls", 'env -S "bash -x ls"', "env -vS ls", 'env --split-string="a b"', "/usr/bin/env -i -S ls"]) assert.equal(words(c), null, c);
+  for (const c of ["bash -Ec ls", "ash -c ls", "tcsh -c ls", "mksh -c ls", "fish --command ls", "fish --init-command=ls", "pwsh -Command ls", "pwsh -enc AAAA", "pwsh -wd x.ps1 -c ls", "pwsh -wd -File -c ls", "pwsh -c x.ps1", 'powershell "ls; ls"', 'powershell "ls; ./x.ps1"', "powershell.exe -c ls", 'env -S "bash -x ls"', "env -vS ls", 'env --split-string="a b"', "/usr/bin/env -i -S ls"]) assert.equal(words(c), null, c);
   for (const c of ["bash run.sh --clean", "env -i A=1 node x.js", "pwsh -NoProfile -ExecutionPolicy Bypass -File x.ps1", "pwsh -File x.ps1 -CI -Coverage", "pwsh -NoProfile x.ps1 -CI", "powershell -File x.ps1 -encoding a", "pwsh x.ps1 -c y", "npm run push -- -c x"]) assert.ok(words(c), c);
 });
 
@@ -500,13 +500,18 @@ test("R-03: an ignored script that agent settings run reopens the reviews from t
 });
 
 test("R-15: an ignored repository inside this one counts only when something names it or by its place", (t) => {
-  const x = (dir, files) => { const r = repo(t, { ".gitignore": ".worktrees/\nlocal/\ntools/\n.claude/worktrees/\n.claude/skills/\n", "README.md": "# T\n", ...files }); mkdirSync(join(r.dir, dir), { recursive: true }); init(join(r.dir, dir)); r.put(`${dir}/a.txt`, "x"); r.put("README.md", "# T\n\nPlain words.\n"); return since(r.dir, r.base, START); };
+  const x = (dir, files) => { const r = repo(t, { ".gitignore": ".worktrees/\nlocal/\ntools/\n.claude/worktrees/\n.claude/skills/\nscripts/shared/\nhooks/x/\n", "README.md": "# T\n", ...files }); mkdirSync(join(r.dir, dir), { recursive: true }); init(join(r.dir, dir)); r.put(`${dir}/a.txt`, "x"); r.put("README.md", "# T\n\nPlain words.\n"); return since(r.dir, r.base, START); };
   for (const [dir, files] of [[".worktrees/x", { ".mcp.json": "{}\n", ".claude/settings.json": '{"a":{"b":["c"]}}\n' }], [".claude/worktrees/x", { ".claude/settings.json": "{}\n" }], ["tools", { ".claude/settings.json": '{"tools": ["a"], "run": "src/tools/x"}\n' }], ["local/x", { "CLAUDE.md": "Run `node local/xy/a.mjs`\n" }]]) {
     const y = x(dir, files); assert.deepEqual(y.reviews, [], dir); assert.equal(y.baseReview, false, dir);
   }
-  for (const [dir, files] of [[".worktrees/x", { ".claude/settings.json": '{"command":"node .worktrees/x/run.mjs"}\n' }], ["local/x", { ".mcp.json": '{"cwd":"./local/x"}\n' }], ["local/x", { ".mcp.json": '{"command":"$CLAUDE_PROJECT_DIR/local/x/run"}\n' }], ["pkg/local/x", { "pkg/.claude/settings.json": '{"command":"node local/x/run.mjs"}\n' }], ["local/x", { "CLAUDE.md": "Run `node local/x/a.mjs`\n" }], [".claude/skills/x", {}]]) {
+  for (const [dir, files] of [[".worktrees/x", { ".claude/settings.json": '{"command":"node .worktrees/x/run.mjs"}\n' }], ["local/x", { ".mcp.json": '{"cwd":"./local/x"}\n' }], ["local/x", { ".mcp.json": '{"command":"$CLAUDE_PROJECT_DIR/local/x/run"}\n' }], ["pkg/local/x", { "pkg/.claude/settings.json": '{"command":"node local/x/run.mjs"}\n' }], ["local/x", { "CLAUDE.md": "Run `node local/x/a.mjs`\n" }], [".claude/skills/x", {}], [".claude/skills/build", {}],
+    ["scripts/shared", { ".claude/settings.json": '{"command":"node scripts/shared/guard.mjs"}\n' }], ["hooks/x", {}], ["local/x", { "CLAUDE.md": "Run `bash local/x/check.sh`\n" }], ["local/x", { "CLAUDE.md": "Read `local/x/rules.md` first.\n" }], ["pkg/local/x", { "pkg/CLAUDE.md": "Read `local/x/rules.md` first.\n" }], ["local/x", { ".claude/settings.json": '{"command":"cd local/x; node run.mjs"}\n' }]]) {
     const y = x(dir, files); assert.deepEqual(y.ignored, [`${dir}/`]); assert.deepEqual(y.reviews, BOTH, dir); assert.equal(y.baseReview, true, dir);
   }
+  const own = x("scripts/shared", {}); assert.deepEqual(own.reviews, BOTH); assert.equal(own.baseReview, false); // it can decide what a command runs, no agent loads it
+  const r = repo(t, { ".gitignore": "local/\n" }); mkdirSync(join(r.dir, ".claude/skills"), { recursive: true }); symlinkSync("../../local/x", join(r.dir, ".claude/skills/x")); const base = r.commit();
+  mkdirSync(join(r.dir, "local/x"), { recursive: true }); init(join(r.dir, "local/x")); r.put("local/x/SKILL.md", "x"); r.put("README.md", "# T\n\nPlain words.\n");
+  assert.equal(since(r.dir, base, START).baseReview, true, "a skill reached through a link");
 });
 
 test("R-03: an ignored data file that a page only names is output, one that settings name or a page imports is not", (t) => {
@@ -516,7 +521,7 @@ test("R-03: an ignored data file that a page only names is output, one that sett
 });
 
 test("S-09, R-14: an updated page in Git LFS reopens the reviews", (t) => {
-  const pointer = (n) => `version https://git-lfs.github.com/spec/v1\noid sha256:${String(n).repeat(64)}\nsize ${n}\n`;
+  const pointer = (n) => `${" ".repeat(300)}\nversion https://git-lfs.github.com/spec/v1\noid sha256:${String(n).repeat(64)}\nsize ${n}\n`;
   for (const p of ["docs/x.md", "test/x.test.js"]) assert.deepEqual(step(t, { [p]: pointer(1) }, (r) => r.put(p, pointer(2))).reviews, BOTH, p);
 });
 

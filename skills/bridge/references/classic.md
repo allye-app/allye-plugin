@@ -2,7 +2,7 @@
 
 The routes and the reading table of the classic flow. `../SKILL.md` holds authority, tracking, approvals, output and the flow choice; all of it applies here. The file names below are files of this folder.
 
-**Names for the user.** In text for the user, the Mothership is the Commander (leads the mission), the Architect the Pathfinder (plans), the Pilot the Engineer (builds the code), the Watcher the Inspector (reviews the change), the Navigator the Archivist (writes the pages) and Recon the Scout (searches); the other roles keep their names. In the model lines, a line for one of these internal names is the one that counts: show it under the user's name and leave out that role's other line. Ids, report lines, gates, packets and files keep the internal names.
+**Names for the user.** In text for the user, the Mothership is the Commander (leads the mission), the Architect the Pathfinder (plans), the Pilot the Engineer (builds the code), the Watcher the Inspector (reviews the change), the Navigator the Archivist (writes the pages) and Recon the Scout (searches); the other roles keep their names. In the model lines, a line for one of these internal names is the one that counts: show it under the user's name and leave that role out of the other line, whose other roles stay. Ids, report lines, gates, packets and files keep the internal names.
 
 ## Routing
 
