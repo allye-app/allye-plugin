@@ -28,6 +28,7 @@
     "opencode": {
       "way": "per-agent",
       "effort": "settings",
+      "effortAt": "the agent.bridge-* entries of its settings",
       "list": "opencode models",
       "source": "https://opencode.ai/docs/agents/",
       "status": "documented",
@@ -63,6 +64,7 @@
     "cursor": {
       "way": "per-agent",
       "effort": "settings",
+      "effortAt": "the agent file",
       "list": null,
       "source": "https://cursor.com/docs/subagents.md",
       "status": "documented",
@@ -71,6 +73,7 @@
     "windsurf-devin": {
       "way": "per-agent",
       "effort": "settings",
+      "effortAt": "the agent file",
       "list": null,
       "source": "https://docs.devin.ai/cli/subagents.md",
       "status": "documented",
@@ -79,6 +82,7 @@
     "antigravity": {
       "way": "level",
       "effort": "settings",
+      "effortAt": "its own settings",
       "levels": ["inherit", "flash", "pro"],
       "list": null,
       "source": "https://antigravity.google/docs/subagents",
@@ -88,6 +92,7 @@
     "gemini-cli": {
       "way": "per-agent",
       "effort": "settings",
+      "effortAt": "the agent file or the settings.json overrides",
       "list": null,
       "source": "https://geminicli.com/docs/core/subagents/",
       "status": "documented",

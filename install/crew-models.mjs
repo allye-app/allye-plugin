@@ -79,7 +79,8 @@ function context({ harness, current, available, remapped }) {
   const ownRoute = !!h.barePrefix && `${cur.route}/` === h.barePrefix;
   const perCall = h.way === "per-call" && !h.userOnly;
   const prefix = current.slice(0, current.lastIndexOf("/") + 1);
-  const currentPass = h.aliases ? family ?? null : perCall ? current : null;
+  // A remapped alias may run another model, also the one of the current family: then a general subagent inherits.
+  const currentPass = h.aliases ? (remapped ? null : family ?? null) : perCall ? current : null;
   /** The id of a table name on the current route, with the current suffix. */
   const here = (name) => `${prefix}${name}${cur.suffix ? `:${cur.suffix}` : ""}`;
   /** The alias that means exactly this id, if any. */
@@ -215,9 +216,7 @@ function role(c, name, user, project, fileNote) {
     }
   }
 
-  if (isWeaker(c, name, user)) warnings.push("weaker than recommended for this role; your choice is used");
-
-  // Effort: what the model offers, then what the harness can set.
+  // Effort: what the model offers, then what the harness can set. Only an effort that something applies is shown.
   const general = !!c.h.aliases && chosen.pass === null && name !== "coordinator";
   let effort = user.effort ?? projectEffort ?? row.effort;
   if (!general && c.h.effort === "user-only" && user.effort === undefined && effort !== row.effort) {
@@ -225,16 +224,22 @@ function role(c, name, user, project, fileNote) {
     effort = row.effort;
   }
   const runs = parse(chosen.model), offered = ranked(runs)?.efforts;
-  if (general && user.effort === undefined) { effort = null; warnings.push("a general subagent has no agent file, so the effort is left out"); }
-  else if (c.h.effort === "none") { effort = null; warnings.push("this harness sets no effort"); }
-  else if (offered && !offered.includes(effort)) { warnings.push(`effort ${effort} is not offered by this model and is left out`); effort = null; }
+  const leaveOut = (why) => { effort = null; warnings.push(why); };
+  if (name === "coordinator") { if (offered && !offered.includes(effort)) effort = null; } // only advice, see mainConversation
+  else if (general && user.effort === undefined) leaveOut("a general subagent has no agent file, so the effort is left out");
+  else if (c.h.effort === "none") leaveOut("this harness sets no effort");
+  else if (c.h.effort === "settings") leaveOut(user.effort === undefined ? "this harness takes an effort only in its own settings, so it is left out"
+    : `your effort ${effort} is not passed: this harness takes it only in its own settings. Set it in ${c.h.effortAt}`);
+  else if (c.h.userOnly && user.effort === undefined) leaveOut("this harness takes an effort only when the user asks, so it is left out");
+  else if (offered && !offered.includes(effort)) leaveOut(`effort ${effort} is not offered by this model and is left out`);
+  else if (c.h.effortNames && !c.h.effortNames[effort]) leaveOut(`effort ${effort} cannot be passed per call here and is left out`);
   const perCallEffort = (value) => {
     if (!value || !(c.h.effort === "per-call" || c.h.effort === "user-only")) return null;
-    if ((c.h.effort === "user-only" || c.h.userOnly) && user.effort === undefined) return null;
+    if (c.h.effort === "user-only" && user.effort === undefined) return null;
     return c.h.effortNames ? c.h.effortNames[value] ?? null : value;
   };
   const passEffort = perCallEffort(effort);
-  if (effort && !passEffort && c.h.effortNames) warnings.push(`effort ${effort} cannot be passed per call here`);
+  if (isWeaker(c, name, { ...user, effort: effort && user.effort })) warnings.push("weaker than recommended for this role; your choice is used");
 
   // The stronger model, for the condition of "Move up when".
   let up;
@@ -262,12 +267,12 @@ const present = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k
 /** The name the harness expects, where it names its own provider's models without it. */
 const bare = (c, id) => (c.ownRoute && id?.startsWith(c.h.barePrefix) ? id.slice(c.h.barePrefix.length) : id);
 
-/** AC-09: the main conversation keeps its model; another recommendation is only mentioned. */
-function mainConversation(c, [v, all]) {
-  const causes = all.filter((w) => !w.startsWith("effort ")); // the plugin sets no effort there
+/** AC-09: the main conversation keeps its model and effort; another recommendation is only mentioned. */
+function mainConversation(c, [v, all], userEffort) {
+  const causes = [...all, ...(userEffort ? [`your effort ${userEffort} is not applied: only you can set the one of the main conversation`] : [])];
   const wanted = v.suggest ?? v.model;
   const same = wanted.toLowerCase() === c.current.toLowerCase() || wanted === c.family;
-  const out = present({ model: c.current, effort: same ? v.effort : null, from: same ? v.from : "current", warning: causes.join("; ") || undefined, suggest: same ? undefined : wanted });
+  const out = present({ model: c.current, effort: null, from: same ? v.from : "current", warning: causes.join("; ") || undefined, suggest: same ? undefined : wanted });
   const line = same ? undefined : `main conversation: ${c.current}; the recommendation for the ${nameOf("coordinator")} is ${wanted}${v.effort ? ` (${v.effort})` : ""}. Nothing is changed.`;
   return [out, causes, line];
 }
@@ -540,7 +545,7 @@ function main(argv) {
     const { which, effort } = joined(places, name), of = (v) => (v === RECOMMENDED ? undefined : v);
     const user = { ...of(which), effort: of(effort), fromFile: joined([said], name).which === undefined };
     const one = role(c, name, user, pick(project.roles, name), note);
-    return [name, name === "coordinator" ? mainConversation(c, one) : one];
+    return [name, name === "coordinator" ? mainConversation(c, one, user.effort) : one];
   }));
   const roles = Object.fromEntries(Object.entries(resolved).map(([name, [v]]) => [name, v]));
   const questions = Object.entries(roles).filter(([, v]) => v.pass === "ask")

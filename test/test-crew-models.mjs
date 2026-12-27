@@ -50,7 +50,8 @@ test("every role gets the model of its strength (AC-02)", (t) => {
   assert.deepEqual(Object.keys(r.roles).sort(), [...ALL_ROLES].sort());
   const got = Object.fromEntries(Object.entries(r.roles).map(([k, v]) => [k, `${v.model.split("/")[1]} ${v.effort} ${v.from}`]));
   for (const k of ["planner", "security", "architect", "strategist", "shield"]) assert.equal(got[k], "claude-opus-5-6 high recommended", k);
-  for (const k of ["coordinator", "builder", "reviewer", "navigator", "dispatcher", "pilot", "copilot", "medic", "watcher", "optimizer"]) assert.equal(got[k], "claude-sonnet-5-6 medium recommended", k);
+  assert.equal(got.coordinator, "claude-sonnet-5-6 null recommended", "nothing sets the effort of the main conversation");
+  for (const k of ["builder", "reviewer", "navigator", "dispatcher", "pilot", "copilot", "medic", "watcher", "optimizer"]) assert.equal(got[k], "claude-sonnet-5-6 medium recommended", k);
   for (const k of ["searches", "recon", "armorer"]) assert.equal(got[k], "claude-haiku-5-5 medium recommended", k);
   assert.equal(r.roles.planner.pass, "anthropic/claude-opus-5-6");
   assert.equal(r.roles.builder.pass, "anthropic/claude-sonnet-5-6", "the current model is passed too (AC-08)");
@@ -348,10 +349,15 @@ test("Claude Code: aliases count as known without a list, and the current model 
   assert.deepEqual([older.roles.planner.model, older.roles.planner.pass], ["claude-opus-5-5", "opus"]);
 });
 
-test("Claude Code: a remapped alias is unknown, so the current family is passed", (t) => {
+test("Claude Code: a remapped alias is never passed for the current model, so a general subagent inherits it", (t) => {
   const r = run(t, { harness: "claude-code", current: "claude-sonnet-5-6", remapped: true });
-  for (const [k, v] of Object.entries(r.roles)) { assert.equal(v.model, "claude-sonnet-5-6"); assert.equal(v.pass, k === "coordinator" ? undefined : "sonnet", k); }
+  for (const [k, v] of Object.entries(r.roles)) assert.deepEqual([v.model, v.pass, v.agent], ["claude-sonnet-5-6", undefined, k === "coordinator" ? undefined : "general"], k);
   assert.match(r.roles.planner.warning, /alias/);
+  assert.match(r.checks.join(" "), /A general subagent gets no model/);
+  for (const choice of ["current", "claude-sonnet-5-6"]) {
+    const v = run(t, { harness: "claude-code", current: "claude-sonnet-5-6", remapped: true, set: [`security=${choice}`] }).roles.security;
+    assert.deepEqual([v.pass, v.agent], [undefined, "general"], choice);
+  }
 });
 
 test("Claude Code: without a family alias the role uses a general subagent and passes nothing (AC-12)", (t) => {
@@ -802,7 +808,7 @@ test("one role under two names is a question in the user's choices, and ignored 
 test("people read names, the keys of roles stay", (t) => {
   const r = run(t, { classic: false, available: A, user: roles({ engineer: "opus", pilot: "haiku" }) });
   assert.deepEqual(Object.keys(r.roles), [...Object.keys(TABLE.roles), "pilot"]);
-  assert.ok(r.lines.includes(`${A[1]}: Commander (leads the mission, medium), Inspector (reviews the change, medium), Archivist (writes the pages, medium) · recommended`), r.lines.join("\n"));
+  assert.ok(r.lines.includes(`${A[1]}: Commander (leads the mission), Inspector (reviews the change, medium), Archivist (writes the pages, medium) · recommended`), r.lines.join("\n"));
   assert.ok(r.lines.some((l) => l === "haiku: Pilot (medium) · user"));
   assert.ok(r.lines.some((l) => /^warning: .* \(Engineer, Pilot\)$/.test(l)));
   assert.ok(r.lines.includes("saved choices: everywhere: Engineer = opus, Pilot = haiku"));
@@ -817,6 +823,42 @@ test("save keeps the key an entry has; a new entry gets the name", (t) => {
   assert.deepEqual(r.saved, ["everywhere: Pathfinder: no choice → opus", "everywhere: Engineer: opus → haiku", "everywhere: Shield: opus → haiku", "everywhere: Copilot: no choice → opus"]);
   assert.deepEqual(keep(t, before, ["archivist=recommended"]).after, models({ roles: before.models.roles }));
   assert.deepEqual(keep(t, before, ["shield=haiku"]).after.models.harnesses.codex.roles, { navigator: "opus", shield: "haiku" });
+});
+
+// --- an effort that nobody applies ------------------------------------------------
+
+test("an effort that only the settings of the harness take is left out, and the user hears where to set it", (t) => {
+  for (const harness of ["opencode", "cursor", "windsurf-devin", "antigravity", "gemini-cli"]) {
+    const plain = run(t, { harness, available: A }), asked = run(t, { harness, available: A, user: models({ all: { effort: "low" } }) });
+    for (const r of [plain, asked]) {
+      for (const [n, v] of Object.entries(r.roles)) assert.deepEqual([v.effort, v.passEffort, v.up?.effort ?? null], [null, undefined, null], `${harness} ${n}`);
+      assert.doesNotMatch(r.lines.filter((l) => !/^(warning|saved|main)/.test(l)).join("\n"), /, (low|medium|high)\)/, harness);
+      assert.equal(r.questions, undefined);
+    }
+    assert.match(plain.roles.builder.warning, /only in its own settings, so it is left out/);
+    assert.match(asked.roles.builder.warning, /your effort low is not passed: this harness takes it only in its own settings\. Set it in (the agent|its own)/);
+    assert.doesNotMatch(asked.roles.security.warning, /your choice is used/, "it is not used");
+  }
+});
+
+test("the other kinds: an effort is shown only when it is applied", (t) => {
+  const bot = run(t, { harness: "openbot", available: A, set: ["security=:high"] }).roles;
+  assert.deepEqual([bot.builder.effort, bot.security.effort, bot.security.passEffort], [null, "high", "high"]);
+  assert.match(bot.builder.warning, /only when the user asks/);
+  const omp = run(t, { harness: "omp", available: A, set: ["builder=:max"] }).roles;
+  assert.deepEqual([omp.builder.effort, omp.planner.effort], [null, "high"]);
+  for (const harness of ["codex", "omp"]) for (const [n, v] of Object.entries(run(t, { harness, available: A }).roles)) if (n !== "coordinator") assert.ok(v.effort && v.passEffort, `${harness} ${n}`);
+});
+
+test("the effort of the main conversation is never claimed; one the user asked for is theirs to set", (t) => {
+  for (const harness of ["codex", "opencode", "claude-code"]) {
+    const plain = run(t, { harness, classic: false }), asked = run(t, { harness, classic: false, set: ["all=:high"] });
+    assert.deepEqual([plain.roles.coordinator.effort, asked.roles.coordinator.effort, plain.roles.coordinator.warning], [null, null, undefined], harness);
+    assert.match(plain.lines.join("\n"), /Commander \(leads the mission\)/);
+    assert.ok(asked.lines.includes("warning: your effort high is not applied: only you can set the one of the main conversation (Commander)"), asked.lines.join("\n"));
+  }
+  const other = run(t, { harness: "opencode", available: A, current: A[0], set: [`coordinator=${A[1]}`], classic: false });
+  assert.match(other.lines[0], /the recommendation for the Commander is anthropic\/claude-sonnet-5-6 \(medium\)\. Nothing is changed\./);
 });
 
 // --- packages ----------------------------------------------------------------
@@ -875,7 +917,7 @@ test("classic names print only with --classic or when a choice names them, and e
   assert.deepEqual(Object.keys(plain.roles), rows);
   assert.equal(plain.questions, undefined);
   assert.equal(plain.warnings, undefined);
-  assert.doesNotMatch(plain.stdout, /null|\[\]/);
+  assert.doesNotMatch(plain.stdout.replace('"effort":null', ""), /null|\[\]/); // only the one of the Commander
   const named = run(t, { classic: false, available: A, set: ["watcher=anthropic/claude-sonnet-5-6"], user: roles({ pilot: A[2] }), project: roles({ medic: A[0] }) });
   assert.deepEqual(Object.keys(named.roles).sort(), [...rows, "medic", "pilot", "watcher"].sort());
   assert.deepEqual([named.roles.pilot.model, named.roles.watcher.from, named.roles.medic.from], [A[2], "user", "project"]);
@@ -896,7 +938,7 @@ test("the coordinator is the main conversation: another recommendation is only m
   assert.deepEqual(r.lines.filter((l) => /commander|main conversation/i.test(l)), ["main conversation: claude-opus-5-6; the recommendation for the Commander is claude-sonnet-5-6 (medium). Nothing is changed."]);
   const same = run(t, { harness: "claude-code", current: "claude-sonnet-5-6", classic: false });
   assert.doesNotMatch(same.lines.join("\n"), /main conversation/);
-  assert.match(same.lines.join("\n"), /claude-sonnet-5-6: Commander \(leads the mission, medium\)/);
+  assert.match(same.lines.join("\n"), /claude-sonnet-5-6: Commander \(leads the mission\)/);
   const chosen = run(t, { available: A, set: [`coordinator=openrouter/openai/gpt-6.2-sol`] });
   assert.equal(chosen.roles.coordinator.model, A[1]);
   assert.equal(chosen.questions, undefined);
