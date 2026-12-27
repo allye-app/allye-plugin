@@ -250,9 +250,10 @@ function next(args) {
     const missing = i.steps && STEPS.find((s) => !i.steps.includes(s));
     return missing ? { step: missing, ...at, id: i.id } : null;
   };
-  const projects = Object.keys(r.projects);
+  const projects = Object.keys(r.projects), bots = projects.map((p) => open("commander", p)).filter(Boolean);
   const found = (item("connection") && open("connection")) || (!projects.length && { step: "choose-projects" }) || open("skill") || open("section")
-    || projects.map((p) => open("commander", p)).find(Boolean) || { step: "none" };
+    // All Commanders first: their later steps wait for an answer, and a tool may take folders only in this turn.
+    || bots.find((b) => ["create", "look"].includes(b.step)) || bots[0] || { step: "none" };
   return { ok: true, ...found };
 }
 
@@ -427,10 +428,11 @@ function verifyPackage(args) {
 // --- before and after ------------------------------------------------------------------------
 
 const LISTS = { agents: "commander", sections: "section", skills: "skill", connections: "connection" };
-// Exactly these fields: small enough to copy without an error, and no place for a text or a memory.
+// Exactly these fields: small enough to copy without an error, and no place for instructions or a memory.
+// A description is only ever kept as a hash; of a bot's, a tool may give no more than the first 300 characters.
 const FIELDS = {
-  agents: ["id", "name", "title", "provider", "model", "reasoningEffort", "access", "section", "skills"], sections: ["id", "name", "parentId"],
-  skills: ["id", "name", "version"], connections: ["name", "url", "enabled"],
+  agents: ["id", "name", "title", "provider", "model", "reasoningEffort", "access", "section", "skills", "description", "computerUse", "notifications", "routines"], sections: ["id", "name", "parentId"],
+  skills: ["id", "name", "version", "description"], connections: ["name", "url", "enabled"],
 };
 const INSTALLED = /^(\S{1,200})@([^\s@:]{1,40}):(on|off)$/; // <skill id>@<installed version>:<on|off>
 
@@ -446,12 +448,18 @@ function snapshot(args) {
     for (const x of items) {
       if (!fields(x, FIELDS[name])) throw usage(`${name}: each entry holds exactly ${FIELDS[name].join(", ")}`);
       if (name === "agents" && !(Array.isArray(x.skills) && x.skills.every((s) => matches(INSTALLED, s)))) throw usage('agents: skills is a list of "<skill id>@<installed version>:<on|off>"');
+      if (name === "agents" && !(Array.isArray(x.routines) && x.routines.every((s) => typeof s === "string" && s))) throw usage("agents: routines is a list of ids");
+      if (Object.hasOwn(x, "description") && x.description !== null && typeof x.description !== "string") throw usage(`${name}: description is a text or null`);
       const own = name === "connections" ? x.name : x.id;
       if (typeof own !== "string" || !own) throw usage(`${name}: an entry has no id`);
       const id = matches(ITEM_ID, own) ? own : `name:${sha256(own)}`; // a name with spaces is kept as a hash
       if (Object.hasOwn(lists[name], id)) throw usage(`${name}: an id is there twice`);
       // The skills of a bot stay readable: `compare` must see which one is new.
-      lists[name][id] = Object.fromEntries(FIELDS[name].map((k) => [k, k === "skills" ? [...x.skills].sort() : sha256(JSON.stringify(x[k]))]));
+      lists[name][id] = Object.fromEntries(FIELDS[name].map((k) => {
+        if (k === "skills") return [k, [...x.skills].sort()];
+        const value = k === "routines" ? [...x.routines].sort() : k === "description" && name === "agents" ? x[k] && [...x[k]].slice(0, 300).join("") : x[k];
+        return [k, sha256(JSON.stringify(value))];
+      }));
     }
   }
   return { ok: true, snapshot: 1, lists, notListed: Object.keys(LISTS).filter((l) => !lists[l]) };

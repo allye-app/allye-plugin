@@ -360,7 +360,12 @@ function leftover(args) {
     let same = false;
     try {
       const twin = saved && join(saved, path.slice(mission.length + 1));
-      same = !!twin && stat(join(copy, path)).isFile() && stat(twin).isFile() && realpathSync(twin) === twin && readFileSync(join(copy, path)).equals(readFileSync(twin));
+      same = !!twin && stat(join(copy, path)).isFile() && stat(twin).isFile() && realpathSync(twin) === twin;
+      if (same) {
+        const mine = readFileSync(join(copy, path)), there = readFileSync(twin);
+        // Later journal lines go to the saved log: it may be longer, never different.
+        same = mine.equals(path === `${mission}/log.md` ? there.subarray(0, mine.length) : there);
+      }
     } catch { /* gone or not readable: not saved */ }
     if (!same) log.push(path);
   };

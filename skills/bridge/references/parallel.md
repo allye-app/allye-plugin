@@ -14,7 +14,7 @@ An approval counts only when the user writes it in this thread, for the exact li
 2. **Claim**, before the branch and the copy exist (flow §4 step 3). Planned paths: the files of all tasks, tests and docs, as a JSON list, from the root of the repository, without `app:`.
    `running claim --key <KEY> --branch <branch> --copy <W>/copies/<KEY>/<repository> --paths <file>`, with `--database` if the spec changes the database. `<repository>`: the folder name of the checkout, always the same one. Write the id into the mission log.
 3. Refused: tell the user before anything is built, with the other spec's key.
-   - `exists` for your own key: this spec was started before: take its id and copy from `running list`, read the mission log in the copy, or the saved one, and go on there (flow §10). No second claim and no second copy.
+   - `exists` for your own key: this spec was started before: first read `<W>/threads.md`, for another thread of this spec may still be live: show it and ask before you go on. Then take its id and copy from `running list`, read the mission log in the copy, or the saved one, and go on there (flow §10). No second claim and no second copy.
    - `overlap`, `database`: this spec waits until the other is released.
    - `third`: two specs already run. `--third` only after the user's yes in this thread.
    - `copy-exists`, `broken-claim`, `locked`: show it and ask. Never reuse or clear a folder. A claim without a live thread and a lock left by a crash are freed never by age: show them, then `running release` after the user's yes, or `running unlock` with `--user-said-yes` only after the user's yes.

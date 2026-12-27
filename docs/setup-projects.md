@@ -65,7 +65,8 @@ A name is taken: choose another one and show it here. Never take over the existi
 Repeat until `setup next --file <R>` answers `none`:
 
 1. `next` names one step. `look`: an earlier run stopped in the middle, so compare first (point 2) and ask when something is unclear.
-2. **Right before each creation read the live list again** and run `setup record check --file <R> --live <file>`, with `{"items": [{"type", "id", "name", "description"}]}` of all bots, sections, skills and connections. The types are `commander` for every bot or agent, `skill`, `section` and `connection`. The id of a connection is its name; `description` is needed only for bots, at least its first 200 characters.
+2. **Right before each creation read the live list again** and run `setup record check --file <R> --live <file>`, with `{"items": [{"type", "id", "name", "description"}]}` of only the items that matter: every bot whose description holds an Allye setup marker, and each bot, skill, section and connection with a planned or recorded name or id. A planned name that another item has is taken: go back to the plan. The types are `commander` for every bot or agent, `skill`, `section` and `connection`. The id of a connection is its name; `description` is needed only for bots, at least its first 200 characters.
+   - `missing`: read the live list again once. Still missing: stop and ask.
    - `mismatch`, or a marker without a record (`unrecorded`): stop for that project, show the item and ask. Never take it over and never create a second one.
    - `unclear`: an intent of this record has no id, but such an item is there. Show it. It counts as created by this setup only if its description holds the marker of this record, or, for a skill or section, if it is the only new one of that name since the look at the start of the run that wrote the intent. Then after the user's yes `setup record done --file <R> --type <type> --id <id>`, for a Commander with `--project <KEY>`. Else stop.
 3. **Record the intent before the creation**: `setup record intent --file <R> --type <type> --name <name>`, for a Commander also `--project <KEY>`; it returns the marker for its description.
@@ -78,7 +79,7 @@ Check each Commander for five things: skill, project, folders, model, and instru
 
 ## 8. Run it again
 
-- **The same version, a stopped setup or a new project:** same steps; `next` finds the first missing one.
+- **The same version, a stopped setup or a new project:** same steps; `next` finds the first missing one. It answers `none`: all is set up, so ask only whether to add a project.
 - **A newer version:** `setup record release` with the new version, commit and package hash. An older version, or the same version with another commit or package, is refused: stop and show both. Show what will be updated and ask for a yes.
 - Update only items of the record that `check` calls `matches`. `missing`: ask whether to create it again; after a yes `record forget` with its id, then the normal step.
 - A record that cannot be read, or none although a bot carries a marker: change nothing and ask.

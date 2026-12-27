@@ -334,10 +334,10 @@ for (const [name, damage, reason] of [
 
 // --- before and after ---------------------------------------------------------------------
 
-const bot = (id, more) => ({ id, name: `Bot ${id}`, title: "Helps", provider: "claude", model: "claude-sonnet-5-6", reasoningEffort: null, access: "full", section: null, skills: [], ...more });
+const bot = (id, more) => ({ id, name: `Bot ${id}`, title: "Helps", provider: "claude", model: "claude-sonnet-5-6", reasoningEffort: null, access: "full", section: null, skills: [], description: "private words", computerUse: true, notifications: true, routines: [], ...more });
 const LISTS = {
   agents: [bot("a1", { skills: ["s0@2:on"], section: "f0" }), bot("me", { skills: ["s0@2:on"] })],
-  sections: [{ id: "f0", name: "Team", parentId: null }], skills: [{ id: "s0", name: "bridge", version: 2 }],
+  sections: [{ id: "f0", name: "Team", parentId: null }], skills: [{ id: "s0", name: "bridge", version: 2, description: "secret words" }],
   connections: [{ name: "allye", url: "https://mcp.allye.app/mcp", enabled: true }, { name: "Ann's server", url: null, enabled: true }],
 };
 function compare(t, change, setup = true) {
@@ -352,15 +352,19 @@ function compare(t, change, setup = true) {
 }
 
 test("snapshot: holds ids and hashes, no names", (t) => {
+  LISTS.agents[0].routines = ["r-77"];
   const text = readFileSync(compare(t, () => {}).before, "utf8");
-  assert.doesNotMatch(text, /Bot a1|Helps|Team|mcp\.allye|Ann/);
+  LISTS.agents[0].routines = [];
+  assert.doesNotMatch(text, /Bot a1|Helps|Team|mcp\.allye|Ann|private words|secret words|r-77/);
   assert.match(text, /"a1"/);
 });
 
 test("snapshot: takes exactly the small fields, so no text and no memory can slip in", (t) => {
   const dir = temp(t), snap = (lists) => run("snapshot", "--in", put(join(dir, "x.json"), lists));
   assert.equal(snap({ ...LISTS, memories: [{ id: "m" }] }).exit, 2);
-  assert.equal(snap({ agents: [bot("a1", { description: "private words" })] }).exit, 2);
+  assert.equal(snap({ agents: [bot("a1", { instructions: "private words" })] }).exit, 2);
+  for (const routines of [null, "r1", [1], [{ id: "r1" }]]) assert.equal(snap({ agents: [bot("a1", { routines })] }).exit, 2, JSON.stringify(routines));
+  assert.equal(snap({ agents: [bot("a1", { description: 7 })] }).exit, 2);
   for (const k of Object.keys(bot("a1"))) { const b = bot("a1"); delete b[k]; assert.equal(snap({ agents: [b] }).exit, 2, `without ${k}`); }
   for (const skills of ["s0@2:on", ["s0"], ["s0@2"], ["s0@2:maybe"], [7]]) assert.equal(snap({ agents: [bot("a1", { skills })] }).exit, 2, JSON.stringify(skills));
   assert.equal(snap({ agents: [bot("a1"), bot("a1")] }).exit, 2, "an id twice");
@@ -368,10 +372,39 @@ test("snapshot: takes exactly the small fields, so no text and no memory can sli
 });
 
 test("compare: only a recorded new item and the setup bot's own new skill are fine", (t) => {
-  const ok = compare(t, (a) => { a.agents.push(bot("a2", { skills: ["s9@1:on"] })); a.skills.push({ id: "s9", name: "allye-commander", version: 1 }); a.agents[0].skills.reverse(); a.agents[1].skills.push("s9@1:on"); });
+  const ok = compare(t, (a) => { a.agents.push(bot("a2", { skills: ["s9@1:on"] })); a.skills.push({ id: "s9", name: "allye-commander", version: 1, description: "x" }); a.agents[0].skills.reverse(); a.agents[1].skills.push("s9@1:on"); });
   assert.equal(ok.exit, 0, ok.out);
   assert.deepEqual(ok.added, [{ list: "agents", id: "a2", inRecord: true }, { list: "skills", id: "s9", inRecord: true }]);
   assert.deepEqual(ok.changed, [{ list: "agents", id: "me", fields: ["skills"], inRecord: false, expected: "the skill of the setup bot" }]);
+});
+
+test("snapshot: only the first 300 characters of a bot's description count", (t) => {
+  const dir = temp(t), snap = (description) => run("snapshot", "--in", put(join(dir, "x.json"), { agents: [bot("a1", { description })] })).out;
+  const long = "é".repeat(300);
+  assert.equal(snap(long), snap(`${long} more`));
+  assert.notEqual(snap(long), snap(long.slice(1)));
+});
+
+test("next: every Commander is created before the first one gets its steps", (t) => {
+  const r = record(t), seen = [];
+  for (const [type, id] of [["skill", "s1"], ["section", "f1"]]) { r.op("intent", "--type", type, "--name", type); r.op("done", "--type", type, "--id", id); }
+  r.op("project", "--key", "SHOP"); r.op("project", "--key", "BLOG");
+  for (const id of ["a1", "a2"]) {
+    const n = r.next(); seen.push(`${n.step} ${n.project}`);
+    r.op("intent", "--type", "commander", "--project", n.project, "--name", n.project); r.op("done", "--type", "commander", "--project", n.project, "--id", id);
+  }
+  seen.push(`${r.next().step} ${r.next().project}`);
+  assert.deepEqual(seen, ["create SHOP", "create BLOG", "skill SHOP"]);
+});
+
+test("record: check works with only the live items that matter", (t) => {
+  const r = record(t);
+  r.op("project", "--key", "SHOP");
+  r.op("intent", "--type", "section", "--name", "Allye"); r.op("done", "--type", "section", "--id", "f1");
+  const own = { type: "section", id: "f1", name: "Allye" }, check = (...items) => r.op("check", "--live", r.live(items));
+  assert.deepEqual([check(own).exit, check(own, { type: "commander", id: "a5", name: "Commander SHOP" }).exit], [0, 0]);
+  assert.equal(check().items[0].result, "missing");
+  assert.equal(check(own, { type: "commander", id: "a5", name: "x", description: `allye-setup:SHOP:${"0".repeat(32)} Leads` }).unrecorded[0].id, "a5");
 });
 
 test("compare: the order of a bot's skills is no change", (t) => {
@@ -383,6 +416,10 @@ test("compare: the order of a bot's skills is no change", (t) => {
 
 for (const [name, change, where, want] of [
   ["another bot changed its model", (a) => { a.agents[0].model = "other"; }, "changed", { list: "agents", id: "a1", fields: ["model"], inRecord: false }],
+  ["another bot has another description", (a) => { a.agents[0].description = "other"; }, "changed", { list: "agents", id: "a1", fields: ["description"], inRecord: false }],
+  ["another bot lost Computer Use and got a routine", (a) => { a.agents[0].computerUse = false; a.agents[0].routines.push("r1"); }, "changed", { list: "agents", id: "a1", fields: ["computerUse", "routines"], inRecord: false }],
+  ["another bot is quiet now", (a) => { a.agents[0].notifications = false; }, "changed", { list: "agents", id: "a1", fields: ["notifications"], inRecord: false }],
+  ["a skill has another description", (a) => { a.skills[0].description = "other"; }, "changed", { list: "skills", id: "s0", fields: ["description"], inRecord: false }],
   ["another bot is gone", (a) => { a.agents.shift(); }, "gone", { list: "agents", id: "a1", inRecord: false }],
   ["a bot without record is new", (a) => { a.agents.push(bot("a7")); }, "added", { list: "agents", id: "a7", inRecord: false }],
   ["another bot got our skill", (a) => { a.agents[0].skills.push("s9@1:on"); }, "changed", { list: "agents", id: "a1", fields: ["skills"], inRecord: false }],

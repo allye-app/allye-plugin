@@ -60,10 +60,10 @@ unset -f allye_get
 
 1. Read `openbot.list_agents` {}, `openbot.list_sections` {}, `openbot.list_local_skills` {}, `openbot.list_mcp_servers` {}, `openbot.list_models` {}, and `openbot.read_agent` {agentId} for each bot, {} for yourself.
 2. Write `<S>/lists.json`: `{"agents": [], "sections": [], "skills": [], "connections": []}`, with an entry for every item and exactly these small fields, `null` where OpenBot gives no value:
-   - agents {id, name, title, provider, model, reasoningEffort, access, section, skills}: `section` is the section id from `agentAssignments` of `openbot.list_sections`, or `null`; `skills` is `["<skillId>@<installedVersion>:<on|off>"]` from `openbot.read_agent`;
-   - sections {id, name, parentId}; skills {id, name, version}; connections {name, url, enabled}. A url is written without user name, password or query.
+   - agents {id, name, title, provider, model, reasoningEffort, access, section, skills, description, computerUse, notifications, routines}: `section` is the section id from `agentAssignments` of `openbot.list_sections`, or `null`; `skills` is `["<skillId>@<installedVersion>:<on|off>"]` from `openbot.read_agent`; `description` stands exactly as `openbot.list_agents` gives it, at most 300 characters; `routines` is the list of ids from `openbot.read_agent`, or `[]`;
+   - sections {id, name, parentId}; skills {id, name, version, description}; connections {name, url, enabled}. A url is written without user name, password or query.
 
-   Then `setup snapshot --in <S>/lists.json > <S>/before.json`, then delete `lists.json`. Ids, installed skill versions and hashes stay. Descriptions and instructions are not compared. An existing `before.json` of a stopped run: keep it as `<S>/before-<time>.json`, for shared step 6 needs it.
+   Then `setup snapshot --in <S>/lists.json > <S>/before.json`, then delete `lists.json`. Ids, installed skill versions and hashes stay, no texts. There is a `before.json` already: if `next` was `none` at the start: replace it. One of a stopped run: keep it as `<S>/before-<time>.json`, for shared step 6 needs it.
 3. `setup record check` with the live list, as in shared step 6.
 4. A shared skill `allye-commander` that is not in your record: stop. Another bot has made a setup here; go on in that bot. Older `bridge` skills stay untouched.
 
@@ -88,7 +88,7 @@ Shared step 5. It also names:
 
 - the skill `allye-commander`, new or updated from the version in the record, one section (`Allye`, or another name if it is taken: never put a bot into a section of the user), and `Commander <KEY>` per project;
 - **you get the skill too**, because OpenBot installs a skill for the bot that registers it. This is the only change to you, and the end of the setup offers to undo it;
-- **a new bot gets your own access**, wide or limited, as `openbot.read_agent` {} shows it. With full access a list of folders is no limit. Offer to stop so that the user can limit you first; only the user can widen it again.
+- **a new bot gets your own access**, wide or limited, as `openbot.read_agent` {} shows it. With full access a list of folders is no limit. Show the repository folders of each Commander; with full access they stand only in its instructions, not in its settings. Offer to stop so that the user can limit you first; only the user can widen it again.
 
 ## Step 5: Create
 
@@ -96,15 +96,18 @@ Shared step 6. `next` names the step; these are the calls:
 
 | Step | Call |
 |---|---|
-| `create` skill | `openbot.create_skill` {sourcePath: "<S>/<version>/allye-commander"}; keep skillId and revision |
+| `create` skill | `openbot.create_skill` {sourcePath: "allye-setup/<version>/allye-commander"}; keep skillId and revision |
 | `create` section | `openbot.create_section` {name} |
-| `create` commander | `openbot.create_agent` {name, title: "Leads <KEY>", description, initialMessage, provider, model, reasoningEffort, folders} |
+| `create` commander | `openbot.create_agent` {name, title: "Leads <KEY>", description, initialMessage, provider, model, reasoningEffort}, with limited access also {folders} |
 | `skill` | `openbot.install_local_skill` {skillId, revision, agentId}, with the revision from `openbot.list_local_skills` |
 | `section` | `openbot.assign_agent_section` {agentId, sectionId} |
 | `instructions` | `openbot.send_message` {recipientAgentIds: [agentId], text, expectsReply: true} |
 | `checked` | Step 6 |
 | `update` skill | `openbot.revise_skill` {skillId, expectedRevision, sourcePath}; then `setup record done --file <R> --type skill --id <skillId>` |
 
+- The `sourcePath` of `openbot.create_skill` and `openbot.revise_skill` is relative to `<W>`: `allye-setup/<version>/allye-commander`.
+- **Full access:** leave `folders` out. The folders stand in the text of `instructions`.
+- **Limited access:** pass them, and create all bots before you end the turn. OpenBot takes `folders` only in a turn that a message of the user started: the answer of a bot, a relay or a task report is not enough. It refuses them: tell the user to write one message in this chat or add the folders in the settings of the bot.
 - The description starts with the marker of `record intent`, then: "Leads the Allye project <KEY>: one thread per spec." No name or text from Allye.
 - initialMessage: `Allye setup of project <KEY>. Do nothing yet and answer only: waiting. The next message tells you what to do.`
 - The text of `instructions`: `Allye setup. Load the skill allye-commander and do what "Your instructions" there says. Project: <KEY>. Team id: <id>. Repository folders: <paths or none>. Version: <version>.` It holds only checked keys, ids, folders and the version.
@@ -112,14 +115,14 @@ Shared step 6. `next` names the step; these are the calls:
 
 ## Step 6: Check and finish
 
-1. Per Commander: `openbot.read_agent` {agentId} shows the skill `allye-commander`, the model and the folders or full access; its answer is exactly `Allye Commander <version> ready for <KEY>`. Something differs: say it, record nothing.
-2. Read the lists again and write `<S>/lists.json` with the same small fields as in Step 1. `setup snapshot --in <S>/lists.json > <S>/after.json`, then delete `lists.json`. Then `setup compare --before <S>/before.json --after <S>/after.json --record <R> --setup-bot <your agent id>`. `foreign` must be 0. Else show what changed; a sign-in or something the user did meanwhile can be the reason. Never repair it. Name each list of `notCompared`. Say that descriptions and instructions were not compared.
+1. Per Commander: `openbot.read_agent` {agentId} shows the skill `allye-commander`, the model and the access. An answer of a bot comes with Status, Result and Evidence lines: `Allye Commander <version> ready for <KEY>` stands in it exactly, alone or as the Result. `openbot.read_agent` shows no folders: compare the `Folders:` line of the answer with the record. Something differs: say it, record nothing.
+2. Read the lists again and write `<S>/lists.json` with the same small fields as in Step 1. `setup snapshot --in <S>/lists.json > <S>/after.json`, then delete `lists.json`. Then `setup compare --before <S>/before.json --after <S>/after.json --record <R> --setup-bot <your agent id>`. `foreign` must be 0. Else show what changed; a sign-in or something the user did meanwhile can be the reason. Never repair it. Name each list of `notCompared`. Only a description differs: read that bot again first, for a copy slip is possible. Say what was not compared: instructions, memory, chats, folders and any text after the first 300 characters of a description.
 3. Ask whether to remove the skill from yourself (recommended): `openbot.uninstall_skill` {skillId}. The Commanders and the shared library keep it.
 4. Tell the user how to start: open `Commander <KEY>` and write an idea. Questions and approvals come in the thread of that spec.
 
 ## Run it again or update
 
-Paste the sentence again into the same bot: its record is there. Shared step 8 says what happens. After `revise_skill`, `next` gives each Commander the new revision and asks it to rewrite its instructions. Never edit an installed copy of the skill.
+Paste the sentence again into the same bot: its record is there. Shared step 8 says what happens. The same version and `next` is `none`: say that all is set up and ask only whether to add a project. Skip the plan and the closing question. After `revise_skill`, `next` gives each Commander the new revision and asks it to rewrite its instructions. Never edit an installed copy of the skill.
 
 ## List and remove
 
@@ -128,12 +131,14 @@ Shared step 9. Each needs its own yes:
 - **Commander:** ask it first with `openbot.send_message`, then `openbot.delete_agent` {agentIds: [agentId]}. Its chats, threads and files go with it, and nothing brings them back.
 - **Section:** `openbot.delete_section` {sectionId}. Bots in it stay.
 - **Skill:** `openbot.uninstall_skill` {skillId, agentId} per bot of the record. The copy in the shared library stays; the user removes it in OpenBot.
+- **The skill on yourself**, if it is still there: `openbot.uninstall_skill` {skillId}.
 - **Connection:** only if the record holds it: `openbot.remove_mcp_server` {name: "allye"}. Say first that every bot loses it.
+- **The setup folder** `<S>` in your workspace, with the downloaded release. It holds the record, so it goes last, when nothing else of the record is left. Check that it is a real folder and no link.
 
 ## What is not checked
 
 - Release tags are trusted as published. The archive is compared with the commit of its tag, but no signature is checked.
-- The comparison sees only the small fields of Step 1, not descriptions or instructions of bots. Memory is not read, so it is not compared; the setup makes no memory call.
+- The comparison sees only the small fields of Step 1, not instructions, chats, folders or a text after its first 300 characters. Memory is not read, so it is not compared; the setup makes no memory call.
 - Two setups that start in the same second can both create a Commander.
 - Helpers on their own model were observed only with Claude. Other providers are not proved.
 

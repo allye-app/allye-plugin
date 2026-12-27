@@ -270,6 +270,18 @@ test("leftover: approved package folders may go; a link out of them, a nested re
   keeps(c.ask({}, "--allow", "node_modules"), "outside-link");
 });
 
+test("leftover: only log.md may have later lines in the saved copy", (t) => {
+  const c = copy(t), log = join(c.at, ".allye/missions/aly-1/log.md"), twin = join(c.saved, "log.md");
+  put(log, "one\ntwo\n");
+  put(twin, "one\ntwo\nthree\n");
+  assert.equal(c.ask().exit, 0, "appended after the copy");
+  for (const [name, text] of [["shorter", "one\n"], ["different", "one\nTWO\nthree\n"], ["empty", ""]]) { put(twin, text); keeps(c.ask(), "log"); assert.ok(name); }
+  put(twin, "one\ntwo\n"); put(join(c.saved, "crew/watcher.md"), "ok and more");
+  const r = c.ask();
+  keeps(r, "log");
+  assert.deepEqual(r.reasons[0].paths, [".allye/missions/aly-1/crew/watcher.md"]);
+});
+
 test("leftover: keep when a folder cannot be read", { skip: process.getuid?.() === 0 }, (t) => {
   const c = copy(t);
   mkdirSync(join(c.at, "node_modules/closed"), { recursive: true }); chmodSync(join(c.at, "node_modules/closed"), 0);
@@ -336,7 +348,7 @@ test("leftover: commits are full lowercase ids only", (t) => {
 const rules = readFileSync(join(root, "skills/bridge/references/parallel.md"), "utf8");
 for (const [name, ...texts] of [
   ["BR-06 a branch and a copy each, the user's checkout stays", "never change the user's own checkout", "copies/<KEY>/<repository>", "worktree add --no-track -b <branch>", "core.hooksPath=/dev/null", "No stash, no change to the git config"],
-  ["R-02 a resumed spec goes on with its own claim", "`exists` for your own key", "take its id and copy from `running list`", "No second claim and no second copy"],
+  ["R-02 a resumed spec goes on with its own claim", "`exists` for your own key", "take its id and copy from `running list`", "No second claim and no second copy", "first read `<W>/threads.md`", "another thread of this spec may still be live: show it and ask before you go on"],
   ["R-03 the log is copied last", "cp -a <M>/. <W>/missions/<KEY>/", "the last write before `leftover`", "Later journal lines go to the saved log"],
   ["R-12 release frees the place, and an overlap waits for it", "`running release --key <KEY> --id <id>`, also if the copy stays", "waits until the other is released"],
   ["R-08 planned paths", "from the root of the repository, without `app:`"],
