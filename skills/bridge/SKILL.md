@@ -63,7 +63,7 @@ Before every mode:
 
 ## Output
 
-At the end or on a block, return:
+At the end or on a block:
 
 ```yaml
 role: mothership

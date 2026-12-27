@@ -67,7 +67,7 @@ To the user, use only the shown names, with the job the first time. `base-review
 8. **Prepare.**
    1. `git fetch`. Base moved: `git merge`, never rebase; new mission base. Repeat 7.1 to 7.4, with `--old-base <old base>` on every later `lane`. Conflict: abort, `blocked`. Record a failed fetch.
    2. Pages: Navigator, phase `stage`, does the docs task, pages only in `<M>/docs/`. `check scan <pages>`; record each sha256. It changed repository files: 7.1 to 7.4 again. No pages: step 7 did the docs task.
-   3. `check lane` again. `check scan --repo <repo> --base <base>`. README, AGENTS, CLAUDE or `docs/` pages changed: `node <plugin>/install/docs-check.mjs --root <repo> <changed Markdown files>` (none: skip; a `docs/` file deleted or renamed: no list). New finding: step 11. One the base has: a risk. Other errors: `blocked`.
+   3. `check lane` again. `check scan --repo <repo> --base <base>`. README, AGENTS, CLAUDE or `docs/` changed: `node <plugin>/install/docs-check.mjs --root <repo> <existing changed Markdown files>` (none: skip; a `docs/` file gone: also run without files). New finding: step 11. One the base has: a risk. Other errors: `blocked`.
    4. `check since --repo <repo> --from <base> --started <time>`. `baseReview` true in any `since`: record it and follow `base-review.md` for every review and resumed conversation. The Builder edits the changed folder; nobody reviews there.
 9. **Final reviews**, phase `final`, parallel, whole change. Security (in Small the Reviewer) also reads the staged pages for secrets and hidden text, and decides which scan findings are real. The spec names no pages: the Reviewer checks its reason against the change.
 10. **Wait for all results.** Save them as `<M>/crew/watcher.md` and `shield.md`.
