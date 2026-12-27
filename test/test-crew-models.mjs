@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -474,6 +474,290 @@ test("what the harness cannot set is said, not claimed", (t) => {
   assert.match(m.roles.builder.warning, /may run another/);
 });
 
+// --- the user's setup: words, all, one harness ----------------------------------
+
+const models = (m) => ({ version: 1, models: m });
+const got = (r, ...names) => names.map((n) => `${r.roles[n].model.split("/").pop()} ${r.roles[n].effort} ${r.roles[n].from}`);
+
+test("the words of a choice, in the file and in --set", (t) => {
+  for (const [word, want] of [["current", "claude-sonnet-5-6 high user"], ["recommended", "claude-opus-5-6 high recommended"],
+    ["strong", "claude-opus-5-6 high user"], ["balanced", "claude-sonnet-5-6 high user"], ["fast", "claude-haiku-5-5 high user"]]) {
+    assert.deepEqual(got(run(t, { available: A, user: roles({ security: word }) }), "security"), [want], word);
+    assert.deepEqual(got(run(t, { available: A, set: [`security=${word}`] }), "security"), [want], word);
+    assert.deepEqual(got(run(t, { available: A, set: [`security=${word}:max`] }), "security"), [want.replace("high", "max")], word);
+  }
+  for (const word of ["current", "recommended"])
+    assert.deepEqual(got(run(t, { available: A, user: roles({ security: { model: word, effort: "max" } }) }), "security"), [word === "current" ? "claude-sonnet-5-6 max user" : "claude-opus-5-6 max recommended"]);
+  // As a model, a strength is a name like any other.
+  assert.equal(run(t, { user: roles({ builder: { model: "strong" } }) }).roles.builder.model, "strong");
+});
+
+test("a project file has no words, no all and no harnesses", (t) => {
+  for (const word of ["current", "recommended", "strong"])
+    refused(t, { available: A, project: roles({ builder: word }) }, "builder", /project choice .*ignored/);
+  for (const project of [models({ all: A[0] }), models({ harnesses: { codex: { all: A[0] } } })]) {
+    const r = run(t, { available: A, project });
+    assert.equal(r.roles.builder.from, "recommended"); assert.match(r.warnings.join(), /another shape/);
+  }
+});
+
+test("current: every role on the model of the conversation, without questions or company warnings", (t) => {
+  const r = run(t, { harness: "claude-code", current: "claude-opus-5-6", user: models({ all: "current" }) });
+  for (const [n, v] of Object.entries(r.roles)) {
+    assert.deepEqual([v.model, v.from, v.warning], ["claude-opus-5-6", "user", undefined], n);
+    if (n !== "coordinator") assert.deepEqual([v.pass, v.agent], ["opus", "crew"], n);
+  }
+  assert.equal(r.questions, undefined);
+  assert.doesNotMatch(r.lines.join("\n"), /main conversation/);
+  assert.deepEqual(r.roles.builder.up, { why: "the user fixed the model" });
+  // Without a family alias, nothing is passed.
+  const other = run(t, { harness: "claude-code", current: "z-ai/glm-5.3", available: ["x/y"], set: ["all=current"] });
+  for (const [n, v] of Object.entries(other.roles)) if (n !== "coordinator") {
+    assert.deepEqual([v.model, v.from, v.pass, v.agent], ["z-ai/glm-5.3", "user", undefined, "general"], n);
+    assert.doesNotMatch(v.warning, /company|list|alias|route/, n);
+  }
+  assert.equal(other.questions, undefined);
+  const bare = run(t, { harness: "omp", current: "local-model", set: ["builder=current"] });
+  assert.deepEqual([bare.roles.builder.pass, bare.roles.builder.warning], ["local-model", undefined]);
+});
+
+test("the user fixed the model: by a model, a strength or current, not by recommended or an effort", (t) => {
+  for (const [choice, isFixed] of [[A[2], true], ["fast", true], ["current", true], ["recommended", false], [":high", false], ["recommended:high", false]]) {
+    assert.equal(run(t, { available: A, set: [`builder=${choice}`] }).roles.builder.up.why === "the user fixed the model", isFixed, choice);
+  }
+  assert.equal(run(t, { available: A, user: roles({ builder: A[2] }), set: ["builder=recommended"] }).roles.builder.up.model, A[0]);
+});
+
+test("places, from weakest to strongest", (t) => {
+  const M = (n) => `anthropic/m-${n}`, file = { all: M(1), roles: { builder: M(2) }, harnesses: { codex: { all: M(3), roles: { builder: M(4) } }, omp: { all: M(9) } } };
+  const at = (user, set) => { const r = run(t, { user: models(user), set }); return [r.roles.builder.model, r.roles.planner.model]; };
+  assert.deepEqual(at({ all: file.all }), [M(1), M(1)]);
+  assert.deepEqual(at({ all: file.all, roles: file.roles }), [M(2), M(1)]);
+  assert.deepEqual(at({ ...file, harnesses: { codex: { all: M(3) } } }), [M(3), M(3)], "the all of a harness wins over a general role");
+  assert.deepEqual(at(file), [M(4), M(3)]);
+  assert.deepEqual(at(file, [`all=${M(5)}`]), [M(5), M(5)], "the conversation wins over the whole file");
+  assert.deepEqual(at(file, [`builder=${M(6)}`, `all=${M(5)}`]), [M(6), M(5)]);
+  assert.equal(run(t, { harness: "omp", user: models(file) }).roles.builder.model, M(9), "each harness has its own");
+  assert.equal(run(t, { harness: "claude-code", user: models(file) }).roles.builder.model, M(2));
+});
+
+test("places join by field: the model or strength is one, the effort another", (t) => {
+  const one = (user, set) => got(run(t, { available: A, user: models(user), set }), "builder")[0];
+  assert.equal(one({ all: { model: A[0], effort: "max" }, roles: { builder: { effort: "low" } } }), "claude-opus-5-6 low user");
+  assert.equal(one({ all: { model: A[0], effort: "max" }, roles: { builder: "fast" } }), "claude-haiku-5-5 max user");
+  assert.equal(one({ all: "fast", roles: { builder: A[0] } }), "claude-opus-5-6 medium user");
+  assert.equal(one({ roles: { builder: { model: A[0], effort: "low" } } }, ["builder=fast"]), "claude-haiku-5-5 low user", "a said strength wins over a model in the file");
+  assert.equal(one({ all: { model: A[0], effort: "max" }, roles: { builder: "recommended" } }), "claude-sonnet-5-6 medium recommended");
+  assert.equal(one({ all: { model: A[0], effort: "max" }, roles: { builder: { model: "recommended", effort: "low" } } }), "claude-sonnet-5-6 low recommended");
+  assert.equal(one({ all: { model: A[0], effort: "max" } }, ["builder=recommended"]), "claude-sonnet-5-6 medium recommended");
+  // `recommended` is no choice of the user, so the project file counts again.
+  assert.equal(run(t, { available: A, user: roles({ builder: A[2] }), project: roles({ builder: A[0] }), set: ["builder=recommended"] }).roles.builder.from, "project");
+});
+
+test("in each place a classic name uses the one of its row", (t) => {
+  const r = run(t, { available: A, user: models({ all: "current", roles: { security: "strong" }, harnesses: { codex: { roles: { builder: A[0], pilot: A[2] } } } }), set: ["reviewer=fast"] });
+  assert.deepEqual(got(r, "shield", "copilot", "pilot", "medic", "recon"), ["claude-opus-5-6 high user", "claude-opus-5-6 medium user", "claude-haiku-5-5 medium user", "claude-haiku-5-5 medium user", "claude-sonnet-5-6 medium user"]);
+});
+
+test("a weaker choice for a protected role is used, with a warning", (t) => {
+  const WEAK = /weaker than recommended for this role; your choice is used/, one = (o, name) => run(t, { available: A, ...o }).roles[name];
+  for (const [name, choice] of [["planner", A[1]], ["security", A[2]], ["shield", "fast"], ["reviewer", ":low"], ["copilot", A[2]], ["security", "current"]]) {
+    const v = one({ set: [`${name}=${choice}`] }, name);
+    assert.match(v.warning ?? "", WEAK, `${name} ${choice}`);
+    if (choice !== ":low") assert.equal(v.from, "user");
+  }
+  assert.match(one({ user: models({ all: "fast" }) }, "watcher").warning, WEAK);
+  const claude = { harness: "claude-code", current: "claude-opus-5-6", available: undefined };
+  assert.match(one({ ...claude, set: ["security=haiku"] }, "security").warning, WEAK);
+  assert.equal(one({ ...claude, current: "claude-opus-5-5", set: ["security=opus"] }, "security").warning, undefined);
+  for (const [name, choice] of [["security", A[0]], ["reviewer", A[1]], ["reviewer", "strong:high"], ["builder", "fast:low"], ["pilot", A[2]], ["security", "recommended"]])
+    assert.doesNotMatch(one({ set: [`${name}=${choice}`] }, name).warning ?? "", WEAK, `${name} ${choice}`);
+  assert.doesNotMatch(one({ set: ["security=anthropic/claude-new-9"] }, "security").warning, WEAK, "a model without a rank");
+});
+
+test("a broken place in the user file is named, never its content", (t) => {
+  const dir = temp(t), MARK = "MARKER-7d1";
+  for (const [m, want] of [
+    [{ [MARK]: 1 }, /models: an unknown key/],
+    [{ all: `${MARK} spaced` }, /models\.all\.model/],
+    [{ all: { effort: MARK } }, /models\.all\.effort/],
+    [{ harnesses: [MARK] }, /models\.harnesses has another shape/],
+    [{ harnesses: { codex: {}, [MARK]: {} } }, /entry 2 of models\.harnesses: an unknown harness/],
+    [{ harnesses: { constructor: {} } }, /entry 1 of models\.harnesses: an unknown harness/],
+    [{ harnesses: { omp: { [MARK]: 1 } } }, /models\.harnesses\.omp: an unknown key/],
+    [{ harnesses: { omp: { harnesses: {} } } }, /models\.harnesses\.omp: an unknown key/],
+    [{ harnesses: { omp: MARK } }, /models\.harnesses\.omp has another shape/],
+    [{ harnesses: { omp: { roles: { [MARK]: "x" } } } }, /entry 1 of models\.harnesses\.omp\.roles: an unknown role/],
+    [{ harnesses: { omp: { roles: { builder: { strength: MARK } } } } }, /models\.harnesses\.omp\.roles\.builder\.strength/],
+  ]) {
+    const content = JSON.stringify(models(m)), file = write(dir, "user.json", content);
+    for (const extra of [[], ["--set", "all=current", "--save", "here"]]) {
+      const r = cli(["--harness", "codex", "--current", A[0], "--user", file, ...extra]);
+      assert.equal(r.status, 2, content); assert.match(r.stderr, want); assert.equal(r.stdout, ""); assert.doesNotMatch(r.stderr, /MARKER/);
+      assert.equal(readFileSync(file, "utf8"), content);
+    }
+  }
+});
+
+test("one line tells what is saved, per place", (t) => {
+  const user = models({ all: "current", roles: { security: "strong", builder: { model: "opus", effort: "high" }, searches: { effort: "low" } }, harnesses: { codex: { all: "openai/gpt-6.2-sol", roles: { security: "recommended" } } } });
+  assert.deepEqual(run(t, { user }).lines.filter((l) => l.startsWith("saved")),
+    ["saved choices: everywhere: all = current, security = strong, builder = opus (high), searches = effort low; codex: all = openai/gpt-6.2-sol, security = recommended"]);
+  assert.doesNotMatch(run(t, { user: models({}), set: ["all=current"] }).stdout, /saved choices/);
+});
+
+// --- saving ---------------------------------------------------------------------
+
+/** Saves into a file made from a plain value, or not made yet. */
+function keep(t, before, set, where = "here", { harness = "codex", path = join(temp(t), "bridge.json") } = {}) {
+  if (before !== undefined) writeFileSync(path, typeof before === "string" ? before : JSON.stringify(before));
+  const r = cli(["--harness", harness, "--current", A[1], "--user", path, ...set.flatMap((s) => ["--set", s]), "--save", where]);
+  return { status: r.status, stderr: r.stderr, path, ...(r.status === 0 && { ...JSON.parse(r.stdout), after: JSON.parse(readFileSync(path, "utf8")) }) };
+}
+
+const SETUP = models({ all: "fast", roles: { security: "opus", shield: "haiku", builder: { model: "opus", effort: "high" } },
+  harnesses: { omp: { roles: { security: "fast", medic: "strong" } }, codex: { all: "fast", roles: { builder: { model: "opus" } } } } });
+/** Every entry of a file, by its place and name. */
+const entries = ({ models: m = {} }) => Object.fromEntries([["everywhere", m], ...Object.entries(m.harnesses ?? {})]
+  .flatMap(([id, p]) => [...("all" in p ? [["all", p.all]] : []), ...Object.entries(p.roles ?? {})].map(([n, e]) => [`${id} ${n}`, e])));
+
+test("all=current keeps the saved exceptions and says that they still win", (t) => {
+  const everywhere = keep(t, SETUP, ["all=current"], "everywhere");
+  assert.deepEqual(everywhere.after, models({ ...SETUP.models, all: "current" }));
+  assert.deepEqual(everywhere.saved, ["everywhere: all: fast → current"]);
+  assert.equal(everywhere.stillApply, "other saved choices still win over this: everywhere: security = opus, shield = haiku, builder = opus (high); omp: security = fast, medic = strong; codex: all = fast, builder = opus");
+  assert.ok(everywhere.lines.includes(everywhere.stillApply));
+  assert.match(everywhere.checks.join(" "), /With `stillApply`, show it and ask.*drop none without a yes/);
+  // The roles are those of the next conversation, with the exceptions.
+  assert.deepEqual([everywhere.roles.builder.model, everywhere.lines.at(-1).startsWith("To change")], ["opus", true]);
+  assert.deepEqual(everywhere.roles, JSON.parse(cli(["--harness", "codex", "--current", A[1], "--user", everywhere.path]).stdout).roles);
+  const here = keep(t, SETUP, ["all=current"]);
+  assert.deepEqual(here.after.models, { ...SETUP.models, harnesses: { ...SETUP.models.harnesses, codex: { all: "current", roles: { builder: { model: "opus" } } } } });
+  assert.equal(here.stillApply, "other saved choices still win over this: codex: builder = opus");
+  assert.deepEqual([here.roles.builder.model, here.roles.planner.model], ["opus", A[1]]);
+});
+
+test("a role saved everywhere names the entries that win over it: classic names and other tools", (t) => {
+  const still = (before, set, where = "everywhere") => keep(t, before, set, where).stillApply?.replace("other saved choices still win over this: ", "");
+  assert.equal(still(SETUP, ["security=strong"]), "everywhere: shield = haiku; omp: security = fast; codex: all = fast");
+  assert.equal(still(SETUP, ["builder=haiku"]), "codex: builder = opus", "its own role entry is named, not the all below it");
+  assert.equal(still(SETUP, ["shield=strong"]), "omp: security = fast; codex: all = fast", "the row of another tool wins over a classic name");
+  assert.equal(still(roles({ pilot: { effort: "low" } }), ["builder=opus"]), "everywhere: pilot = effort low", "it hides the row's model too");
+  // The same value, another field, a weaker place or an entry said in the same call is no exception.
+  assert.equal(still(roles({ shield: "opus", builder: { effort: "low" } }), ["all=opus"]), undefined);
+  assert.equal(still(SETUP, ["security=strong"], "here"), undefined);
+  assert.equal(still(roles({ security: "opus", builder: "opus" }), ["all=current", "security=strong", "builder=fast"]), undefined);
+  assert.equal(still(models({ all: "opus" }), ["all=opus", "security=:max"]), undefined);
+  assert.equal(still(roles({ security: { effort: "low" } }), ["all=:high", "security=opus"]), "everywhere: security = opus (low)", "the effort it already had wins over the said one");
+});
+
+test("an entry that --set does not name is never changed", (t) => {
+  const files = [SETUP, models({ roles: { pilot: {}, builder: { effort: "low" }, shield: { model: "strong" } }, harnesses: { omp: {}, codex: { all: "recommended", roles: { security: "recommended" } } } })];
+  for (const file of files) for (const set of [["all=current"], ["all=recommended"], ["all=:high", "pilot=opus"], ["security=recommended"], ["builder=opus:max"], ["shield=recommended"]])
+    for (const where of ["here", "everywhere"]) {
+      const named = set.map((s) => `${where === "here" ? "codex" : where} ${s.split("=")[0]}`), { after } = keep(t, file, set, where);
+      const others = (data) => Object.fromEntries(Object.entries(entries(data)).filter(([k]) => !named.includes(k)));
+      assert.equal(JSON.stringify(others(after)), JSON.stringify(others(file)), `${set} ${where}`);
+      assert.equal(readdirSync(dirname(keep(t, file, set, where).path)).length, 1);
+    }
+});
+
+test("save joins the fields of the entry it names", (t) => {
+  const one = (before, set, where = "everywhere") => keep(t, before, set, where).after;
+  assert.deepEqual(one(roles({ builder: { model: "opus", effort: "high" } }), ["builder=fast"]), roles({ builder: { strength: "fast", effort: "high" } }));
+  assert.deepEqual(one(roles({ builder: "opus" }), ["builder=:low"]), roles({ builder: { model: "opus", effort: "low" } }));
+  assert.deepEqual(one(roles({ builder: "opus" }), ["pilot=:high"]), roles({ builder: "opus", pilot: { model: "opus", effort: "high" } }), "a classic name keeps the model it had from its row");
+  assert.deepEqual(one(models({ all: "fast", roles: { builder: "recommended" } }), ["builder=opus"]), models({ all: "fast", roles: { builder: "opus" } }));
+  const cleared = keep(t, models({ all: { effort: "low" }, roles: { security: "recommended" } }), ["security=opus"], "everywhere");
+  assert.equal(cleared.roles.security.effort, "low", "shown as the file now gives it");
+  assert.equal(one({ models: { roles: { pilot: "opus" } } }, ["builder=:high"]).version, undefined, "a file without a version keeps it so");
+  assert.deepEqual(one(undefined, ["all=current", "builder=opus:high"], "here"), models({ harnesses: { codex: { all: "current", roles: { builder: { model: "opus", effort: "high" } } } } }));
+});
+
+test("save recommended: its own entry goes, and the word stays only where a weaker place says something", (t) => {
+  const before = models({ all: "current", roles: { security: "opus" }, harnesses: { codex: { all: "fast", roles: { security: "opus" } } } });
+  const after = (file, set, where) => keep(t, file, set, where).after;
+  assert.deepEqual(after(before, ["security=recommended"]).models.harnesses, { codex: { all: "fast", roles: { security: "recommended" } } });
+  assert.deepEqual(after(before, ["all=recommended"]).models.harnesses, { codex: { all: "recommended", roles: { security: "opus" } } });
+  const all = keep(t, before, ["all=recommended"], "everywhere");
+  assert.deepEqual(all.after, models({ roles: before.models.roles, harnesses: before.models.harnesses }));
+  assert.match(all.stillApply, /: everywhere: security = opus; codex: all = fast, security = opus$/);
+  // Each is dropped by its own --set.
+  const role = keep(t, undefined, ["security=recommended"], "everywhere", { path: all.path });
+  assert.deepEqual(role.after, models({ harnesses: before.models.harnesses }));
+  const last = keep(t, undefined, ["all=recommended", "security=recommended"], "here", { path: all.path });
+  assert.deepEqual([last.after, last.stillApply], [{ version: 1 }, undefined], "empty objects are removed");
+  assert.deepEqual(after(roles({ security: "opus" }), ["shield=recommended"], "everywhere"), roles({ security: "opus", shield: "recommended" }));
+  assert.deepEqual(after(roles({ shield: "opus" }), ["security=recommended"]).models.harnesses, { codex: { roles: { security: "recommended" } } }, "shield uses the entry of security here");
+  assert.deepEqual(after(models({ all: "opus", roles: { security: "recommended" } }), ["shield=recommended:max"], "everywhere").models.roles.shield, { model: "recommended", effort: "max" });
+  assert.deepEqual(after(models({ all: "opus" }), ["security=recommended:max"], "everywhere").models.roles, { security: { model: "recommended", effort: "max" } });
+  assert.deepEqual(after(roles({ security: "opus" }), ["security=recommended:max"], "everywhere"), roles({ security: { effort: "max" } }));
+});
+
+test("an exception is dropped by giving its role the choice of all", (t) => {
+  const { path } = keep(t, models({ roles: { security: "opus" } }), ["all=current"], "everywhere");
+  const r = keep(t, undefined, ["security=current"], "everywhere", { path });
+  assert.deepEqual([r.roles.security.model, r.stillApply], [A[1], undefined]);
+  assert.equal(keep(t, undefined, ["all=current"], "everywhere", { path }).stillApply, undefined);
+});
+
+test("nothing is written without --save or when nothing changes", (t) => {
+  const dir = temp(t), content = '{"version":1,  "models":{"roles":{"security":{"model":"opus"}}}}', file = write(dir, "u.json", content), stat = () => { const s = statSync(file); return [s.ino, s.mtimeMs]; }, was = stat();
+  assert.equal(cli(["--harness", "codex", "--current", A[1], "--user", file, "--set", "all=current"]).status, 0);
+  assert.equal(cli(["--harness", "codex", "--current", A[1], "--user", join(dir, "no/u.json"), "--set", "all=current"]).status, 0);
+  assert.deepEqual(keep(t, undefined, ["security=opus"], "everywhere", { path: file }).saved, ["nothing changed"]);
+  assert.deepEqual(stat(), was); assert.equal(readFileSync(file, "utf8"), content);
+  const none = cli(["--harness", "codex", "--current", A[1], "--user", join(dir, "no/u.json"), "--set", "all=recommended", "--save", "here"]);
+  assert.deepEqual(JSON.parse(none.stdout).saved, ["nothing changed"]);
+  assert.deepEqual(readdirSync(dir), ["u.json"]);
+});
+
+test("save makes a private folder and file, keeps the mode of an existing one and leaves no other file", (t) => {
+  const dir = temp(t), path = join(dir, "config/allye/bridge.json"), mode = (p) => (statSync(p).mode & 0o777).toString(8);
+  const umask = process.umask(0o022);
+  t.after(() => process.umask(umask));
+  assert.equal(keep(t, undefined, ["all=current"], "here", { path }).status, 0);
+  assert.deepEqual([mode(dirname(path)), mode(path)], ["700", "600"]);
+  chmodSync(path, 0o664);
+  assert.equal(keep(t, undefined, ["all=fast"], "here", { path }).status, 0);
+  assert.equal(mode(path), "664");
+  assert.deepEqual(readdirSync(dirname(path)), ["bridge.json"]);
+});
+
+test("save writes the real file behind a link, and nothing through a link to nothing", (t) => {
+  const dir = temp(t), real = write(dir, "real/r.json", models({})), link = join(dir, "bridge.json"), lost = join(dir, "lost.json");
+  symlinkSync(real, link); symlinkSync(join(dir, "none.json"), lost);
+  assert.equal(keep(t, undefined, ["all=current"], "everywhere", { path: link }).status, 0);
+  assert.ok(lstatSync(link).isSymbolicLink());
+  assert.deepEqual(JSON.parse(readFileSync(real, "utf8")), models({ all: "current" }));
+  assert.deepEqual([keep(t, undefined, ["all=current"], "here", { path: lost }).status, existsSync(join(dir, "none.json"))], [2, false]);
+});
+
+test("save is refused inside a repository, also for a file that does not exist yet, and for a broken file", (t) => {
+  const repo = temp(t), home = temp(t);
+  mkdirSync(join(repo, ".git")); mkdirSync(join(repo, "config"));
+  symlinkSync(join(repo, "config"), join(home, "xdg"));
+  symlinkSync(home, join(repo, "out"));
+  const there = write(repo, "config/there.json", models({})), content = readFileSync(there, "utf8");
+  for (const path of [there, join(home, "xdg/there.json"), join(repo, "config/allye/new.json"), join(home, "xdg/allye/new.json"), join(repo, "out/new.json")]) {
+    const r = keep(t, undefined, ["all=current"], "here", { path });
+    assert.equal(r.status, 2, path); assert.match(r.stderr, /inside a repository/);
+  }
+  assert.equal(readFileSync(there, "utf8"), content);
+  assert.deepEqual([readdirSync(join(repo, "config")), readdirSync(home)], [["there.json"], ["xdg"]]);
+  const broken = keep(t, '{"models": MARKER', ["all=current"]);
+  assert.equal(broken.status, 2); assert.equal(readFileSync(broken.path, "utf8"), '{"models": MARKER');
+});
+
+test("--save needs a place, --user and --set, and nothing is saved when the run fails", (t) => {
+  const user = join(temp(t), "u.json"), base = ["--harness", "codex", "--current", A[0]];
+  for (const args of [["--set", "all=current", "--save", "here"], ["--user", user, "--save", "here"], ["--user", user, "--set", "all=current", "--save", "there"], ["--user", user, "--set", "all=current", "--save"],
+    ["--user", user, "--set", "all=current", "--save", "here", "--project", "/no/such/file"], ["--user", user, "--set", "tester=x", "--save", "here"]]) {
+    const r = cli([...base, ...args]);
+    assert.equal(r.status, 2, args.join(" ")); assert.equal(r.stdout, ""); assert.equal(existsSync(user), false);
+  }
+});
+
 // --- packages ----------------------------------------------------------------
 
 test("the npm packages carry the table and the resolver", () => {
@@ -640,6 +924,7 @@ test("the output says how to change a model and how to list them", (t) => {
   const r = run(t, { user: roles({}) });
   assert.match(r.lines.at(-1), /To change a model, say which role uses which, or write it in .*user\.json/);
   assert.match(r.checks.join(" "), /`codex debug models`.*resolve again with --available/);
-  assert.match(r.checks.join(" "), /--set <role>=<model>\[:<effort>\].*--available takes the list/s);
+  assert.match(r.lines.at(-1), /say "always" to keep a choice/);
+  assert.match(r.checks.join(" "), /--set <role\|all>=<choice>\[:<effort>\].*--available takes the list.*--save only when the user asked to keep a choice/s);
   assert.doesNotMatch(run(t, { available: A }).checks.join(" "), /resolve again with --available/);
 });

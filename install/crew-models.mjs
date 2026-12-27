@@ -2,19 +2,22 @@
 // crew-models: one model and effort per Bridge role, from the models the user already has.
 // Order per role: the user, then the project file, then the table's recommendation, then the current model.
 // It never changes company or route by itself. It reads only the files it is given and opens no connection.
+// Only --save writes, and only the user file: the --set choices, so that they hold in the next conversation too.
 // Exit: 0 answer, 2 wrong usage or a user file that is broken or refused.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const USAGE = "usage: crew-models.mjs --harness <id> --current <route/company/model> [--available <file|->] [--project <file|->] [--user <file>] [--set <role>=<model>[:<effort>]]... [--remapped-aliases] [--classic]";
+const USAGE = "usage: crew-models.mjs --harness <id> --current <route/company/model> [--available <file|->] [--project <file|->] [--user <file>] [--set <role|all>=<choice>[:<effort>]]... [--save <here|everywhere>] [--remapped-aliases] [--classic]";
 const load = (name) => { try { return JSON.parse(readFileSync(new URL(`../crew/${name}.json`, import.meta.url), "utf8")); } catch { return {}; } };
 const TABLE = load("models"), { harnesses: HARNESSES = {}, askRule } = load("harnesses");
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"], STRENGTHS = ["fast", "balanced", "strong"];
+const CURRENT = "current", RECOMMENDED = "recommended"; // the words of a user choice, besides the strengths
 const ID = /^(?=.{1,200}$)~?[A-Za-z0-9][A-Za-z0-9._:@-]*(\/~?[A-Za-z0-9][A-Za-z0-9._:@-]*)*$/;
 const PROJECT_ID = /^~?[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$/; // the only project text that is ever printed
 const ROLES = Object.keys({ ...TABLE.roles, ...TABLE.classic });
 const rowOf = (role) => (Object.hasOwn(TABLE.classic, role) ? TABLE.classic[role] : role);
+const isProtected = (role) => TABLE.protected.includes(role) || TABLE.protected.includes(rowOf(role));
 const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const onlyKeys = (x, keys) => Object.keys(x).every((k) => keys.includes(k));
 const fail = (say) => { throw Object.assign(new Error(), { say }); };
@@ -126,7 +129,7 @@ function projectChoice(c, role, entry) {
     to = reach(c, e.model);
     if (to.why && c.h.aliases) return ignore(to.why);
   }
-  if (TABLE.protected.includes(role) || TABLE.protected.includes(rowOf(role))) {
+  if (isProtected(role)) {
     const row = TABLE.roles[rowOf(role)];
     if (p && !ranked(p)) return ignore("the table cannot rank that model for a protected role");
     if ([p && ranked(p).strength, e.strength].some((s) => s && weaker(STRENGTHS, s, row.strength))) return ignore("weaker than recommended for a protected role");
@@ -137,6 +140,7 @@ function projectChoice(c, role, entry) {
 
 /** A model the user named is used as written. */
 function userModel(c, model, fileNote) {
+  if (model === CURRENT) return { model: c.current, pass: c.currentPass, from: "user", warnings: [] };
   const p = parse(model), isAlias = !!c.h.families?.includes(model);
   const isCurrent = p.key === c.cur.key || (p.route === null && p.name === c.cur.name && p.suffix === c.cur.suffix);
   const warnings = [];
@@ -157,6 +161,15 @@ function userModel(c, model, fileNote) {
   else if (c.h.way === "per-call") pass = model;
   else pass = isCurrent ? null : "ask";
   return { model, pass, from: "user", warnings };
+}
+
+/** A user choice is never blocked; what the table ranks below the row of a protected role is said. */
+function isWeaker(c, name, user) {
+  if (!isProtected(name)) return false;
+  const row = TABLE.roles[rowOf(name)], { model } = user;
+  const alias = c.aliasOk && model !== c.family && STRENGTHS.find((s) => c.h.aliases[s] === model);
+  const strength = model === undefined ? user.strength : alias || ranked([CURRENT, c.family].includes(model) ? c.cur : parse(model))?.strength;
+  return (!!strength && weaker(STRENGTHS, strength, row.strength)) || (!!user.effort && weaker(EFFORTS, user.effort, row.effort));
 }
 
 /** One role: its output and the causes of its warnings. The coordinator is the main conversation: never dispatched. */
@@ -185,6 +198,8 @@ function role(c, name, user, project, fileNote) {
       if (chosen.why) warnings.push(chosen.why);
     }
   }
+
+  if (isWeaker(c, name, user)) warnings.push("weaker than recommended for this role; your choice is used");
 
   // Effort: what the model offers, then what the harness can set.
   const general = !!c.h.aliases && chosen.pass === null && name !== "coordinator";
@@ -272,37 +287,67 @@ function inRepository(path) {
   }
 }
 
-/** The user file, from outside every repository, by the path as given and by its real path. No file is no choice. */
-function readUser(path) {
+/** The real path of a file to write, which may not exist yet. A link to nothing has none. */
+function realTarget(path) {
+  try { return realpathSync.native(path); } catch (e) {
+    if (e.code !== "ENOENT" || lstatSync(path, { throwIfNoEntry: false })) throw e;
+    return join(realTarget(dirname(path)), basename(path));
+  }
+}
+
+/** The user file, from outside every repository, by the path as given and by its real path. No file is no choice.
+ * Returns its data, its choices per place and, to save, its real path. */
+function readUser(path, save) {
   const given = resolve(path), unreadable = `cannot read the user file ${given}. Which choices should I use?`;
-  let real, text;
-  try { real = realpathSync.native(path); } catch (e) { if (e.code === "ENOENT") return {}; fail(unreadable); }
+  let real, text, isNew = false;
+  try { real = realpathSync.native(path); } catch (e) {
+    if (e.code !== "ENOENT") fail(unreadable);
+    if (!save) return { choices: NONE };
+    try { real = realTarget(path); isNew = true; } catch { fail(unreadable); }
+  }
   if (inRepository(given) || inRepository(real))
     fail(`the user file is refused: it is inside a repository, where a change under review could write it: ${given}. Move it outside, or tell me here which model each role uses?`);
+  if (isNew) return { real, data: { version: 1 }, choices: NONE };
   try {
     const fd = openSync(real, constants.O_RDONLY | constants.O_NONBLOCK);
     try { if (fstatSync(fd).isFile()) text = readFileSync(fd, "utf8"); } finally { closeSync(fd); }
   } catch { fail(unreadable); }
   if (text === undefined) fail(unreadable);
-  // Names and values of this file are never printed, only which entry is wrong.
+  // Names and values of a broken file are never printed, only which entry is wrong.
   const broken = (what) => fail(`the user file ${given}: ${what}. Fix it, or tell me the choice here?`);
   let data;
   try { data = JSON.parse(text); } catch { broken("is not valid JSON"); }
   if (!isObject(data)) broken("is not an object");
   if (!onlyKeys(data, ["version", "models"])) broken("an unknown key");
   if (data.version !== undefined && data.version !== 1) broken("version must be 1");
-  const models = data.models ?? {}, roles = models.roles ?? {};
-  if (!isObject(models) || !onlyKeys(models, ["roles"]) || !isObject(roles)) broken("models.roles has another shape");
-  return Object.fromEntries(Object.entries(roles).map(([name, entry], i) => {
-    if (!ROLES.includes(name)) broken(`entry ${i + 1} of models.roles: an unknown role`);
-    const at = `models.roles.${name}`, e = typeof entry === "string" ? { model: entry } : entry;
-    if (!isObject(e)) broken(`${at} must be a model id or an object`);
+  const entry = (value, at) => {
+    const e = typeof value === "string" ? worded(value) : value;
+    if (!isObject(e)) broken(`${at} must be a model id, a word or an object`);
     if (!onlyKeys(e, ["model", "strength", "effort"])) broken(`${at}: an unknown key`);
     if (e.model !== undefined && !(typeof e.model === "string" && ID.test(e.model))) broken(`${at}.model is not a model id`);
     if (e.strength !== undefined && !STRENGTHS.includes(e.strength)) broken(`${at}.strength is not strong, balanced or fast`);
     if (e.effort !== undefined && !EFFORTS.includes(e.effort)) broken(`${at}.effort is not ${EFFORTS.join(", ")}`);
-    return [name, { ...e, fromFile: e.model !== undefined }];
-  }));
+    return choice(e);
+  };
+  const place = (value, at, keys) => {
+    if (!isObject(value)) broken(`${at} has another shape`);
+    if (!onlyKeys(value, keys)) broken(`${at}: an unknown key`);
+    const roles = value.roles ?? {};
+    if (!isObject(roles)) broken(`${at}.roles has another shape`);
+    return {
+      ...(value.all !== undefined && { all: entry(value.all, `${at}.all`) }),
+      roles: Object.fromEntries(Object.entries(roles).map(([name, e], i) => {
+        if (!ROLES.includes(name)) broken(`entry ${i + 1} of ${at}.roles: an unknown role`);
+        return [name, entry(e, `${at}.roles.${name}`)];
+      })),
+    };
+  };
+  const everywhere = place(data.models ?? {}, "models", ["all", "roles", "harnesses"]), harnesses = data.models?.harnesses ?? {};
+  if (!isObject(harnesses)) broken("models.harnesses has another shape");
+  return { real, data, choices: { ...everywhere, harnesses: Object.fromEntries(Object.entries(harnesses).map(([id, value], i) => {
+    if (!Object.hasOwn(HARNESSES, id)) broken(`entry ${i + 1} of models.harnesses: an unknown harness`);
+    return [id, place(value, `models.harnesses.${id}`, ["all", "roles"])];
+  })) } };
 }
 
 /** The project file's roles. Anything odd is ignored with a fixed warning. */
@@ -320,18 +365,118 @@ function readProject(text) {
   return { roles, warnings };
 }
 
-/** `said` holds the choices from the conversation, as "<role>=<model>[:<effort>]"; they win over the user file. */
+/** `said` holds the choices from the conversation, as "<role|all>=<choice>[:<effort>]"; they win over the user file. */
 function choicesSaid(said) {
-  return Object.fromEntries(said.map((text) => {
+  const { all, ...roles } = Object.fromEntries(said.map((text) => {
     const at = text.indexOf("="), name = text.slice(0, at);
     if (at < 1) fail(USAGE);
-    if (!ROLES.includes(name)) fail("--set names an unknown role");
+    if (name !== "all" && !ROLES.includes(name)) fail("--set names an unknown role");
     let model = text.slice(at + 1), effort;
     const colon = model.lastIndexOf(":");
     if (colon >= 0 && EFFORTS.includes(model.slice(colon + 1))) [model, effort] = [model.slice(0, colon), model.slice(colon + 1)];
-    if (model ? !ID.test(model) : !effort) fail(`--set ${name}: not a plain model id`);
-    return [name, { ...(model && { model, fromFile: false }), ...(effort && { effort }) }];
+    if (model ? !ID.test(model) : !effort) fail(`--set ${name}: not a plain model id or word`);
+    return [name, choice({ ...(model && worded(model)), effort })];
   }));
+  return { ...(all && { all }), roles };
+}
+
+// --- user choices, per place -----------------------------------------------------
+
+/** A choice as its two fields, `which` ({model}, {strength} or the word recommended) and `effort`: places join by a spread.
+ * "recommended" in a field forgets what weaker places say; as a model without an effort it stands for both. */
+const choice = ({ model, strength, effort }) => ({
+  ...(model === RECOMMENDED ? { which: model } : model !== undefined ? { which: { model } } : strength !== undefined && { which: { strength } }),
+  ...(effort !== undefined ? { effort } : model === RECOMMENDED && { effort: RECOMMENDED }),
+});
+const worded = (text) => (STRENGTHS.includes(text) ? { strength: text } : { model: text });
+const NONE = { roles: {}, harnesses: {} };
+/** In one place, a classic name without a choice of its own uses the one of its row. */
+const pick = (from, name) => (Object.hasOwn(from, name) ? from[name] : Object.hasOwn(from, rowOf(name)) ? from[rowOf(name)] : undefined);
+/** The places joined for one role, from the weakest to the strongest. */
+const joined = (places, name) => Object.assign({}, ...places.flatMap((p) => [p?.all, pick(p?.roles ?? {}, name)]));
+const isEmpty = (o) => !o || !Object.keys(o).length;
+const fieldsOf = (e) => e && JSON.stringify([e.which, e.effort]);
+const show = (e) => {
+  if (isEmpty(e)) return "no choice";
+  const which = e.which?.model ?? e.which?.strength ?? e.which;
+  return !which ? `effort ${e.effort}` : !e.effort || e.effort === RECOMMENDED ? which : `${which} (${e.effort})`;
+};
+const inFile = ({ which, effort }) => {
+  const e = which === RECOMMENDED ? { model: which } : which ?? {}, alone = effort === undefined || effort === RECOMMENDED;
+  return which && alone && !STRENGTHS.includes(e.model) ? e.model ?? e.strength : { ...e, ...(!alone && { effort }) };
+};
+const placesOf = (choices) => [["everywhere", choices], ...Object.entries(choices.harnesses)];
+const entriesOf = (place) => [...(place.all ? [["all", place.all]] : []), ...Object.entries(place.roles)];
+const list = (entries) => entries.map(([n, e]) => `${n} = ${show(e)}`).join(", ");
+
+/** Writes the said choices into the user file, each into its own entry and no other.
+ * Returns the choices the file now holds, one line per changed entry, and the entries that still win. */
+function save({ real, data, choices }, said, harness, where, given) {
+  const here = where === "here", id = here ? harness : where, next = structuredClone(choices), saved = [];
+  const place = here ? (next.harnesses[harness] ??= { roles: {} }) : next, was = (here ? choices.harnesses[harness] : choices) ?? NONE;
+  const models = (data.models ??= {}), holder = here ? ((models.harnesses ??= {})[harness] ??= {}) : models;
+  const says = (v) => v !== undefined && v !== RECOMMENDED;
+  for (const name of ["all", ...ROLES]) {
+    const all = name === "all", choiceSaid = all ? said.all : Object.hasOwn(said.roles, name) && said.roles[name];
+    if (!choiceSaid) continue;
+    const row = rowOf(name), old = all ? was.all : Object.hasOwn(was.roles, name) ? was.roles[name] : undefined;
+    // A new entry of a classic name hides its row's, so it starts from that one.
+    const now = { ...(all ? old : pick(was.roles, name)), ...choiceSaid };
+    if (now.effort === RECOMMENDED && now.which !== RECOMMENDED) delete now.effort;
+    if (now.which === RECOMMENDED) {
+      // The word stays only where a weaker entry of the file says something else for a role that uses this one.
+      const users = ROLES.filter((m) => all || m === name || (rowOf(m) === name && !Object.hasOwn(place.roles, m)));
+      const below = [here ? next : NONE, { all: all ? undefined : place.all, roles: {} }];
+      const others = [...users.map((m) => joined(below, m)), ...(row !== name && place.roles[row] ? [place.roles[row]] : [])];
+      if (!others.some((e) => says(e.which) || (now.effort === RECOMMENDED && says(e.effort)))) {
+        delete now.which;
+        if (now.effort === RECOMMENDED) delete now.effort;
+      }
+    }
+    const target = all ? place : place.roles;
+    if (isEmpty(now)) delete target[name]; else target[name] = now;
+    if (fieldsOf(old) === fieldsOf(target[name])) continue;
+    saved.push(`${id}: ${name}: ${show(old)} → ${show(now)}`);
+    const slot = all ? holder : (holder.roles ??= {});
+    if (isEmpty(now)) delete slot[name]; else slot[name] = inFile(now);
+  }
+  const stillApply = winners(next, said, id);
+  if (!saved.length) return { choices, saved: ["nothing changed"], stillApply };
+  const prune = (o, key) => { if (o[key] && isEmpty(o[key])) delete o[key]; };
+  prune(holder, "roles");
+  if (here) { prune(models.harnesses, harness); prune(models, "harnesses"); }
+  prune(data, "models");
+  try { replaceFile(real, `${JSON.stringify(data, null, 2)}\n`); } catch { fail(`cannot write the user file ${given}; nothing is saved`); }
+  return { choices: next, saved, stillApply };
+}
+
+/** The entries that win over what was just saved in place `id` and say something else, as one line. */
+function winners(choices, said, id) {
+  const found = placesOf(choices).filter(([at]) => id === "everywhere" || at === id).map(([at, place]) => {
+    const same = at === id;
+    const differs = (e, c, hides) => ["which", "effort"].some((f) => c?.[f] !== undefined && fieldsOf({ which: e[f] }) !== fieldsOf({ which: c[f] }) && (e[f] !== undefined || (hides && c[f] !== RECOMMENDED)));
+    return [at, entriesOf(place).filter(([n, e]) => {
+      if (n === "all") return !same && (differs(e, said.all) || Object.entries(said.roles).some(([s, c]) => {
+        const own = pick(place.roles, s) ?? {}; // the harness's own entry for that role is named instead
+        return differs(e, Object.fromEntries(Object.entries(c).filter(([f]) => own[f] === undefined)));
+      }));
+      // An entry of a classic name hides its row's in the same place, also in the field it does not say.
+      return differs(e, joined([said], n)) || (same && differs(e, pick(said.roles, n), true))
+        || (!same && Object.entries(said.roles).some(([s, c]) => rowOf(s) === n && !Object.hasOwn(place.roles, s) && differs(e, c)));
+    })];
+  }).filter(([, entries]) => entries.length);
+  return found.length ? `other saved choices still win over this: ${found.map(([at, entries]) => `${at}: ${list(entries)}`).join("; ")}` : undefined;
+}
+
+/** By a file beside it and a rename, so a reader never sees half of it. */
+function replaceFile(path, content) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const mode = (statSync(path, { throwIfNoEntry: false })?.mode ?? 0o600) & 0o777, beside = `${path}.${process.pid}.tmp`;
+  const fd = openSync(beside, "wx", 0o600);
+  try {
+    try { writeFileSync(fd, content); fchmodSync(fd, mode); } finally { closeSync(fd); }
+    renameSync(beside, path);
+  } catch (e) { unlinkSync(beside); throw e; }
 }
 
 function main(argv) {
@@ -342,10 +487,11 @@ function main(argv) {
     if (flag === "--remapped-aliases") { remapped = true; continue; }
     if (flag === "--classic") { classic = true; continue; }
     const value = argv[++i], key = flag.slice(2);
-    if (!/^--(harness|current|available|project|user|set)$/.test(flag) || value === undefined || Object.hasOwn(opt, key)) fail(USAGE);
+    if (!/^--(harness|current|available|project|user|set|save)$/.test(flag) || value === undefined || Object.hasOwn(opt, key)) fail(USAGE);
     if (key === "set") set.push(value); else opt[key] = value;
   }
   if (!opt.harness || !opt.current || (opt.available === "-" && opt.project === "-")) fail(USAGE);
+  if (opt.save !== undefined && !(["here", "everywhere"].includes(opt.save) && opt.user !== undefined && set.length)) fail("--save is here or everywhere, with --user and at least one --set");
   if (TABLE.plugin !== "allye") fail("the tables beside this script are not Allye's");
   if (!Object.hasOwn(HARNESSES, opt.harness)) fail(`unknown harness; one of ${Object.keys(HARNESSES).join(", ")}`);
   opt.current = opt.current.replace(/\[\d+[km]\]$/i, ""); // a context size marker is not part of the id
@@ -355,16 +501,19 @@ function main(argv) {
     try { return readFileSync(from === "-" ? 0 : from, "utf8"); } catch { return fail(`cannot read the ${what}`); }
   };
   const c = context({ harness: opt.harness, current: opt.current, available: read(opt.available, "list of models")?.split("\n"), remapped });
-  const file = opt.user === undefined ? {} : readUser(opt.user), said = choicesSaid(set);
-  const project = readProject(read(opt.project, "project file"));
+  const asked = choicesSaid(set), project = readProject(read(opt.project, "project file"));
+  const file = opt.user === undefined ? { choices: NONE } : readUser(opt.user, opt.save !== undefined);
   const note = opt.user === undefined ? "" : ` (chosen in ${resolve(opt.user)})`;
+  // Last, when nothing else can stop the run. What is saved is then resolved from the file.
+  const { choices, saved, stillApply } = opt.save === undefined ? file : save(file, asked, opt.harness, opt.save, resolve(opt.user));
+  const said = saved ? NONE : asked, places = [choices, choices.harnesses[opt.harness], said];
 
-  // A classic name without a choice of its own uses the one of its row; the conversation is resolved before the file.
-  const pick = (from, name) => (Object.hasOwn(from, name) ? from[name] : Object.hasOwn(from, rowOf(name)) ? from[rowOf(name)] : undefined);
   // The seven rows, and a classic name when asked for or named by a choice.
-  const names = ROLES.filter((n) => classic || rowOf(n) === n || Object.hasOwn(file, n) || Object.hasOwn(said, n) || Object.hasOwn(project.roles, n));
+  const names = ROLES.filter((n) => classic || rowOf(n) === n || [...places, asked, project].some((p) => p && Object.hasOwn(p.roles, n)));
   const resolved = Object.fromEntries(names.map((name) => {
-    const one = role(c, name, { ...pick(file, name), ...pick(said, name) }, pick(project.roles, name), note);
+    const { which, effort } = joined(places, name), of = (v) => (v === RECOMMENDED ? undefined : v);
+    const user = { ...of(which), effort: of(effort), fromFile: joined([said], name).which === undefined };
+    const one = role(c, name, user, pick(project.roles, name), note);
     return [name, name === "coordinator" ? mainConversation(c, one) : one];
   }));
   const roles = Object.fromEntries(Object.entries(resolved).map(([name, [v]]) => [name, v]));
@@ -372,15 +521,21 @@ function main(argv) {
     .map(([name, v]) => `${name}: this harness cannot pass your choice ${v.model} in a dispatch. Which model should it use, or will you set it in the harness?`);
   const checks = [
     c.h.check,
-    "A choice the user says in the conversation goes in as --set <role>=<model>[:<effort>]; --available takes the list of models as a file, one id per line.",
+    `A choice the user says in the conversation goes in as --set <role|all>=<choice>[:<effort>]; a choice is a model, ${CURRENT} (the model of this conversation), strong, balanced, fast or ${RECOMMENDED} (back to the recommended). --available takes the list of models as a file, one id per line.`,
+    ...(opt.user === undefined ? [] : ['Add --save only when the user asked to keep a choice ("always", "from now on") or agreed to an offer, with only those --set: always here (this tool); everywhere only when the user clearly means all their tools, never because the choice is a word. Then show `saved`. With `stillApply`, show it and ask whether to drop those entries; drop none without a yes. To drop one, give that role the choice just saved (recommended after recommended), with --save in the place of the entry; for another tool, its --harness and --save here. "Show my setup": show `lines`.']),
     ...(Object.values(roles).some((v) => v.agent === "general") ? [c.h.generalCheck] : []),
     ...(c.h.aliases ? [] : [askRule]),
     ...(c.h.list && !c.listed.size ? [`List the models with \`${c.h.list}\` and resolve again with --available <file>.`] : []),
   ];
-  const change = opt.user === undefined ? [] : [`To change a model, say which role uses which, or write it in ${resolve(opt.user)}.`];
+  const kept = placesOf(choices).map(([id, p]) => [id, entriesOf(p).filter(([, e]) => !isEmpty(e))]).filter(([, entries]) => entries.length);
+  const change = opt.user === undefined ? [] : [
+    ...(kept.length ? [`saved choices: ${kept.map(([id, entries]) => `${id}: ${list(entries)}`).join("; ")}`] : []),
+    ...(stillApply ? [stillApply] : []),
+    `To change a model, say which role uses which, or write it in ${resolve(opt.user)}; say "always" to keep a choice.`];
   const result = {
     harness: opt.harness, current: opt.current,
     lines: [...readyLines(resolved), ...project.warnings.map((w) => `warning: ${w}`), ...change],
+    ...(saved && { saved }), ...(stillApply && { stillApply }),
     roles, ...(questions.length && { questions }), checks, ...(project.warnings.length && { warnings: project.warnings }),
   };
   const block = (key, value) => (key === "roles"
