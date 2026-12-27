@@ -43,7 +43,7 @@ Copy the Bridge skill (every `bridge*` folder of the release) into Codex's user 
 
 Replace an existing `~/.codex/skills/bridge*` skill, `~/.codex/templates/git-docs`, `~/.codex/crew`, `~/.codex/install/docs-check.mjs`, `~/.codex/install/bridge-check.mjs` and `~/.codex/install/crew-models.mjs` only when they are Allye's copies; otherwise ask the user. The script below checks them (an Allye skill is a directory whose `SKILL.md` has the line `name: <directory name>`; Allye's templates directory holds the `.allye-templates` marker this step writes and its `CLAUDE.md` starts with `@AGENTS.md`; each of Allye's scripts carries its own header line; Allye's `crew/models.json` holds `"plugin": "allye"`, and the tables and their resolver are replaced together or not at all; a symbolic link is never Allye's copy) and skips a foreign copy with a message.
 
-The script works in two passes. It first checks the archive (its entries are relative, contain no `..` and no links, and the expected files exist) and copies everything it is going to replace to `~/.allye/backups/codex/<name>.allye.backup.<UTC timestamp>` (private directory); if any check or backup fails it stops with `~/.codex` unchanged. Only then does it replace. Report each backup path to the user (printed to stderr).
+The script works in two passes. It first checks the archive (its entries are relative, contain no `..` and no links except the known ones of the plugin's own tests, and the expected files exist), unpacks only the five folders it needs and copies everything it is going to replace to `~/.allye/backups/codex/<name>.allye.backup.<UTC timestamp>` (private directory); if any check or backup fails it stops with `~/.codex` unchanged. Only then does it replace. Report each backup path to the user (printed to stderr).
 
 Releases up to 2.18.0 installed twelve crew skills beside `bridge`; now each role is one text inside the Bridge skill. The script knows them by a fixed list of names, never by a pattern. It moves one to `~/.allye/backups/codex/` only when the release you install does not hold it and it is Allye's copy: a real folder, no link, whose `SKILL.md` has in its frontmatter the line `name: <folder>` and the description that Allye's crew skills start with. An edited copy is moved too, so its edits are in the backup. Every other folder with such a name stays, all of them when your `bridge` skill itself was skipped, and the script prints one `Kept` line for it: tell the user.
 
@@ -72,8 +72,8 @@ allye_old_crew() {
     END { exit !(end && n == 1 && d == 1) }' "$1/SKILL.md"
 }
 allye_step2() {
-  local td="${TMPDIR:-/tmp}" SRC T C K M R dir dst name replace_b=no replace_t=yes replace_c=yes replace_k=yes replace_m=yes
-  local -a todo=() gone=()
+  local td="${TMPDIR:-/tmp}" SRC T C K M R P links dir dst name replace_b=no replace_t=yes replace_c=yes replace_k=yes replace_m=yes
+  local -a todo=() gone=() parts=()
   td="${td%/}"
   if [ -n "${ALLYE_TMP:-}" ]; then allye_clean; fi
   ALLYE_TMP=$(mktemp -d "$td/tmp.XXXXXX") || return 1
@@ -86,14 +86,19 @@ allye_step2() {
   if ! tar -tzf "$ALLYE_TMP/release.tar.gz" >"$ALLYE_TMP/names" || ! tar -tvzf "$ALLYE_TMP/release.tar.gz" >"$ALLYE_TMP/types"; then
     echo "The archive of v$VERSION cannot be listed; nothing changed." >&2; allye_clean; return 1
   fi
-  if grep -Eq '^/|(^|/)\.\.(/|$)' "$ALLYE_TMP/names" || grep -Eq '^[lh]' "$ALLYE_TMP/types"; then
+  P="allye-plugin-$VERSION"
+  links=$(LC_ALL=C grep -a '^[lh]' "$ALLYE_TMP/types" | LC_ALL=C grep -a -Ev "^l[^/>]*(/[^/>]*)? $P/hooks/test/shims/[A-Za-z0-9_]+ -> _wrap\.sh$" || :)
+  if LC_ALL=C grep -a -Eq '^/|(^|/)\.\.(/|$)' "$ALLYE_TMP/names" || [ -n "$links" ]; then
     echo "The archive holds absolute or parent paths, or link entries; nothing changed." >&2; allye_clean; return 1
   fi
-  if ! tar -xzf "$ALLYE_TMP/release.tar.gz" --no-same-owner -C "$ALLYE_TMP"; then
+  for name in skills templates install crew manifests; do
+    if grep -q "^$P/$name/" "$ALLYE_TMP/names"; then parts+=("$P/$name"); fi
+  done
+  if [ "${#parts[@]}" = 0 ] || ! tar -xzf "$ALLYE_TMP/release.tar.gz" --no-same-owner -C "$ALLYE_TMP" "${parts[@]}"; then
     echo "Extraction of v$VERSION failed; nothing changed." >&2; allye_clean; return 1
   fi
-  if [ -n "$(find "$ALLYE_TMP" -type l -print -quit)" ]; then
-    echo "The archive contains symbolic links; nothing changed." >&2; allye_clean; return 1
+  if [ -n "$(find "$ALLYE_TMP" \( -type l -o -type f -links +1 \) -print -quit)" ]; then
+    echo "The archive contains links; nothing changed." >&2; allye_clean; return 1
   fi
   if [ ! -d "$SRC/templates/git-docs" ] || [ -L "$SRC/templates/git-docs" ] || [ ! -f "$SRC/skills/bridge/SKILL.md" ] || [ ! -f "$SRC/install/docs-check.mjs" ] || [ ! -f "$SRC/manifests/codex/AGENTS.md" ] || [ ! -f "$SRC/templates/git-docs/CLAUDE.md" ]; then
     echo "The archive lacks an expected file; nothing changed." >&2; allye_clean; return 1
