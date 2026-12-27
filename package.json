@@ -17,8 +17,12 @@
     "bootstrap",
     "templates/git-docs",
     "install/docs-check.mjs",
+    "install/bridge-check.mjs",
+    "install/crew-models.mjs",
+    "crew",
     "docs/install-pi.md",
     "docs/install-omp.md",
+    "docs/bridge-models.md",
     "LICENSE"
   ],
   "pi": {
@@ -50,11 +54,13 @@
     "test:hooks-config": "node --test --test-concurrency=4 test/test-spike-doc.mjs test/test-spike-options-doc.mjs test/test-hooks-config.mjs",
     "test:hooks": "bash hooks/test-allye-hooks.sh && bash hooks/test-session-preferences.sh && bash hooks/test-live-report.sh && npm run test:hooks-config",
     "test:bootstrap": "bash test/test-bootstrap.sh && bash hooks/test-session-start.sh",
-    "test:agents": "node test/test-agents.mjs",
+    "test:agents": "node test/test-agents.mjs && node --test --test-concurrency=4 \"test/test-crew-*.mjs\"",
     "test:guides": "node test/test-install-guides.mjs",
+    "compare:bridge": "node scripts/bridge-compare.mjs",
     "test:docs-gate": "bash install/test-docs-gate.sh",
+    "test:lean": "node --test \"test/test-bridge-*.mjs\" \"test/test-lean-*.mjs\" test/test-symlinked-scripts.mjs",
     "test:skills": "node test/test-skills-text.mjs && node test/test-ci-proof.mjs && node test/test-ci-workflows.mjs",
-    "test": "npm run test:bootstrap && npm run test:hooks && npm run test:agents && npm run test:guides && npm run test:skills && npm run test:installer && npm run test:pi && npm run test:opencode"
+    "test": "npm run test:bootstrap && npm run test:hooks && npm run test:agents && npm run test:guides && npm run test:skills && npm run test:installer && npm run test:pi && npm run test:opencode && npm run test:lean"
   },
   "repository": {
     "type": "git",

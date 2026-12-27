@@ -12,6 +12,7 @@ const STRATEGIST = "skills/bridge-strategist/SKILL.md";
 const COPILOT = "skills/bridge-copilot/SKILL.md";
 const WATCHER = "skills/bridge-watcher/SKILL.md";
 const MOTHER = "skills/bridge/SKILL.md";
+const CLASSIC = "skills/bridge/references/classic.md"; // classic routing, moved from the Mothership (ALY-313)
 const WORKFLOW = "skills/bridge/references/workflow.md";
 const STATE = "skills/bridge/references/state-contract.md";
 const DELEG = "skills/bridge/references/delegation.md";
@@ -24,7 +25,7 @@ const OWNERS = [
   ["ciOnly", [STRATEGIST, COPILOT]],
   ["proof: ci-only", [COPILOT, MEDIC, SHIELD]],
   ["ciPending", [WATCHER, MEDIC, SHIELD]],
-  ["CI_PENDING", [MOTHER, WORKFLOW, STATE, CREW]],
+  ["CI_PENDING", [MOTHER, CLASSIC, WORKFLOW, STATE, CREW]],
   ["ci-pending", [WORKFLOW, STATE, DELEG]],
   ["pending-ci", [MOTHER, WORKFLOW]],
   ["ci-result", [WORKFLOW, STATE]],
@@ -141,8 +142,9 @@ for (const [term, files] of OWNERS) {
   if (!s6.some((l) => l === MARKER)) fail(`${WORKFLOW}: §6 Markers must contain exactly "${MARKER}"`);
 
   const sk = read(MOTHER).split("\n");
+  const FINAL = "- **final gates** — base integration, aggregate validation, Medic global, Shield final, Watcher, then your mechanical check: `MISSION_COMPLETE`, or `CI_PENDING` while any CI-only proof is open.";
+  if (!read(CLASSIC).split("\n").some((l) => l === FINAL)) fail(`${CLASSIC}: final gates must be exactly "${FINAL}"`);
   for (const [name, line] of [
-    ["final gates", "- **final gates** — base integration, aggregate validation, Medic global, Shield final, Watcher, then your mechanical check: `MISSION_COMPLETE`, or `CI_PENDING` while any CI-only proof is open."],
     ["Approvals task_complete bullet (BR-04/D-03)", "- Allye status changes happen live, without asking: `task_start`/`task_submit` by the Pilot; `task_request_changes` (one call with the merged reviewer findings), `task_complete` right after a slice passes its gate and is committed locally (except a slice with CI-only proof and no dependents, whose task stays `in_review` until CI is green; a CI-only slice with dependents is completed, journaled `ci-pending` and reopened if CI fails — `workflow.md` §5 step 7), `task_reopen` when a later change invalidates a passed slice, and `spec_submit` — all by you."],
     ["Approvals local final gate caveat", "- Because slices are completed as they pass, the spec may reach `done` on the server before anything is pushed. That is expected: `MISSION_COMPLETE` remains the local final gate (`CI_PENDING` instead while any CI-only proof is open), and push, PR and merge stay the human's decisions (through the proposal below)."],
   ])
@@ -208,9 +210,10 @@ for (const [term, files] of OWNERS) {
   if (s7.some((l) => l.includes("all three markers"))) fail(`${WORKFLOW}: §7 must not keep "all three markers" (four marker names exist)`);
   if (s7.some((l) => /\bsleep\b|polling loop|poll every|run_in_background/.test(l))) fail(`${WORKFLOW}: §7 must not describe polling loops, sleeps or background runs (D-05)`);
 
+  const ROW = "| `launch <spec>` | Armorer → read-only preflight → Recon (`launch`) → Strategist (alone) → slices → final gates → push/PR proposal → CI proof on the PR head while CI-only proof is open (`workflow.md` §7) |";
+  if (!read(CLASSIC).split("\n").some((l) => l === ROW)) fail(`${CLASSIC}: launch route row must be exactly "${ROW}"`);
   const sk = read(MOTHER).split("\n");
   for (const [name, line] of [
-    ["launch route row", "| `launch <spec>` | Armorer → read-only preflight → Recon (`launch`) → Strategist (alone) → slices → final gates → push/PR proposal → CI proof on the PR head while CI-only proof is open (`workflow.md` §7) |"],
     ["Push/PR approval bullet", "- Push and PR: one explicit proposal (branch, remote, commits, PR title/base/body, gates, risks). A yes authorizes exactly that list. While CI-only proof is open, the proposal runs on `CI_PENDING`, lists every CI-only AC and task and states that `MISSION_COMPLETE` waits for CI (`workflow.md` §7); a fix after a CI failure needs a new proposal and an explicit yes."],
   ])
     if (!sk.some((l) => l === line)) fail(`${MOTHER}: ${name} must be exactly "${line}"`);

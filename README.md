@@ -10,8 +10,6 @@
   <a href="https://www.npmjs.com/package/allye-pi"><img src="https://img.shields.io/npm/v/allye-pi?label=allye-pi" alt="allye-pi"></a>
 </p>
 
----
-
 Allye keeps your projects, epics, specs and tasks on the server. This plugin connects your coding agent to it:
 
 - **Allye MCP** (`https://mcp.allye.app/mcp`, OAuth 2.1) — `projects`, `epics`, `specs`, `tasks` and `team` tools, plus context, memory and your organization's skills.
@@ -34,6 +32,12 @@ Allye keeps your projects, epics, specs and tasks on the server. This plugin con
 | `shield` | Security review; fix only confirmed findings you approve |
 | `inspect` | Read-only review of a diff |
 | `survey` | Map the codebase and create or update the code guide |
+
+**Lean flow (optional).** `/bridge launch PROJ-12 --flow lean` builds all tasks, checks them with a script and then reviews the whole change once, in one of three lanes by risk (Small, Normal, Sensitive). It works for `launch`, `mission`, `dispatch` and `blueprint` and needs Node.js. The classic flow stays the default; leave the flag out, or use `--flow classic`, to go back. Quality and cost of the two flows have not been compared yet. Rules: [`skills/bridge/lean/flow.md`](skills/bridge/lean/flow.md).
+
+## Models per role
+
+Bridge recommends a model for each role within your current company and route. It is only a default: **your choice always wins**, and Bridge never changes company, route or the model of your own conversation by itself. Say it in the chat ("use opus for Shield", the security check, "always use my current model for everything", "show my setup", "go back to the recommended"), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`: `{"version": 1, "models": {"all": "current", "roles": {"shield": "strong"}}}`. Examples, choices per tool, your data and the limits: [Choose the model of each Bridge role](docs/bridge-models.md).
 
 ## Supported harnesses
 
@@ -111,11 +115,7 @@ export ALLYE_PAT=pat_...                    # Allye → Settings → API
 ./install.sh status                         # offline integrity check
 ```
 
-Each install downloads the skill's approved release, verifies every file and the canonical hash, opens a distribution for this machine, verifies the API-signed execution token, publishes the files into the harness's user skills directory with a provenance sidecar, and records the result on the API. The API decides which runtimes may receive skills; the installer reports its decision rather than working around it. Requires `bash`, `curl`, `jq` and Node.js 18+. The installer speaks compatibility contract `1.1.0`.
-
-Until the allye-api PROD release that supports contract `1.1.0`, the installer works only against HML (`ALLYE_API_URL` pointing at the HML API). Against PROD it fails with `409 RUNTIME_INCOMPATIBLE` or an execution-context error about a missing signing key, and changes nothing.
-
-Who can install, where skills go, how edited, deleted and moved copies are handled, and the API errors are in [docs/org-skills.md](docs/org-skills.md).
+Each install downloads the skill's approved release, verifies every file and the canonical hash, opens a distribution for this machine, verifies the API-signed execution token, publishes the files into the harness's user skills directory with a provenance sidecar, and records the result on the API. The API decides which runtimes may receive skills; the installer reports its decision rather than working around it. Requires `bash`, `curl`, `jq` and Node.js 18+. The installer speaks compatibility contract `1.1.0`. Until the allye-api PROD release that supports contract `1.1.0`, the installer works only against HML (`ALLYE_API_URL` pointing at the HML API). Against PROD it fails with `409 RUNTIME_INCOMPATIBLE` or an execution-context error about a missing signing key, and changes nothing. Who can install, where skills go, how edited, deleted and moved copies are handled, and the API errors are in [docs/org-skills.md](docs/org-skills.md).
 
 ## Repository layout
 
@@ -128,8 +128,8 @@ hooks/                      Claude Code hooks (bootstrap, pinned preferences, Li
 .claude-plugin/, .mcp.json  Claude Code plugin and marketplace manifests
 manifests/                  Codex copy of the bootstrap (codex/AGENTS.md, synced) and a sample OpenCode config (opencode/)
 packages/                   allye-opencode (OpenCode plugin) and allye-pi (Pi/OMP extension, root package.json), both on npm
-install.sh, install/        organization skills installer and its tests
-docs/                       per-harness install and update guides, organization skills details
+install.sh, install/        organization skills installer and its tests; the Bridge scripts (their model tables are in crew/)
+docs/                       per-harness install and update guides, models per role, organization skills details
 ```
 
 ## Development

@@ -76,7 +76,7 @@ It does nothing, with no network call, when reporting is off (`/allye:hooks live
 
 ## Self-reported, informational
 
-The `outcome` of a subagent comes from the `status:` line at the start of its final message (`passed`, `approved` and `ready` count as pass) and the gates come from the `- Gates:` line of the Bridge journal `.allye/missions/<slug>/log.md` (`SHIELD_CLEAR`, `WATCHER_APPROVED`, `MISSION_COMPLETE`, `CI_PENDING`). Both are what the agent wrote, not something Allye verified; treat them as information, not proof.
+The `outcome` of a subagent comes from the `status:` line at the start of its final message (`passed`, `approved` and `ready` count as pass) and the gates come from the `- Gates:` line of the Bridge journal `.allye/missions/<slug>/log.md` (`SHIELD_CLEAR`, `WATCHER_APPROVED`, `MISSION_COMPLETE`, `CI_PENDING`). Both are what the agent wrote, not something Allye verified; treat them as information, not proof. In the lean flow's Small lane there is no review by Shield (the security check), so a run shows no `SHIELD_CLEAR` there.
 
 ## Local files
 

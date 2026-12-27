@@ -10,8 +10,9 @@
 // by path (code-unit order), sha256 over `path \0 bytes \0` for each file.
 // Exit 0 on success; on failure print one actionable line to stderr, exit 1.
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const SIDECAR = ".allye-artifact.json";
 export const BACKUP_SIDECAR = ".allye-artifact.backup.json";
@@ -111,7 +112,10 @@ export function checkToken(context, jwks, nowSeconds = Math.floor(Date.now() / 1
   return payload;
 }
 
-const isMain = process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+// Node resolves symbolic links in import.meta.url but not in argv: compare the real paths.
+// argv[1] is not always a file ("node - arg").
+const invoked = () => { try { return pathToFileURL(realpathSync(process.argv[1])).href; } catch { return null; } };
+const isMain = import.meta.url === invoked();
 if (isMain) {
   const [command, ...args] = process.argv.slice(2);
   try {

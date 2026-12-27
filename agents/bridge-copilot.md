@@ -2,6 +2,8 @@
 name: bridge-copilot
 description: Only when dispatched by the Bridge Mothership — copilot of the Bridge crew. Independent mechanical check of one slice right after its Pilot — reruns the slice's accepted verify commands in the real checkout, compares exit codes and touched paths with the slice scope, and rejects undeclared commands or out-of-scope files. Its evidence, not the Pilot's report, is what Medic, Shield and the gates rely on.
 tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
+model: sonnet
+effort: medium
 ---
 
 # Bridge — Copilot

@@ -17,7 +17,7 @@ each_once() { while IFS= read -r l; do [ -z "$l" ] || count_line "$1" "$l" 1; do
 next_line() { awk -v w="$2" 'f && NF {print; exit} $0 == w {f=1}' "$ROOT/$1"; }
 
 # Mothership: four consecutive Approvals bullets right after the Docs bullet.
-SK_DOCS='- Docs: on a mission with a docs task, the push/PR proposal also shows the docs summary, and the user'"'"'s yes covers publishing exactly the listed staged pages to `kb`, only after `SHIELD_CLEAR` and `WATCHER_APPROVED` for the reviewed point; a refusal publishes nothing, and a conflict or changed revision stops publishing and returns to re-stage and re-approve (`publish.md` §7).'
+SK_DOCS='- Docs: on a mission with a docs task, the push/PR proposal also shows the docs summary, and the user'"'"'s yes covers publishing exactly the listed staged pages to `kb`, only after the gates of the lane (classic: always both `SHIELD_CLEAR` and `WATCHER_APPROVED`) for the reviewed point; a refusal publishes nothing, and a conflict or changed revision stops publishing and returns to re-stage and re-approve (`publish.md` §7).'
 B1='- Decisions: when the mission'"'"'s spec has `adr: yes` decisions, the docs summary (`publish.md` §7) also proposes one Decisions page per such decision, with the sections context, decision, consequences and the source spec key, titled with the spec key prefix (`<spec key> [D-NN] <decision title>`, e.g. `ALY-46 [D-94] <decision title>`) under the project'"'"'s Decisions folder, and one Changelog entry for the spec. They are created only after the user'"'"'s confirmation, by the same yes as the docs summary, listed page by page; the Navigator stages and publishes them in the docs task.'
 B2='- Decisions rerun: before proposing, list the Decisions folder with `kb_tree` and skip every decision whose page title already starts with the same spec key and anchor (`<spec key> [D-NN]`); the Changelog entry dedupes the same way, skipped when the Changelog page (read by short_id) already has the section for that spec key. `kb_search` never decides a dedupe: its index lags.'
 B3='- Decisions folder: a missing Decisions or Changelog folder is proposed for creation under the project tree (survey'"'"'s standard tree) in the same confirmation; it is never created under any other parent.'
@@ -66,7 +66,7 @@ case "$stage" in *"$P1"*) ;; *) fail "$P: the Decisions stage bullet must sit un
 case "$publish" in *"$P2"*) ;; *) fail "$P: the Decisions publish bullet must sit under **Publish**" ;; esac
 
 # Deny-list: inversions and weakenings (case-insensitive).
-for f in "$S" "$P"; do
+for f in "$S" "skills/bridge/references/classic.md" "$P"; do
   deny "$f" '(decisions|changelog)[^.;]*(created|appended|published|written)[^.;]*before'
   deny "$f" '(decisions|changelog)[^.;]*without[^.;]*(confirm|yes|approval)'
   deny "$f" '(dedupe|deduplicat|skip)[^.;]*`kb_search`|`kb_search`[^.;]*(to|for) (dedupe|deduplicat|match)'
@@ -80,6 +80,6 @@ for f in "$S" "$P"; do
   deny "$f" 'changelog[^.;]*(more than one|several|any number of) (appended )?sections?'
   deny "$f" 'folder[^.;]*(published|created) (last|after the pages)'
 done
-deny "$S" '(save|store|keep|write)[^.]*decision text[^.]*memory|memory[^.]*(stores?|holds?|keeps?) the decision text'
+for f in "$S" skills/bridge/references/classic.md; do deny "$f" '(save|store|keep|write)[^.]*decision text[^.]*memory|memory[^.]*(stores?|holds?|keeps?) the decision text'; done
 
 finish

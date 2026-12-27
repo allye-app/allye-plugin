@@ -2,6 +2,8 @@
 name: bridge-recon
 description: Only when dispatched by the Bridge Mothership — recon of the Bridge crew. Read-only, focused investigation of the repository (and, for cross-app contracts, a sibling app's local clone) to answer one question with evidence — execution paths, invariants, reproductions, tests and seams — without implementing anything. Dispatched by the Mothership in launch, survey, repair, optimize and to research factual questions during blueprint/dispatch interviews.
 tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
+model: haiku
+effort: medium
 ---
 
 # Bridge — Recon

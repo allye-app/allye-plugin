@@ -34,6 +34,13 @@ function needsOf(body) {
   return m[1].replace(/[\[\]]/g, '').split(',').map((x) => x.trim()).filter(Boolean);
 }
 
+// The release publishes a staged copy, not the package folder: every entry of `files` must be copied into it.
+const opencodeFiles = JSON.parse(read('packages/allye-opencode/package.json')).files;
+function unstaged(text) {
+  const staged = (/^ *cp -R (.+) \S*out\/allye-opencode\/$/m.exec(text)?.[1] ?? '').split(' ');
+  return opencodeFiles.filter((f) => !staged.includes(f));
+}
+
 function checkRelease(text) {
   const errs = [];
   const bad = (c, msg) => { if (!c) errs.push(msg); };
@@ -97,6 +104,7 @@ function checkRelease(text) {
     if (m[1].startsWith('./')) continue;
     bad(/@[0-9a-f]{40}$/.test(m[1]), `uses pinned to SHA: ${m[1]}`);
   }
+  bad(unstaged(text).length === 0, `the staged allye-opencode copy lacks ${unstaged(text).join(', ')}`);
   return errs;
 }
 
@@ -114,6 +122,7 @@ report('auto-release.yml', checkRelease(release));
 
 // Self-check: mutated copies must fail, so the checks are not vacuous.
 const mutations = [
+  ['a folder left out of the staged copy', release.replace(' install crew ', ' install ')],
   ['npm@latest', release.replace('npm@11.19.0', 'npm@latest')],
   ['unpinned uses', release.replace(/(actions\/checkout)@[0-9a-f]{40} # v4/, '$1@v4')],
   ['id-token in build', release.replace(/(build-opencode:[\s\S]*?permissions:\n\s+contents: read)/, '$1\n      id-token: write')],

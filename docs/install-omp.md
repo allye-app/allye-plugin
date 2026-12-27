@@ -60,6 +60,16 @@ Tell the user:
 
 > Allye is installed for OMP: the `allye-pi` extension (bootstrap and Bridge) and the `allye` MCP server. Start a new OMP session and run `/bridge survey` (or another mode).
 
+## Models per role
+
+Bridge passes a model per task only when the task tool offers it (`task.perCallModel` and a model you approved); otherwise OMP's own settings (`modelRoles`, `task.agentModelOverrides`) decide, and Bridge asks before a dispatch that could reach another company or route. The list of models comes from `omp models`; without a list, the current model is kept. To change a choice, say so in the conversation ("use X for Shield", the role that checks security), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.omp` applies only in OMP:
+
+```json
+{"version": 1, "models": {"harnesses": {"omp": {"roles": {"shield": "<provider>/<id>"}}}}}
+```
+
+Words such as `current` and `strong`, one choice for all roles and saving from the chat are in the [Choose the model of each Bridge role](bridge-models.md).
+
 ## Organization skills
 
 `./install.sh install omp <skill>` (see the [README](../README.md#your-organizations-skills)) installs into `~/.omp/agent/skills`. OMP presents itself to the API as runtime `pi`, and the skill is installed as a plain directory, with no package receipt.

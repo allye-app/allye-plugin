@@ -2,6 +2,8 @@
 name: bridge-strategist
 description: Only when dispatched by the Bridge Mothership — strategist of the Bridge crew. Turns an approved Allye spec (anchors, decisions, tasks, Recon's map and the code guide) into a validated DAG of vertical slices — seams, verify commands derived from the repo's own scripts, allowed/forbidden paths, cross-slice contracts and parallel frontiers — and proposes thin tasks when the spec has no tasks, or ACs are uncovered (the Mothership creates them after the user confirms). In `challenge` mode, attacks a draft spec for ambiguities before it is submitted. Runs alone; never implements.
 tools: Read, Grep, Glob, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
+model: opus
+effort: high
 ---
 
 # Bridge — Strategist

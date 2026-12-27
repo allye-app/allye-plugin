@@ -55,6 +55,17 @@ Call `kb` only as your packet's `mcp` lists it: a stage packet lists `kb` reads 
 
 **Personal notes** — search or read personal pages (`space_kind: personal`, `~me`) only when the task needs them. Before content copied, paraphrased or derived from a page labelled `space_kind: personal` is used in a shared space, a spec or a repo file, return a question in `openQuestions` for the Mothership to ask the user, naming the page short_id and what would be used, never quoting the content; never ask the user yourself, and use nothing from that page before the user's explicit confirmation. When the user refuses, use nothing from that page. Report every personal page you read in `personalReads` (page short_id, space, reading role), so the Mothership records it in the mission log as `personal-read`.
 
+## Lean packet
+
+The mission is lean when the header of its `log.md`, next to the pages folder, has the line `- Flow: lean`. Every rule above stays, with these differences:
+
+- Pages only. The Builder already wrote the repository docs: edit no repository file and run no docs-check. Your only path is the pages folder the packet names, `.allye/missions/<spec key>/docs/`.
+- Stage: when every page is staged, submit the docs task. The Coordinator scans the pages; Security (in Small the Reviewer) reads them. Report the `contentSha256` of each file.
+- The gates of the lane replace "Shield and Watcher": `WATCHER_APPROVED` in Small, also `SHIELD_CLEAR` in Normal and Sensitive. Read the lane and the `- Gates:` line in that header; when a gate of the lane has no commit, return `blocked`.
+- Publish: hash each file right before its write. It must equal the approved and the scanned sha256 of the packet. Any difference or a missing hash: write nothing more, return `blocked`.
+- Send exactly the content of that file (for the Changelog, its one new section). Hash the file again after the write and report it as `publishedSha256` in `docsPublished`, next to the page id and revision: scanned, approved and published must be the same value.
+- `next: mothership`. Medic and Copilot do not exist here.
+
 ## Stop and return
 
 Stop with `blocked` — without working around it — when you find a new requirement, a docs change that needs code, a product decision nobody made, a needed path outside `allowedPaths`, a `kb` call your packet does not list, or a verify command that cannot run as declared.

@@ -1,0 +1,132 @@
+{
+  "plugin": "allye",
+  "version": 1,
+  "note": "Recommendations only; the user's choice always wins. Strengths come from public descriptions and prices, not from a benchmark of this workflow. The same strength does not mean the same quality between companies. Change this file only through a reviewed change, after a person reads the public lists; nothing enters automatically.",
+  "openrouterList": "https://openrouter.ai/api/v1/models",
+  "roles": {
+    "coordinator": { "strength": "balanced", "effort": "medium", "up": "The plan is unclear or conflicting" },
+    "planner": { "strength": "strong", "effort": "high", "up": "Already at the top" },
+    "builder": { "strength": "balanced", "effort": "medium", "up": "Sensitive task, or the first correction failed" },
+    "reviewer": { "strength": "balanced", "effort": "medium", "up": "Sensitive lane, or a diagnosis" },
+    "security": { "strength": "strong", "effort": "high", "up": "Already at the top" },
+    "navigator": { "strength": "balanced", "effort": "medium", "up": "—" },
+    "searches": { "strength": "fast", "effort": "medium", "up": "The answer lacks evidence" }
+  },
+  "names": {
+    "coordinator": { "name": "Commander", "does": "leads the mission" },
+    "planner": { "name": "Pathfinder", "does": "plans" },
+    "builder": { "name": "Engineer", "does": "builds the code" },
+    "reviewer": { "name": "Inspector", "does": "reviews the change" },
+    "security": { "name": "Shield", "does": "checks security" },
+    "navigator": { "name": "Archivist", "does": "writes the pages" },
+    "searches": { "name": "Scout", "does": "searches" }
+  },
+  "classic": {
+    "dispatcher": "coordinator",
+    "architect": "planner",
+    "strategist": "planner",
+    "pilot": "builder",
+    "copilot": "builder",
+    "medic": "reviewer",
+    "watcher": "reviewer",
+    "optimizer": "reviewer",
+    "shield": "security",
+    "recon": "searches",
+    "armorer": "searches"
+  },
+  "protected": ["planner", "reviewer", "security", "copilot"],
+  "companies": {
+    "anthropic": {
+      "names": ["anthropic"],
+      "source": "https://platform.claude.com/docs/en/models/overview.md",
+      "reviewed": "2026-12-26",
+      "strong": [{ "direct": "claude-opus-5-6", "openrouter": "claude-opus-5.6", "efforts": ["low", "medium", "high", "xhigh", "max"] }],
+      "balanced": [{ "direct": "claude-sonnet-5-6", "openrouter": "claude-sonnet-5.6", "efforts": ["low", "medium", "high", "xhigh", "max"] }],
+      "fast": [{ "direct": "claude-haiku-5-5", "openrouter": "claude-haiku-5.5", "efforts": ["low", "medium", "high", "xhigh", "max"] }]
+    },
+    "openai": {
+      "names": ["openai"],
+      "source": "https://developers.openai.com/api/docs/models",
+      "reviewed": "2026-12-26",
+      "strong": [{ "direct": "gpt-6.3-astra", "openrouter": "gpt-6.3-astra", "efforts": ["low", "medium", "high", "xhigh", "max"] }],
+      "balanced": [{ "direct": "gpt-6.2-sol", "openrouter": "gpt-6.2-sol", "efforts": ["low", "medium", "high", "xhigh", "max"] }],
+      "fast": [{ "direct": "gpt-6-luna", "openrouter": "gpt-6-luna", "efforts": ["low", "medium", "high", "xhigh", "max"] }]
+    },
+    "google": {
+      "names": ["google"],
+      "source": "https://ai.google.dev/gemini-api/docs/models",
+      "reviewed": "2026-12-26",
+      "strong": [{ "direct": "gemini-4-carbon", "openrouter": "gemini-4-carbon", "efforts": ["low", "medium", "high"] }],
+      "balanced": [
+        { "direct": "gemini-helium", "openrouter": "gemini-helium", "efforts": ["low", "medium", "high", "xhigh"] },
+        { "direct": "gemini-4-hydrogen", "openrouter": "gemini-4-hydrogen", "efforts": ["low", "medium", "high", "xhigh"] }
+      ],
+      "fast": [{ "direct": "gemini-3.5-flash-lite", "openrouter": "gemini-3.5-flash-lite", "efforts": ["low", "medium", "high"] }]
+    },
+    "xai": {
+      "names": ["x-ai", "xai"],
+      "source": "https://docs.x.ai/docs/models",
+      "reviewed": "2026-12-26",
+      "strong": [{ "direct": "grok-4.7", "openrouter": "grok-4.7", "efforts": ["low", "medium", "high", "xhigh"] }],
+      "balanced": [{ "direct": "grok-4.7", "openrouter": "grok-4.7", "efforts": ["low", "medium", "high", "xhigh"] }],
+      "fast": [{ "direct": "grok-4.3", "openrouter": "grok-4.3", "efforts": ["low", "medium", "high"] }]
+    },
+    "meta": {
+      "names": ["meta"],
+      "source": "https://dev.meta.ai/docs/models",
+      "reviewed": "2026-12-26",
+      "strong": [{ "direct": "muse-wonder-1.0", "openrouter": "muse-wonder", "efforts": ["low", "medium", "high", "xhigh", "max"] }],
+      "balanced": [{ "direct": "muse-spark-1.3", "openrouter": "muse-spark-1.3", "efforts": ["low", "medium", "high", "xhigh", "max"] }],
+      "fast": [{ "direct": "muse-ember-1.1", "openrouter": "muse-ember-1.1", "efforts": ["low", "medium", "high", "xhigh", "max"] }]
+    },
+    "deepseek": {
+      "names": ["deepseek"],
+      "source": "https://api-docs.deepseek.com/quick_start/pricing",
+      "reviewed": "2026-12-26",
+      "strong": [
+        { "direct": "deepseek-v4-pro", "openrouter": "deepseek-v4-pro-0813", "efforts": ["low", "high", "max"] },
+        { "openrouter": "deepseek-v4-pro", "efforts": ["high", "xhigh"] }
+      ],
+      "balanced": [
+        { "direct": "deepseek-flash", "openrouter": "deepseek-v4.1-flash-1214", "efforts": ["low", "high", "max"] },
+        { "openrouter": "deepseek-v4.1-flash", "efforts": ["low", "high", "max"] }
+      ],
+      "fast": [
+        { "direct": "deepseek-flash", "openrouter": "deepseek-v4.1-flash-1214", "efforts": ["low", "high", "max"] },
+        { "openrouter": "deepseek-v4.1-flash", "efforts": ["low", "high", "max"] }
+      ]
+    },
+    "zai": {
+      "names": ["z-ai", "zai"],
+      "source": "https://docs.z.ai/guides/overview/overview",
+      "reviewed": "2026-12-26",
+      "strong": [{ "direct": "glm-5.4", "openrouter": "glm-5.4", "efforts": ["low", "high", "max"] }],
+      "balanced": [{ "direct": "glm-5.3", "openrouter": "glm-5.3", "efforts": ["low", "high", "max"] }],
+      "fast": [{ "direct": "glm-5.3-flash", "openrouter": "glm-5.3-flash", "efforts": ["low", "high", "max"] }]
+    },
+    "moonshot": {
+      "names": ["moonshotai", "moonshot"],
+      "source": "https://platform.kimi.ai/docs/models",
+      "reviewed": "2026-12-26",
+      "strong": [{ "direct": "kimi-k3.1-pro", "openrouter": "kimi-k3.1-pro", "efforts": ["low", "high", "max"] }],
+      "balanced": [{ "direct": "kimi-k3.1-pro", "openrouter": "kimi-k3.1-pro", "efforts": ["low", "high", "max"] }],
+      "fast": [{ "openrouter": "kimi-k3.2-flash", "efforts": ["low", "medium", "high", "xhigh", "max"] }]
+    },
+    "qwen": {
+      "names": ["qwen"],
+      "source": "https://www.alibabacloud.com/help/en/model-studio/models",
+      "reviewed": "2026-12-26",
+      "strong": [{ "direct": "qwen4-max", "openrouter": "qwen4-max", "efforts": ["low", "high", "xhigh"] }],
+      "balanced": [{ "direct": "qwen4-max", "openrouter": "qwen4-max", "efforts": ["low", "high", "xhigh"] }],
+      "fast": [{ "direct": "qwen3.8-flash", "openrouter": "qwen3.8-flash", "efforts": [] }]
+    },
+    "mistral": {
+      "names": ["mistralai", "mistral"],
+      "source": "https://docs.mistral.ai/getting-started/models/models_overview/",
+      "reviewed": "2026-12-26",
+      "strong": [{ "direct": "mistral-large-4", "openrouter": "mistral-large-4-0", "efforts": ["high"] }, { "direct": "mistral-large-4-0", "efforts": ["high"] }],
+      "balanced": [{ "direct": "mistral-large-4", "openrouter": "mistral-large-4-0", "efforts": ["high"] }, { "direct": "mistral-large-4-0", "efforts": ["high"] }],
+      "fast": [{ "direct": "mistral-5-flash", "openrouter": "mistral-5-flash", "efforts": ["low", "high", "max"] }]
+    }
+  }
+}

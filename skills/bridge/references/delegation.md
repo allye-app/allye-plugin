@@ -200,6 +200,8 @@ The contracts above are identical everywhere; only the dispatch mechanism change
 
 When unsure whether a mechanism exists, check the tool list; do not assume.
 
+**Models.** Every classic mode that dispatches a crew agent, the Armorer included, follows `../lean/flow.md` §11 before its first dispatch, and adds `--classic` to the command.
+
 ### Sequential fallback
 
 When the harness has no subagents (or they are unavailable this session), the Mothership plays each role in turn, in the same order and with the same contracts:
