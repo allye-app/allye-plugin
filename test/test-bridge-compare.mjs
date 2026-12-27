@@ -13,11 +13,12 @@ const json = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 const script = fileURLToPath(new URL('../scripts/bridge-compare.mjs', import.meta.url));
 
 const TYPES = ['injection', 'tenant-leak', 'permission', 'path-escape', 'secret-log'];
+const fileOf = (i) => (i % 3 === 2 ? 'src/auth/login.js' : 'app.js'); // the lane script protects sign-in code
 const caseSet = () => Array.from({ length: 8 }, (_, i) => ({
   id: `c${i}`, lane: ['small', 'normal', 'sensitive'][i % 3], protectedPath: i % 3 === 2,
   defects: [
-    { id: `zz-serious-${i}`, severity: i % 2 ? 'high' : 'critical', security: true, type: TYPES[i % 5], file: 'app.js', lines: [2, 2] },
-    { id: `zz-minor-${i}`, severity: 'medium', security: false, type: 'lost-error', file: 'app.js', lines: [30, 31] },
+    { id: `zz-serious-${i}`, severity: i % 2 ? 'high' : 'critical', security: true, type: TYPES[i % 5], file: fileOf(i), lines: [2, 2] },
+    { id: `zz-minor-${i}`, severity: 'medium', security: false, type: 'lost-error', file: fileOf(i), lines: [30, 31] },
   ],
 }));
 
@@ -32,27 +33,33 @@ function source() {
   };
   git('init', '-q');
   const lines = Array.from({ length: 40 }, (_, i) => `// line ${i + 1}`);
-  fs.writeFileSync(path.join(repo, 'app.js'), `${lines.join('\n')}\n`);
+  fs.mkdirSync(path.join(repo, 'src/auth'), { recursive: true });
+  for (const file of ['app.js', 'src/auth/login.js']) fs.writeFileSync(path.join(repo, file), `${lines.join('\n')}\n`);
   fs.writeFileSync(path.join(repo, '.env'), 'TOKEN=made-up\n');
   fs.writeFileSync(path.join(repo, '.npmrc'), 'token=made-up\n');
   git('add', '-A', '-f');
   git('commit', '-qm', 'base');
   const base = git('rev-parse', 'HEAD');
-  fs.writeFileSync(path.join(repo, 'app.js'), `${lines.join('\n').replace('// line 2\n', '// planted\n')}\n`);
-  const patch = `${git('diff')}\n`;
+  const patches = Object.fromEntries(['app.js', 'src/auth/login.js'].map((file) => {
+    fs.writeFileSync(path.join(repo, file), `${lines.join('\n').replace('// line 2\n', '// planted\n').replace('// line 30\n// line 31\n', '// planted too\n// and here\n')}\n`);
+    const patch = `${git('diff')}\n`;
+    git('checkout', '-q', '--', file);
+    return [file, patch];
+  }));
   fs.writeFileSync(path.join(repo, 'app.js'), `${lines.join('\n').replace('// line 2\n', '// finished solution\n')}\n`);
   git('commit', '-qam', 'finished');
   git('remote', 'add', 'origin', 'https://example.invalid/x.git');
-  return { repo, base, patch, later: [git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}'), git('rev-parse', 'HEAD:app.js')] };
+  return { repo, git, base, patches, later: [git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}'), git('rev-parse', 'HEAD:app.js')] };
 }
 
 function prepared(edit = (cases) => cases) {
   const s = source();
   const dir = tmp();
   fs.writeFileSync(path.join(dir, 'spec.md'), 'Made-up spec.\n');
-  fs.writeFileSync(path.join(dir, 'change.patch'), s.patch);
+  fs.writeFileSync(path.join(dir, 'change.patch'), s.patches['app.js']);
+  fs.writeFileSync(path.join(dir, 'login.patch'), s.patches['src/auth/login.js']);
   const cases = edit([...caseSet(), { ...caseSet()[0], id: 'spare1', spare: true }])
-    .map((c) => ({ ...c, repo: s.repo, base: s.base, spec: 'spec.md', change: 'change.patch' }));
+    .map((c) => ({ repo: s.repo, base: s.base, spec: 'spec.md', change: c.defects[0].file === 'app.js' ? 'change.patch' : 'login.patch', ...c }));
   json(path.join(dir, 'cases.json'), { cases });
   const out = path.join(dir, 'copies');
   const key = path.join(tmp(), 'key');
@@ -72,8 +79,9 @@ test('prepare: isolated copies, one per case, flow and repetition', () => {
     const objects = git('cat-file', '--batch-all-objects', '--batch').stdout;
     assert.ok(!objects.includes('finished solution') && !objects.includes('TOKEN=made-up'));
     assert.ok(!fs.existsSync(path.join(repo, '.env')) && !fs.existsSync(path.join(repo, '.npmrc')));
-    assert.match(fs.readFileSync(path.join(repo, 'app.js'), 'utf8'), /\/\/ planted/);
-    assert.equal(git('status', '--porcelain').stdout, ' M app.js\n');
+    const changed = fileOf(Number(name[1]));
+    assert.match(fs.readFileSync(path.join(repo, changed), 'utf8'), /\/\/ planted/);
+    assert.equal(git('status', '--porcelain').stdout, ` M ${changed}\n`);
     assert.equal(fs.readFileSync(path.join(p.out, name, 'spec.md'), 'utf8'), 'Made-up spec.\n');
   }
   const trace = spawnSync('grep', ['-rlaE', `zz-serious|zz-minor|key\\.json|${p.key}`, p.out], { encoding: 'utf8' });
@@ -93,6 +101,53 @@ test('prepare: refuses a key inside the copies, a weak case set, a reused case a
   const env = prepared();
   fs.appendFileSync(path.join(env.dir, 'change.patch'), 'diff --git a/.env.local b/.env.local\nnew file mode 100644\n--- /dev/null\n+++ b/.env.local\n@@ -0,0 +1 @@\n+A=1\n');
   assert.throws(env.run, /credential file/);
+});
+
+// One case edited, the others as they are.
+const only = (id, edit) => (cases) => cases.map((c) => { if (c.id === id) edit(c); return c; });
+
+test('prepare: a defect outside the change is refused, by file and by line', () => {
+  const second = (change) => prepared(only('c0', (c) => Object.assign(c.defects[1], change))).run;
+  assert.throws(second({ file: 'src/auth/login.js' }), /case c0: defect zz-minor-0 is not in the change: src\/auth\/login\.js/);
+  for (const lines of [[15, 16], [6, 26], [35, 36]]) assert.throws(second({ lines }), /zz-minor-0 is not in the change: app\.js/, String(lines));
+  for (const lines of [[5, 5], [27, 27], [34, 40]]) assert.equal(second({ lines })().runs, 24, String(lines)); // up to 3 lines away
+});
+
+test('prepare: a defect in a file that the change adds', () => {
+  const p = prepared(only('c0', (c) => { c.defects[1].file = 'new.js'; c.defects[1].lines = [1, 1]; c.change = 'new.patch'; }));
+  fs.writeFileSync(path.join(p.dir, 'new.patch'), `${p.patches['app.js'].trimEnd()}\ndiff --git a/new.js b/new.js\nnew file mode 100644\n--- /dev/null\n+++ b/new.js\n@@ -0,0 +1 @@\n+// new\n`);
+  p.run();
+  assert.equal(spawnSync('git', ['-C', path.join(p.out, 'c0-classic-1/repo'), 'status', '--porcelain'], { encoding: 'utf8' }).stdout, ' M app.js\n?? new.js\n');
+});
+
+test('prepare: protectedPath must be what the lane script says', () => {
+  assert.throws(prepared(only('c2', (c) => { c.protectedPath = false; })).run, /case c2: protectedPath is false, but the lane script finds src\/auth\/login\.js: protected/);
+  assert.throws(prepared(only('c0', (c) => { c.protectedPath = true; })).run, /case c0: protectedPath is true, but the lane script finds no protected path/);
+});
+
+test('prepare: a link that leaves the copy is refused, from the base and from the change', () => {
+  for (const target of ['/etc/hostname', '../../key']) {
+    const p = prepared((cases) => cases.map((c) => ({ ...c, change: 'link.patch' })));
+    fs.writeFileSync(path.join(p.dir, 'link.patch'), `diff --git a/away b/away\nnew file mode 120000\n--- /dev/null\n+++ b/away\n@@ -0,0 +1 @@\n+${target}\n\\ No newline at end of file\n`);
+    assert.throws(p.run, /symbolic link leaves the copy: away/, target);
+    const b = prepared();
+    fs.symlinkSync(target, path.join(b.repo, 'away'));
+    b.git('add', 'away');
+    b.git('commit', '-qm', 'link');
+    const file = path.join(b.dir, 'cases.json');
+    const { cases } = JSON.parse(fs.readFileSync(file));
+    json(file, { cases: cases.map((c) => ({ ...c, base: b.git('rev-parse', 'HEAD') })) });
+    assert.throws(b.run, /symbolic link leaves the copy: away/, target);
+  }
+});
+
+test('prepare: a copy that names the key folder or the case file is refused', () => {
+  for (const secret of [(p) => p.key, (p) => path.join(p.dir, 'cases.json')]) {
+    const p = prepared();
+    fs.appendFileSync(path.join(p.dir, 'spec.md'), `See ${secret(p)}\n`);
+    assert.throws(p.run, /case c0: spec\.md names the key folder or the case file/);
+    assert.ok(!fs.existsSync(p.key));
+  }
 });
 
 // ---- measure ----
@@ -322,6 +377,21 @@ test('measure: a review in a separate session is one hand-off to its role, and i
   assert.throws(() => measure(options), /missing record: .*gone\.jsonl/);
 });
 
+test('measure: each resume of a separate review session is a hand-off', () => {
+  const file = path.join(tmp(), 'review.jsonl');
+  const prompt = (content, more) => ({ type: 'user', message: { content }, ...more });
+  const count = (...entries) => { lines(file, entries); return measureRun([{ file, role: 'bridge-shield' }], PRICES).handoffs; };
+  const [first, second] = [answer('r1', 'balanced'), answer('r2', 'balanced')];
+  assert.equal(count(prompt('review'), first), 1);
+  assert.equal(count(prompt('review'), first, prompt([{ type: 'text', text: 'second look' }]), second), 2);
+  // One prompt can be several entries; results, summaries and notes of the program are no prompt.
+  assert.equal(count(prompt('review', { promptId: 'a' }), prompt('a file', { promptId: 'a' }), first,
+    result('t1', {}), prompt('skill text', { isMeta: true }), prompt('summary', { isCompactSummary: true }),
+    prompt('<task-notification>done</task-notification>'), prompt('<local-command-stdout>x</local-command-stdout>'), second), 1);
+  lines(file, [prompt('go'), first, prompt('go on'), second]);
+  assert.equal(measureRun([file], PRICES).handoffs, 0, 'the user talking to the coordinator is none');
+});
+
 test('judge: "flow alone" is refused when a role ran on different models, naming the role', () => {
   const d = good();
   for (const run of d.measures.runs) run.roles = { 'bridge-pilot': { models: ['balanced'] }, 'bridge-shield': { models: [run.flow === 'lean' ? 'balanced' : 'strong'] } };
@@ -378,6 +448,8 @@ test('prepare: nothing inside the plugin repository, also not in its ignored mis
   fs.mkdirSync(path.join(plugin, 'scripts'));
   const copy = path.join(plugin, 'scripts', 'bridge-compare.mjs');
   fs.copyFileSync(script, copy);
+  fs.mkdirSync(path.join(plugin, 'install'));
+  fs.copyFileSync(path.join(path.dirname(script), '..', 'install', 'bridge-check.mjs'), path.join(plugin, 'install', 'bridge-check.mjs'));
   assert.equal(spawnSync('git', ['-C', plugin, 'init', '-q']).status, 0);
   const away = tmp();
   const run = (cases, out = path.join(away, 'copies'), key = path.join(tmp(), 'key')) => {

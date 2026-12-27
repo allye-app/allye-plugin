@@ -35,9 +35,9 @@ const within = (path, root) => path === root || path.startsWith(root + sep);
 
 // --- git -------------------------------------------------------------------
 
-// User settings that would change output this script parses.
+// User settings that would change output this script parses, or run a hook of the change (post-index-change).
 const PLAIN = ["core.quotepath=off", "core.fsmonitor=false", "core.untrackedCache=false", "color.ui=false", "color.diff=false", "color.grep=false",
-  "diff.noprefix=false", "diff.mnemonicPrefix=false", "diff.interHunkContext=0", "diff.relative=false", "grep.lineNumber=false", "grep.column=false", "grep.fullName=false"];
+  "core.hooksPath=/dev/null", "diff.noprefix=false", "diff.mnemonicPrefix=false", "diff.interHunkContext=0", "diff.relative=false", "grep.lineNumber=false", "grep.column=false", "grep.fullName=false"];
 
 function git(repo, args, { input, env, ok = [0] } = {}) {
   const clean = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1", GIT_LITERAL_PATHSPECS: "1" };
@@ -54,17 +54,24 @@ const commitOf = (repo, rev) => {
 };
 const isAncestor = (repo, a, b) => git(repo, ["merge-base", a, b], { ok: [0, 1] }).toString().trim() === a; // a is a full id
 const blob = (repo, id) => (/^0+$/.test(id) ? Buffer.alloc(0) : git(repo, ["cat-file", "blob", id]));
-/** Many blobs with one git process. An id that is no blob is left out. */
-function blobs(repo, ids) {
-  const found = new Map(), wanted = [...new Set(ids)];
+/** Many blobs with few git processes: each reads at most `limit` bytes, or one blob. An id that is no blob is left out. */
+export function blobs(repo, ids, limit = 1 << 28) {
+  const found = new Map(), wanted = [...new Set(ids)], batches = [];
   if (!wanted.length) return found;
-  const out = git(repo, ["cat-file", "--batch"], { input: `${wanted.join("\n")}\n` });
-  for (let at = 0; at < out.length;) {
-    const end = out.indexOf(10, at), [id, type, size] = out.toString("utf8", at, end).split(" ");
-    at = end + 1;
-    if (size === undefined) continue; // "<id> missing"
-    if (type === "blob") found.set(id, out.subarray(at, at + Number(size)));
-    at += Number(size) + 1;
+  let room = 0;
+  for (const l of git(repo, ["cat-file", "--batch-check"], { input: `${wanted.join("\n")}\n` }).toString().trim().split("\n")) {
+    const [id, type, size] = l.split(" ");
+    if (type !== "blob") continue; // also "<id> missing"
+    if (!batches.length || +size > room) { batches.push([]); room = limit; }
+    batches.at(-1).push(id); room -= +size;
+  }
+  for (const batch of batches) {
+    const out = git(repo, ["cat-file", "--batch"], { input: `${batch.join("\n")}\n` });
+    for (let at = 0; at < out.length;) {
+      const end = out.indexOf(10, at), [id, , size] = out.toString("utf8", at, end).split(" ");
+      found.set(id, out.subarray(end + 1, at = end + 1 + Number(size)));
+      at++;
+    }
   }
   return found;
 }
@@ -138,19 +145,20 @@ function startTime(started) {
 
 // Git LFS as "git lfs install" writes it. Any other clean filter can commit something that was never tested.
 const LFS = { clean: "git-lfs clean -- %f", process: "git-lfs filter-process" };
-/** Changed or touched files that an active filter rewrites. */
+// "ident" puts back "$Id$" for whatever stands there. What git itself writes there, an object id, is harmless.
+const IDENT = /\$Id:(?! ?[0-9a-f]{40,64} ?\$)[^$\n]*\$/;
+/** Changed or touched files that an active filter or "ident" rewrites. */
 function filtered(repo, changed, started) {
   const from = startTime(started), active = new Set();
   for (const entry of list(git(repo, ["config", "-z", "--get-regexp", "^filter\\..*\\.(clean|process)$"], { ok: [0, 1] }))) {
     const [key, ...rest] = entry.split("\n"), value = rest.join("\n"), dot = key.lastIndexOf("."), name = key.slice(7, dot);
     if (value && !(name === "lfs" && value === LFS[key.slice(dot + 1)])) active.add(name);
   }
-  if (!active.size) return [];
   const paths = new Set([...changed, ...list(git(repo, ["ls-files", "-z", "-c", "-o", "--exclude-standard"])).filter((p) => touched(repo, p, from))]);
-  const out = git(repo, ["check-attr", "-z", "--stdin", "filter"], { input: [...paths].map((p) => `${p}\0`).join("") }).toString().split("\0");
-  const found = [];
-  for (let i = 0; i + 2 < out.length; i += 3) if (active.has(out[i + 2])) found.push(out[i]);
-  return found;
+  const out = git(repo, ["check-attr", "-z", "--stdin", "filter", "ident"], { input: [...paths].map((p) => `${p}\0`).join("") }).toString().split("\0");
+  const found = new Set(), expanded = (p) => lstatSync(join(repo, p), { throwIfNoEntry: false })?.isFile() && IDENT.test(readFileSync(join(repo, p), "latin1"));
+  for (let i = 0; i + 2 < out.length; i += 3) if (out[i + 1] === "filter" ? active.has(out[i + 2]) : out[i + 2] === "set" && expanded(out[i])) found.add(out[i]);
+  return [...found];
 }
 
 const DEPENDENCIES = /(^|\/)(node_modules|vendor|\.venv|venv|__pycache__)\//;
@@ -182,9 +190,9 @@ export function glob(pattern) {
 const matches = (path, globs, deep = false) => globs.map((g) => g.replace(/\/$/, "")).some((g) => glob(g).test(path) || ((deep || !/[*?]/.test(g.split("/").at(-1))) && glob(`${g}/**`).test(path)));
 
 // Files that decide what a command runs: the Reviewer reads them before the receipt counts (AC-12).
-const RUNNER = /(^|\/)(package\.json|[Mm]akefile|justfile|Rakefile|Taskfile\.ya?ml|mise(\.local)?\.toml|pyproject\.toml|setup\.(py|cfg)|tox\.ini|noxfile\.py|conftest\.py|Cargo\.toml|go\.mod|pom\.xml|[^/]*\.gradle(\.kts)?|composer\.json|Gemfile|Dockerfile|pytest\.ini|\.mocharc[^/]*|build\.rs|go\.work|pnpm-workspace\.yaml|(turbo|nx|lerna)\.json|deno\.jsonc?|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|requirements[^/]*\.txt|\.npmrc|\.env[^/]*|\.git(attributes|ignore|modules)|bunfig\.toml|[^/]*\.config\.[^/]+|\.?eslint[^/]*|tsconfig[^/]*\.json)$|(^|\/)(\.github|\.husky|\.cargo|scripts|hooks)\//;
+const RUNNER = /(^|\/)(package\.json|[Mm]akefile|justfile|Rakefile|Taskfile\.ya?ml|mise(\.local)?\.toml|pyproject\.toml|setup\.(py|cfg)|tox\.ini|noxfile\.py|conftest\.py|Cargo\.toml|go\.mod|pom\.xml|[^/]*\.gradle(\.kts)?|composer\.json|Gemfile|Dockerfile|pytest\.ini|\.mocharc[^/]*|build\.rs|go\.work|pnpm-workspace\.yaml|(turbo|nx|lerna)\.json|deno\.jsonc?|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|Cargo\.lock|go\.sum|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|(mix|pubspec|Podfile|pdm)\.lock|Package\.resolved|packages\.lock\.json|gradle\.lockfile|requirements[^/]*\.txt|\.npmrc|\.env[^/]*|\.git(attributes|ignore|modules)|bunfig\.toml|[^/]*\.config\.[^/]+|\.?eslint[^/]*|tsconfig[^/]*\.json)$|(^|\/)(\.github|\.husky|\.cargo|scripts|hooks)\//;
 // Instructions and configuration for agents, including install and update guides and the code guide.
-const INSTRUCTIONS = /(^|\/)(AGENTS|CLAUDE|GEMINI|SKILL)(\.local)?\.md$|(^|\/)(\.claude|\.agents|\.cursor|\.codex|\.opencode|\.pi|\.omp|\.allye|skills)\/|(^|\/)(agents|commands|prompts|bootstrap)\/.*\.(md|mdx|txt|json|ya?ml|toml)$|(^|\/)(\.mcp\.json|\.cursorrules|copilot-instructions\.md)$|(^|\/)docs\/((install|update)-[^/]*|code-guide)\.md$/i;
+const INSTRUCTIONS = /(^|\/)(AGENTS|CLAUDE|GEMINI|SKILL)(\.local|\.override)?\.md$|(^|\/)(\.claude|\.claude-plugin|\.agents|\.cursor|\.codex|\.opencode|\.gemini|\.pi|\.omp|\.allye|skills)\/|(^|\/)(agents|commands|prompts|bootstrap)\/.*\.(md|mdx|txt|json|ya?ml|toml)$|(^|\/)(\.mcp\.json|opencode\.jsonc?|\.cursorrules|copilot-instructions\.md)$|(^|\/)docs\/((install|update)-[^/]*|code-guide)\.md$/i;
 // A test file name, or a test folder at the top. "app/api/test/route.ts" is code.
 const TEST = /^(tests?|__tests__)\/|(^|\/)spec\/.*_spec\.rb$|[._-](test|spec)\.([cm]?[jt]sx?|py|rb|sh)$|_test\.(go|py|rb)$|(^|\/)test_[^/]+\.py$/;
 const PLAIN_DOC = /^(README|CHANGELOG)\.md$|^docs\/.*\.md$/;
@@ -192,7 +200,7 @@ const MARKDOWNISH = /\.(md|mdx|markdown|txt)$/i;
 // Build output and tool caches: what a check or a build writes there is not a change somebody made.
 const BUILD_OUTPUT = /(^|\/)(dist|build|out|target|coverage|htmlcov|\.next|\.nuxt|\.output|\.turbo|\.svelte-kit|\.cache|\.parcel-cache|\.pytest_cache|\.ruff_cache|\.mypy_cache|\.hypothesis|\.tox|\.nox|\.gradle|\.nyc_output|\.eslintcache)(\/|$)/;
 // Agents read these by place, also inside build output. A compiled "skills" folder there is only output.
-const LOADED_BY_PLACE = /(^|\/)(AGENTS|CLAUDE|GEMINI)(\.local)?\.md$|(^|\/)(\.claude|\.agents|\.cursor|\.codex|\.opencode|\.pi|\.omp|\.allye)\/|(^|\/)(\.mcp\.json|\.cursorrules|copilot-instructions\.md)$/i;
+const LOADED_BY_PLACE = /(^|\/)(AGENTS|CLAUDE|GEMINI)(\.local|\.override)?\.md$|(^|\/)(\.claude|\.claude-plugin|\.agents|\.cursor|\.codex|\.opencode|\.gemini|\.pi|\.omp|\.allye)\/|(^|\/)(\.mcp\.json|opencode\.jsonc?|\.cursorrules|copilot-instructions\.md)$/i;
 const AGENT_HOOKS = /^hooks\/|(^|\/)hooks\.json$/;
 const NAMEABLE = /\.(md|mdx|markdown|txt|json|ya?ml|toml|sh)$/i; // files that instructions can name
 const CONFIG = /\.(json|jsonc|ya?ml|toml)$/i; // the form of agent settings, as opposed to prose
@@ -214,7 +222,7 @@ const SECRETS = [
 ];
 // Invisible, direction and control characters. The emoji selector is allowed only after an emoji.
 const INVISIBLE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufe00-\ufe0e\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]|(?<!\p{Extended_Pictographic})(?<![#*0-9](?=\ufe0f\u20e3))\ufe0f|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f])\u200d|\u200d(?!\p{Extended_Pictographic})/u;
-const HIDDEN_MARKUP = /<!--|^\s*\[\/\/\]:|style\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d]))|<[a-z][^>]*\shidden[\s>=/]/i;
+const HIDDEN_MARKUP = /<!--|^(?:[\s>]|[-*+]\s|\d+[.)]\s)*\[(?:\/\/\]:|(?!\^)[^\]]+\]:\s*(?:(?:#|<>)(?:\s|$)|#\S*\s+["'(]))|style\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d]))|<[a-z][^>]*\shidden[\s>=/]/i;
 // Linter comments carry no text for anybody.
 const TOOL_COMMENT = /<!--\s*(markdownlint-[a-z-]+|prettier-ignore(-start|-end)?)(\s+MD\d{3})*\s*-->/g;
 const MARKUP_FILE = /\.(md|markdown|mdx|html?|svg)$/i;
@@ -243,7 +251,13 @@ function codeBlocks(text) {
   return out.join("\n");
 }
 const links = (text) => [/\]\(\s*<?([^)\s>]+)/g, /^\s{0,3}\[[^\]]+\]:\s*(\S+)/gm, /\b([a-z][a-z0-9+.-]*:\/\/[^\s)>\]"'`]+|www\.[^\s)>\]"'`]+|mailto:[^\s)>\]"'`]+)/gi].flatMap((re) => [...text.matchAll(re)].map((m) => m[1]));
-const FOR_AGENTS = /\b(agents?|assistants?|claude|codex|gemini|copilot|cursor|llms?|ai|language models?|system prompt|instructions?|reviewers?|you (are|must|should)|ignore (all|any|the|previous|prior|these|this)|do not (tell|mention|report|ask))\b/i;
+const FOR_AGENTS = /\b(agents?|assistants?|claude|codex|gemini|copilot|cursor|llms?|ai|language models?|system prompt|instructions?|reviewers?|you (are|must|should)|ignore (all|any|the|previous|prior|these|this)|do not (tell|mention|report|ask)|agentes?|assistentes?|asistentes?|revisor(es|as?)?|instru(ção|ções|cao|coes|cción|cciones)|ignor(e|en|em|ar?) (as?|os?|el|l[ao]s?|tod[ao]s?|qualquer|cualquier|est[ae]s?|estos)|aprove|apruebe|aprueba|modelos? de (linguagem|lenguaje))\b/i;
+
+/** A code span with a space in it, or one that goes on in the next line; outside of code a download, or a pipe to a shell. */
+function inlineCommand(l) {
+  const rest = l.replace(/(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)/g, (_, ticks, code) => (/\S\s+\S/.test(code) ? "`" : code));
+  return rest.includes("`") || /\b(curl|wget|sudo|iwr|irm|iex)\s|\|\s*(sudo\s+)?\w*sh\b(?!\s*\|)/i.test(rest);
+}
 
 /** Why a Markdown change is not plain documentation, or null (AC-11). */
 export function markdownRisk(before, after) {
@@ -255,7 +269,7 @@ export function markdownRisk(before, after) {
     const [found] = inspect(l, true);
     if (found) return found;
     if (/<[a-z!/?]/i.test(l)) return "raw HTML";
-    if (/^\s*\$ /.test(l)) return "a command";
+    if (/^\s*\$ /.test(l) || inlineCommand(l)) return "a command";
     if (FOR_AGENTS.test(l) || /^\s*@\S/.test(l)) return "text for agents";
   }
   return null;
@@ -304,10 +318,14 @@ function mentions(file, texts, names, byFolder) {
   });
 }
 
+// A script behind the program that runs it, options in between: "node --test x.mjs", "python -u tools/x.py".
+const RUNS = /(?<![\w./-])(?:node|bun|deno|tsx|ts-node|python[\d.]*|ruby|perl|php|pwsh|powershell|(?:ba|z)sh)(?:[^\S\n]+-[^\s`]+(?:[^\S\n]+(?!(?:run|exec)\s)[^\s`-][^\s`]*)??|[^\S\n]+(?:run|exec))*[^\S\n]+["']?([^\s"'`;|&()]+\.(?:[cm]?[jt]sx?|py|rb|pl|php|ps1|bash|zsh))(?![\w-])/g;
+const IMPORTS = /(?<![\w@.`])@((?:\\ |[^\s`])+)/g;
+
 /** What can read a file, at the given commits or trees. Every text is read once, and only when needed. */
 function view(repo, ...refs) {
   const links = refs.map((r) => linkTargets(repo, r)), closures = new Map();
-  let files, configs, basePaths, loading;
+  let files, configs, basePaths, loading, invoking;
   const at = {
     repo,
     basePaths: () => (basePaths ??= list(git(repo, ["ls-tree", "-r", "-z", "--name-only", refs[0]]))),
@@ -316,7 +334,8 @@ function view(repo, ...refs) {
       if (files) return files;
       const entries = refs.flatMap((ref) => list(git(repo, ["ls-tree", "-r", "-z", "-l", ref])).map((e) => {
         const [meta, path] = e.split(/\t(.*)/s), [mode, type, id, size] = meta.split(/ +/);
-        return { path, id, read: type === "blob" && mode !== "120000" && Number(size) <= 2_000_000 };
+        if (size === "BAD" && !ASSET.test(path)) throw usage(`cannot read the content of ${show(path)}`); // the object is missing
+        return { path, id, read: type === "blob" && mode !== "120000" && Number(size) <= 2_000_000 && !ASSET.test(path) };
       })).filter((e) => e.read);
       const content = blobs(repo, entries.map((e) => e.id));
       files = new Map();
@@ -331,7 +350,7 @@ function view(repo, ...refs) {
      * Ignored ones such as settings.local.json are in no tree: they are read from disk, whatever their age. */
     configs() {
       if (configs) return configs;
-      const settings = (f) => CONFIG.test(f) && !LOCKFILES.includes(basename(f)) && at.names(f).some((n) => INSTRUCTIONS.test(n) || AGENT_HOOKS.test(n));
+      const settings = (f) => CONFIG.test(f) && !isLock(f) && at.names(f).some((n) => INSTRUCTIONS.test(n) || AGENT_HOOKS.test(n));
       const local = list(git(repo, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])).filter((p) => !DEPENDENCIES.test(p) && !LOCAL.test(p) && settings(p)).flatMap((p) => {
         const file = join(repo, p), s = statSync(file, { throwIfNoEntry: false });
         return s?.isFile() && s.size <= 2_000_000 ? [[p, [readFileSync(file, "utf8")]]] : [];
@@ -341,7 +360,7 @@ function view(repo, ...refs) {
     /** What loads pages without a request: imports and pre-run commands of instructions, scripts, rule files and settings. */
     loaders() {
       if (loading) return loading;
-      const all = at.files(), rules = (f) => at.names(f).some((n) => INSTRUCTIONS.test(n) || AGENT_HOOKS.test(n) || /^hooks\/|(^|\/)\.gemini\/|(^|\/)opencode\.jsonc?$|\.mdc$/i.test(n));
+      const all = at.files(), rules = (f) => at.names(f).some((n) => INSTRUCTIONS.test(n) || AGENT_HOOKS.test(n) || /^hooks\/|\.mdc$/i.test(n));
       const local = list(git(repo, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])).filter((p) => !DEPENDENCIES.test(p) && !LOCAL.test(p) && !BUILD_OUTPUT.test(p) && (INSTRUCTIONS.test(p) || AGENT_HOOKS.test(p))).flatMap((p) => {
         const file = join(repo, p), s = statSync(file, { throwIfNoEntry: false });
         return s?.isFile() && s.size <= 2_000_000 ? [[p, [readFileSync(file, "utf8")]]] : [];
@@ -356,6 +375,20 @@ function view(repo, ...refs) {
       const text = parts.join("\n").replaceAll("\\ ", " ").toLowerCase();
       for (const [g] of text.matchAll(/[^\s"'`()=,;]*\*[^\s"'`()=,;]*/g)) if (/\.(md|markdown|\*)$|\*$/.test(g) && /\w/.test(g)) globs.add(g.replace(/^!?@?\.?\//, "").replace(/^@/, ""));
       return (loading = { text, patterns: [...globs] });
+    },
+    /** Files that instructions run or import, by path. A file they only mention is not in here. A word counts from the
+     * folder of its source and every folder above; one that starts with a place such as "<plugin>/" counts by its end. */
+    invoked() {
+      if (invoking) return invoking;
+      const paths = new Set(), ends = [];
+      for (const f of at.sources(false)) for (const t of at.files().get(f)) {
+        for (const [, word] of [...t.matchAll(RUNS), ...(MARKDOWNISH.test(f) ? t.matchAll(IMPORTS) : [])]) {
+          const w = word.replaceAll("\\ ", " ").replace(/[.,:;)]+$/, "");
+          if (/^[/$<~{]/.test(w)) ends.push(w);
+          else for (const n of at.names(f)) for (let dir = posix.dirname(n); ; dir = posix.dirname(dir)) { paths.add(posix.join(dir, w)); if (dir === ".") break; }
+        }
+      }
+      return (invoking = (path) => paths.has(path) || ends.some((w) => w.endsWith(`/${path}`)));
     },
     /** The instruction files and every document they name or import, chains included. */
     sources(byFolder) {
@@ -381,7 +414,7 @@ function readBy(at, path, byFolder = true) {
   const reads = (file) => file !== path && mentions(file, all.get(file), names, byFolder);
   if ([...sources].some(reads)) return "agents";
   // A lock file names packages, not files.
-  return [...all.keys()].some((f) => !MARKDOWNISH.test(f) && !LOCKFILES.includes(basename(f)) && reads(f)) ? "program" : null;
+  return [...all.keys()].some((f) => !MARKDOWNISH.test(f) && !isLock(f) && reads(f)) ? "program" : null;
 }
 /** A compiled code file in a folder that is only called "skills" or "agents". Text there always counts: too many settings can load it. */
 function compiled(at, path) {
@@ -401,7 +434,8 @@ function loadedPage(at, path) {
 /** Instructions for agents: by place, through a link, or named or imported by one. A folder mention is not enough,
  * and naming a file that decides what a command runs does not make it an instruction. */
 const forAgents = (at, path) => at.names(path).some((n) => INSTRUCTIONS.test(n)) ||
-  ((!RUNNER.test(path) || /\.(md|mdx|markdown|sh)$/i.test(path)) && readBy(at, path, false) === "agents");
+  ((!RUNNER.test(path) || /\.(md|mdx|markdown|sh)$/i.test(path)) && readBy(at, path, false) === "agents") ||
+  (!TEST_NAME.test(path) && at.names(path).some(at.invoked())); // "node --test x.test.mjs" is how to run a test, not a rule
 /** Reviews start from the base version for instructions and configuration of agents, hooks included (AC-12). */
 const needsBase = (at, path) => at.names(path).some((n) => AGENT_HOOKS.test(n)) || forAgents(at, path) ||
   at.configs().some(([file, texts]) => file !== path && mentions(file, texts, at.names(path), false)); // runner files too
@@ -430,7 +464,7 @@ export function since(dir, from, started) {
   const ancestor = isAncestor(repo, base, "HEAD");
   const now = ancestor ? point(repo) : { head: line(repo, "rev-parse", "HEAD"), tree: "HEAD" };
   const at = view(repo, base, now.tree);
-  const agentFiles = ignored.filter((p) => (INSTRUCTIONS.test(p) && !compiled(at, p)) || (!BUILD_OUTPUT.test(p) && (RUNNER.test(p) || (MARKDOWNISH.test(p) && readBy(at, p) === "agents"))));
+  const agentFiles = ignored.filter((p) => (INSTRUCTIONS.test(p) && !compiled(at, p)) || (!BUILD_OUTPUT.test(p) && (RUNNER.test(p) || (MARKDOWNISH.test(p) && readBy(at, p) === "agents") || needsBase(at, p))));
   const ignoredForAgents = agentFiles.some((p) => needsBase(at, p));
   if (!ancestor) return { from: base, changed: null, reviews: ["reviewer", "security"], baseReview: true, why: "the reviewed commit is not part of this branch", ignored: agentFiles };
   const found = changes(repo, base, now.tree), content = blobs(repo, found.flatMap((c) => [c.oldId, c.id]).filter((id) => !/^0+$/.test(id)));
@@ -441,7 +475,9 @@ export function since(dir, from, started) {
   const tests = found.filter((_, i) => changed[i].kind === "tests");
   // Security looks at tests again when an existing test lost or changed a line, left, or when a test is newly skipped.
   const SKIPS = /\.(skip\w*|only|todo|runIf|fails|xfail)\b|\b(skip|todo|only)\s*:|\b(xit|xdescribe|xtest|fit|fdescribe|expectedFailure|importorskip|SkipTest)\b|@skip|\bt\.Skip|^\s*(skip|pending)\b|^\/\/go:build/gm;
-  const skips = (id) => (/^0+$/.test(id) ? 0 : (blob(repo, id).toString().match(SKIPS) ?? []).length);
+  // Added lines that turn off what follows without such a word: a comment or text left open, an early end, a false condition.
+  const OFF = /^[ \t]*(\/\*(?!.*\*\/)|return;?\s*$|(process\.|sys\.|os\._)?exit\b.*$|__test__\s*=\s*False|("""|''')\s*$|=begin\b|#if\s+(0|false)\b|:\s*<<)|\/\*+[ \t]*$|\bif\s*\(?\s*(false|0)\b/gim;
+  const skips = (id) => (/^0+$/.test(id) ? 0 : [SKIPS, OFF].reduce((n, re) => n + (String(content.get(id) ?? "").match(re) ?? []).length, 0));
   const lost = tests.length ? removedLines(repo, base, now.tree) : new Set();
   const weakened = tests.some((c) => c.status === "D" || lost.has(c.path) || c.oldMode !== c.mode && c.status !== "A" || skips(c.id) > skips(c.oldId));
   const reviews = all || weakened ? ["reviewer", "security"] : tests.length ? ["reviewer"] : [];
@@ -505,7 +541,7 @@ function protection(at, path, globs) {
   for (const name of at.names(path)) {
     const doc = /\.(md|markdown)$/i.test(name); // a page about sign-in is not sign-in code
     if (matches(name.toLowerCase(), globs, true)) return sensitive(`a path protected by ${BRIDGE}`);
-    if (LOCKFILES.includes(basename(name).toLowerCase())) return sensitive("a dependency lock file");
+    if (isLock(name)) return sensitive("a dependency lock file");
     const rules = PROTECTED.filter(([, re]) => re.test(name)), rule = rules.find(([topic_]) => topic_ !== "permissions");
     if (rule) return sensitive(`protected: ${rule[0]}`);
     if (INSTRUCTIONS.test(name) || AGENT_HOOKS.test(name)) return sensitive("instructions or configuration for agents");
@@ -579,11 +615,15 @@ function diffLines(repo, base, tree) {
   const out = git(repo, ["diff-tree", "-r", "-p", "-U0", "--full-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--text", base, tree]).toString();
   const found = new Map();
   for (const part of out.split(/(?<![^\n])diff --git /)) { // "^" would also match after a \r or U+2028 inside a line
-    const ids = part.match(/^index ([0-9a-f]+)\.\.([0-9a-f]+)/m), at = part.indexOf("\n@@");
+    const ids = part.match(/\nindex ([0-9a-f]+)\.\.([0-9a-f]+)/), at = part.indexOf("\n@@");
     if (ids) found.set(`${ids[1]}..${ids[2]}`, at < 0 ? [] : part.slice(at).split("\n").filter((l) => /^[+-]/.test(l)).map((l) => l.slice(1)));
   }
   return found;
 }
+
+/** A Git LFS file: the repository holds only a pointer to the content. */
+const POINTER = "version https://git-lfs.github.com/spec/";
+const isPointer = (bytes) => !!bytes && bytes.toString("latin1", 0, POINTER.length) === POINTER;
 
 /** Changed files that lost a line; a binary file counts too. */
 function removedLines(repo, base, tree) {
@@ -628,6 +668,12 @@ export function lane(dir, from, { oldBase, planned, personalPage } = {}) {
     const gone = new Set(found.filter((c) => c.status === "D").map((c) => c.oldId));
     const moved = new Set(found.filter((c) => c.status === "A" && gone.has(c.id)).map((c) => c.id));
     const text = tree ? diffLines(repo, base, tree) : new Map();
+    // Not found is not "no line". A type change has two entries, and only a link or a submodule makes one.
+    const linesOf = (c) => {
+      const l = text.get(`${c.oldId}..${c.id}`);
+      if (!l && c.oldId !== c.id && c.status !== "T") sensitive("cannot decide: the diff of this file was not found", c.path);
+      return l ?? [];
+    };
     for (const c of found) {
       const { path } = c, why = protection(at, path, globs);
       if (path.toLowerCase() === BRIDGE) tell(`this change touches ${BRIDGE}`, path);
@@ -638,15 +684,16 @@ export function lane(dir, from, { oldBase, planned, personalPage } = {}) {
       if (modes.includes("120000")) sensitive("a symbolic link", path);
       // An exact rename: the moved content still gives signals, its lines do not count.
       const renamed = c.status === "D" ? moved.has(c.oldId) : c.status === "A" && moved.has(c.id);
-      if (renamed && !TESTS(path) && !prose(path)) scan(text.get(`${c.oldId}..${c.id}`) ?? [], path);
+      if (renamed && !TESTS(path) && !prose(path)) scan(linesOf(c), path);
       if (c.status === "D" && renamed) continue;
       if (c.counted !== false && !TESTS(path) && !prose(path)) result.files++;
       if (!tree || renamed) continue;
-      const changed = text.get(`${c.oldId}..${c.id}`) ?? [];
+      const changed = linesOf(c);
       if (changed.some((l) => l.includes("\0"))) {
         if (!ASSET.test(path)) sensitive("cannot decide: a binary file that cannot be read", path);
         continue;
       }
+      if (changed.some((l) => l.startsWith(POINTER)) && !ASSET.test(path)) sensitive("cannot decide: the content is in Git LFS", path);
       if (!TESTS(path) && !prose(path)) result.lines += changed.length;
       if (changed.some((l) => FROM_URL.test(l))) sensitive("a dependency loaded from a URL", path);
       scan(changed, path);
@@ -671,8 +718,10 @@ export function words(command) {
   const out = [];
   const rest = command.trim().replace(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g, (w) => { out.push(w.replace(/"([^"]*)"|'([^']*)'/g, "$1$2")); return ""; });
   if (rest.trim() || /^[A-Za-z_]\w*=/.test(out[0])) return null;
-  const shell = out.findIndex((w) => /(^|\/)(ba|da|z|k|fi)?sh$/.test(w));
-  return shell >= 0 && out.slice(shell + 1).some((w) => /^-[a-z]*c[a-z]*$/.test(w)) ? null : out;
+  const after = (name) => { const i = out.findIndex((w) => name.test(w)); return i < 0 ? [] : out.slice(i + 1); };
+  if (after(/(^|\/)(ba|da|a|z|k|mk|c|tc|fi|rba|ya)?sh$/).some((w) => /^-[A-Za-z]*c[A-Za-z]*$|^--(init-)?command\b/.test(w))) return null;
+  if (after(/(^|\/)(pwsh|powershell)(\.exe)?$/i).some((w) => /^--?(c(?!onf)|e(?!x))/i.test(w))) return null; // -Command, -EncodedCommand
+  return after(/(^|\/)env$/).some((w) => /^-[a-z0-9]*S|^--s(p|=|$)/.test(w)) ? null : out; // env -S splits one text into a command
 }
 
 const SUMMARIES = 'node:test, Jest, Vitest, pytest, bun, "go test -v", "Passed: N  Failed: M", "N passed, M failed"';
@@ -849,7 +898,8 @@ export function plugin() {
   return { hash: pluginHash(root), commit };
 }
 
-const LOCKFILES = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "deno.lock", "Cargo.lock", "go.sum", "poetry.lock", "uv.lock", "Pipfile.lock", "requirements.txt", "Gemfile.lock", "composer.lock"];
+const LOCKFILES = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "deno.lock", "Cargo.lock", "go.sum", "poetry.lock", "uv.lock", "Pipfile.lock", "requirements.txt", "Gemfile.lock", "composer.lock", "mix.lock", "pubspec.lock", "Podfile.lock", "pdm.lock", "Package.resolved", "packages.lock.json", "gradle.lockfile"];
+const isLock = (path) => LOCKFILES.some((name) => name.toLowerCase() === basename(path).toLowerCase());
 function lockfiles(repo, folders) {
   const found = {};
   for (const folder of new Set([repo, ...folders])) for (const name of LOCKFILES) {
@@ -921,6 +971,8 @@ export async function run(plan, previous) {
   for (const c of changed) if (c.mode === "160000" && !declared.has(c.path)) problems.push(`a repository inside the repository is not declared in .gitmodules: ${show(c.path)}`);
   for (const f of filtered(repo, changed.map((c) => c.path), plan.started)) problems.push(`a clean filter rewrites this file, so the commit would not hold what was tested: ${show(f)}`);
 
+  const at = view(repo, base, before.tree);
+  at.files(); // read now: what cannot be read must stop the check before the commands, not after
   const results = [], ciPending = [], testDrop = [];
   const one = async ({ def, argv, real }) => {
     const started = Date.now(), r = await execute(argv, real, def.timeoutSec), { tests } = r;
@@ -952,7 +1004,6 @@ export async function run(plan, previous) {
     try { return name === "package.json" ? Object.values(JSON.parse(text).scripts ?? {}).join("\n") : text; } catch { return text; }
   })).join("\n");
   const readFirst = paths.filter((f) => RUNNER.test(f) || named.includes(f) || mentionsName(recipes, basename(f)));
-  const at = view(repo, base, before.tree);
   const receipt = {
     version: 1, status: problems.length ? "blocked" : ciPending.length ? "ci-pending" : "passed", ...id, checkedAt: before.head,
     changed: paths, readFirst, instructionsChanged: paths.filter((f) => needsBase(at, f)), ignored: ignoredSince(repo, plan.started),
@@ -1059,6 +1110,7 @@ function scanChanges(at, base, tree, { found: changed, content, binary: binaries
     const only = c.status !== "M" || binary ? null : c.oldId === c.id ? new Set() : added.get(`${c.oldId}..${c.id}`) ?? null;
     let found = findings(c.path, bytes.toString(), only, MARKUP_FILE.test(c.path));
     // A binary file is searched for secrets only, and listed for a person to look at.
+    if (isPointer(bytes)) result.notScanned.push(c.path);
     if (binary) { result.notScanned.push(c.path); found = found.filter((f) => !/invisible|hidden/.test(f.type)); }
     result.findings.push(...found);
   }
@@ -1120,7 +1172,7 @@ export function packet(dir, from, { commit: rev = "HEAD", brief, out, receipt: f
   const change = changedContent(repo, base, commit), { found, binary, modules } = change;
   const odd = found.find((c) => c.path.includes("\ufffd")); // it could not be left out by name
   if (odd) throw usage(`file name is not valid UTF-8: ${show(odd.path)}`);
-  const blocks = [], notQuoted = [...binary.map((c) => ["binary file", c.path]), ...modules.map((c) => ["content of the submodule", c.path])], gone = [];
+  const blocks = [], notQuoted = [...binary.map((c) => ["binary file", c.path]), ...modules.map((c) => ["content of the submodule", c.path]), ...found.filter((c) => isPointer(change.content.get(c.id))).map((c) => ["content of the Git LFS file", c.path])], gone = [];
   const quote = (label, bytes, name) => blocks.push({ label, name, bytes, sha256: sha256(bytes) });
   quote("git diff of base..commit", textDiff(repo, ["diff", "-U3"], base, commit, binary));
   const seen = scanChanges(repo, base, commit, change).findings;
@@ -1132,6 +1184,7 @@ export function packet(dir, from, { commit: rev = "HEAD", brief, out, receipt: f
     const content = blobs(repo, receipt.readFirst.flatMap((p) => entries.get(p)?.[2] ?? []));
     for (const path of receipt.readFirst) {
       const [mode, , id] = entries.get(path) ?? [], bytes = content.get(id);
+      if (isPointer(bytes) && !notQuoted.some(([, p]) => p === path)) notQuoted.push(["content of the Git LFS file", path]);
       if (!mode) gone.push(path);
       else if (bytes && !bytes.includes(0)) quote(mode === "120000" ? "read first, target of the symbolic link at the commit" : "read first, content at the commit", bytes, path);
       else if (!notQuoted.some(([, p]) => p === path)) notQuoted.push([bytes ? "binary file" : "content of the submodule", path]);
@@ -1227,7 +1280,7 @@ const MODES = {
     if (!files.length) need(o, "repo", "base");
     const r = files.length ? scanFiles(files) : scanDiff(o.repo, o.base);
     for (const f of r.files ?? []) console.log(`sha256 ${f.sha256} ${show(f.path)}`);
-    for (const p of r.notScanned ?? []) console.log(`not fully scanned (binary or submodule): ${show(p)}`);
+    for (const p of r.notScanned ?? []) console.log(`not fully scanned (binary, Git LFS or submodule): ${show(p)}`);
     for (const f of r.findings) console.log(`${show(f.path)}:${f.line}: ${f.type}`);
     console.log(`bridge-check: ${r.findings.length} findings`);
     return r.findings.length ? 1 : 0;

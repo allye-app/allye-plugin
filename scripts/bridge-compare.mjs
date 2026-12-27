@@ -6,6 +6,7 @@
 //   judge   --key <key.json> --measures <measures.json> --findings <findings.json> [--stage replay] [--today YYYY-MM-DD]
 //
 // The case file, --out and --key are all outside the plugin repository and its worktrees.
+// Every defect lies in the change, and protectedPath is what the lane script says of the changed paths.
 // Case file (local, never committed; paths are relative to it):
 //   {"cases": [{"id", "lane": "small|normal|sensitive", "protectedPath": false, "spare": false,
 //     "repo": "<local repository>", "base": "<commit before the task>", "spec": "<text file>",
@@ -13,7 +14,7 @@
 //     "defects": [{"id", "severity": "critical|high|medium|low", "security": false, "type", "file", "lines": [from, to]}]}]}
 // Runs file (template written by prepare next to the key): {"runs": [{"case", "flow", "repetition",
 //   "sessions": ["<session record .jsonl>"]}]}. Subagent records are read from <session>/subagents/.
-//   A role run in a separate session is {"file": "<record>", "role": "<role, as bridge-shield>"}: one hand-off.
+//   A role run in a separate session is {"file": "<record>", "role": "<role, as bridge-shield>"}: one hand-off per prompt.
 // Prices (USD per million tokens): {"date": "YYYY-MM-DD", "strongModel", "models": {"<model id>":
 //   {"input", "cacheWrite5m", "cacheWrite1h", "cacheRead", "output", "longContext"?: {"above": tokens, ...same rates}}}}
 // Findings (written by a person from the reviewers' answers):
@@ -28,6 +29,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lane } from '../install/bridge-check.mjs';
 
 const LANES = ['small', 'normal', 'sensitive'];
 const FLOWS = ['classic', 'lean'];
@@ -36,6 +38,7 @@ const SERIOUS = ['critical', 'high'];
 const LEAN_RUNS_IF_SERIOUS = 2;
 const NEAR_LINES = 10; // same type this close, without overlap: doubtful
 const WIDE_RANGE = 50; // a finding wider than this cannot match by itself
+const HUNK_MARGIN = 3; // a planted defect lies this close to a changed line
 const PRIVATE_FILE = /^\.env($|\.)|\.env$|^\.envrc$|^\.npmrc$|^\.netrc$|^\.pypirc$|^\.git-credentials$|^\.mcp\.json$|\.(pem|key|p12|pfx|keystore)$|^id_(rsa|dsa|ecdsa|ed25519)|^credentials(\.json)?$|^service[-_]?account.*\.json$/i;
 
 class Refused extends Error {}
@@ -152,6 +155,26 @@ function buildCopy(source, base, patch, repo) {
   return excluded;
 }
 
+// The planted defects are in the diff under review, and the case says the truth about protected paths (AC-25).
+function checkChange(c, repo) {
+  git(repo, ['add', '-A', '-f']); // only so that the diff shows new files
+  for (const d of c.defects) {
+    const diff = git(repo, ['diff', '--cached', '-U0', '--no-renames', '--no-ext-diff', '--no-textconv', '--text', 'HEAD', '--', `:(literal)${d.file}`]).toString();
+    const near = diff.split('\n').some((line) => {
+      const [, from, count = '1'] = line.match(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/) ?? [];
+      return from && d.lines[0] <= Number(from) + Math.max(Number(count) - 1, 0) + HUNK_MARGIN && d.lines[1] >= Number(from) - HUNK_MARGIN;
+    });
+    need(near, `case ${c.id}: defect ${d.id} is not in the change: ${d.file} lines ${d.lines.join('-')}`);
+  }
+  git(repo, ['reset', '-q']);
+  let reasons;
+  try { ({ reasons } = lane(repo, 'HEAD')); } catch (error) { throw new Refused(`case ${c.id}: the lane script failed: ${error.message}`); }
+  const strict = reasons.filter((r) => r.lane === 'sensitive');
+  const unknown = strict.find((r) => r.path === undefined);
+  need(!unknown, `case ${c.id}: ${unknown?.why}`);
+  need(c.protectedPath === strict.length > 0, `case ${c.id}: protectedPath is ${c.protectedPath}, but the lane script finds ${strict.length ? `${strict[0].path}: ${strict[0].why}` : 'no protected path'}`);
+}
+
 export function prepare({ cases: caseFile, out, key, previousKey }) {
   outsidePlugin(real(out), real(key), real(caseFile));
   const { cases } = readJson(caseFile);
@@ -187,8 +210,9 @@ export function prepare({ cases: caseFile, out, key, previousKey }) {
         fs.writeFileSync(path.join(folder, 'spec.md'), spec);
         for (const d of c.defects) {
           const file = path.join(repo, d.file);
-          need(fs.existsSync(file) && d.lines[0] <= fs.readFileSync(file, 'utf8').split('\n').length, `case ${c.id}: defect ${d.id} points outside the changed files`);
+          need(inside(real(file), real(repo)) && fs.existsSync(file) && d.lines[0] <= fs.readFileSync(file, 'utf8').split('\n').length, `case ${c.id}: defect ${d.id} points outside the changed files`);
         }
+        if (flow === FLOWS[0]) checkChange(c, repo); // every copy of a case holds the same change
         for (const name of [...walk(folder), ...walk(repo).map((n) => path.join('repo', n))]) {
           const file = path.join(folder, name);
           if (!fs.lstatSync(file).isFile()) continue;
@@ -235,15 +259,21 @@ function records(file) {
   });
 }
 
+// A prompt starts or resumes a session. Tool results, summaries and notes of the program are none.
+const isPrompt = (entry, blocks) => entry.type === 'user' && !entry.isMeta && !entry.isCompactSummary && !blocks.some((b) => b.type === 'tool_result')
+  && !/^\s*<(task-notification|local-command-|command-name)/.test(typeof entry.message?.content === 'string' ? entry.message.content : blocks.find((b) => b.type === 'text')?.text ?? '');
+
 // One entry per model answer, plus the tool calls and results of the transcript.
 function transcript(file) {
   const answers = new Map();
   const calls = new Map();
   const results = new Map();
+  const prompts = new Set();
   let last = null;
-  for (const entry of records(file)) {
+  for (const [index, entry] of records(file).entries()) {
     const message = entry.message;
     const blocks = Array.isArray(message?.content) ? message.content : [];
+    if (isPrompt(entry, blocks)) prompts.add(entry.promptId ?? index);
     if (entry.type === 'user') {
       for (const b of blocks) if (b.type === 'tool_result') results.set(b.tool_use_id, entry.toolUseResult);
     }
@@ -260,7 +290,7 @@ function transcript(file) {
   }
   need(last, `no model answer in ${file}`);
   need(last.stop_reason && last.stop_reason !== 'tool_use', `partial record, the run did not end: ${file}`);
-  return { answers: [...answers.values()], calls, results };
+  return { answers: [...answers.values()], calls, results, prompts: prompts.size };
 }
 
 export function measureRun(sessions, prices) {
@@ -278,13 +308,13 @@ export function measureRun(sessions, prices) {
     }
   };
   for (const entry of sessions) {
-    // A review in a session of its own is marked with its role: one hand-off to that role.
+    // A review in a session of its own is marked with its role: its start and each resume are a hand-off to that role.
     const { file: session, role = 'coordinator' } = typeof entry === 'string' ? { file: entry } : entry ?? {};
     need(typeof session === 'string' && typeof role === 'string' && role, 'a session is a record path, or {"file", "role"}');
     const main = transcript(session);
     const named = role.replace(/^allye:/, '');
     add(named, main.answers);
-    if (named !== 'coordinator') handoffs += 1;
+    if (named !== 'coordinator') handoffs += Math.max(1, main.prompts);
     const folder = path.join(session.replace(/\.jsonl$/, ''), 'subagents');
     const files = fs.existsSync(folder) ? fs.readdirSync(folder, { recursive: true }).filter((f) => /(^|\/)agent-[^/]+\.(jsonl|meta\.json)$/.test(f)) : [];
     const agents = new Map(); // agent id -> {meta, transcript}

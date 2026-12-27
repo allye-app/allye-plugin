@@ -137,6 +137,12 @@ test("text that is not UTF-8 stays byte-exact and is marked", (t) => {
   const [diff] = r.packet().quotedBlocks; assert.ok(diff.content.includes(latin)); assert.match(diff.label, /not valid UTF-8/);
 });
 
+test("Git LFS content is named as not quoted, and a file name that is not UTF-8 is refused", (t) => {
+  const r = repo(t); r.put("dump.json", "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 9\n"); r.commit();
+  assert.match(r.packet().head, /- not quoted, content of the Git LFS file: "dump\.json"\n/);
+  writeFileSync(Buffer.concat([Buffer.from(`${r.dir}/`), Buffer.from([0xff, 0x2e, 0x6a, 0x73])]), "1"); r.commit(); refuses(r, {}, /file name is not valid UTF-8/);
+});
+
 test("a scan finding of the diff is a fact with place and type only", (t) => {
   const r = repo(t, { "src/old.js": `"${TOKEN}"\n` }); r.put("src/old.js", `"${TOKEN}"\nmore\n`); r.put("src/key.js", `1\n"${TOKEN}"\n`); r.commit();
   const p = r.packet(); assert.match(p.head, /- scan finding, access-token, line 2 of: "src\/key\.js"\n/);

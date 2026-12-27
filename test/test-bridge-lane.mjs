@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHECKLIST, lane, since } from "../install/bridge-check.mjs";
 
@@ -55,15 +55,19 @@ for (const [category, paths] of Object.entries({
   CI: [".github/workflows/x.yml", ".gitlab-ci.yml", "Dockerfile", "apps/a/docker-compose.yaml", "infra/main.tf", "public/_headers", "Jenkinsfile"],
   "build and test": ["jest.config.js", "apps/web/tsconfig.json", "Makefile", "packages/a/package.json", "conftest.py", "scripts/build.mjs"],
   "hooks and install": ["hooks/start.sh", ".husky/pre-commit", "install.sh", "install/setup.mjs", "scripts/postinstall.js"],
-  "lock files and dependencies": ["package-lock.json", "a/yarn.lock", "go.sum", "go.mod", "requirements-dev.txt", "vendor/x/y.js", "Pipfile", "app/App.csproj", "patches/a.patch"],
+  "lock files and dependencies": ["package-lock.json", "a/yarn.lock", "go.sum", "go.mod", "requirements-dev.txt", "vendor/x/y.js", "Pipfile", "app/App.csproj", "patches/a.patch", "mix.lock", "app/pubspec.lock", "ios/Podfile.lock", "Package.resolved", "packages.lock.json", "pdm.lock", "gradle.lockfile"],
   "git setup": [".gitignore", ".gitattributes", ".gitmodules"],
-  "agent instructions": ["AGENTS.md", "claude.md", ".claude/settings.json", ".mcp.json", "skills/a/SKILL.md", "docs/install-x.md", "docs/update-x.md", "docs/code-guide.md"],
+  "agent instructions": ["AGENTS.md", "AGENTS.override.md", "opencode.json", "opencode.jsonc", ".gemini/settings.json", ".claude-plugin/plugin.json", "claude.md", ".claude/settings.json", ".mcp.json", "skills/a/SKILL.md", "docs/install-x.md", "docs/update-x.md", "docs/code-guide.md"],
 })) test(`AC-05: protected paths, ${category}`, (t) => {
   const r = repo(t);
   for (const p of paths) {
     const x = lane(r.dir, r.base, { planned: [p] });
     assert.equal(x.lane, "sensitive", p);
   }
+});
+
+test("R-04: a lock file is named as one, in any letter case", (t) => {
+  const r = repo(t); for (const p of ["ios/Podfile.lock", "Cargo.lock", "MIX.LOCK"]) assert.match(why(lane(r.dir, r.base, { planned: [p] })), /a dependency lock file/, p);
 });
 
 test("AC-05: paths that only look protected stay small", (t) => {
@@ -174,6 +178,25 @@ test("AC-05: an odd line break in the text cannot hide the lines after it", (t) 
     const x = after(t, write("src/big.ts", `a${br}diff --git a b\n${"x = 1;\n".repeat(200)}`));
     assert.match(why(x), /201 changed lines/, JSON.stringify(br));
   }
+});
+
+test("R-05: an odd file name cannot hide the lines of the file, and a name that is not UTF-8 cannot be decided", (t) => {
+  const x = after(t, write("src/x\u2028index 0..0.ts", "await fetch(url);\n".repeat(200)));
+  assert.match(why(x), /200 changed lines/); assert.ok(x.signals["outbound requests"]);
+  const y = after(t, (r) => writeFileSync(Buffer.concat([Buffer.from(`${r.dir}/src/`), Buffer.from([0xff, 0x2e, 0x6a, 0x73])]), "1"));
+  assert.equal(y.lane, "sensitive"); assert.match(why(y), /not valid UTF-8/);
+});
+
+test("R-05: when git shows no diff of a changed file, the lane cannot decide", (t) => {
+  const r = repo(t), bin = temp(t), path = process.env.PATH, real = execFileSync("sh", ["-c", "command -v git"]).toString().trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" -U0 "*) exit 0;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  r.put("src/ui/button.ts", "1\n"); process.env.PATH = `${bin}${delimiter}${path}`;
+  try { assert.match(why(lane(r.dir, r.base)), /button\.ts cannot decide: the diff of this file was not found/); } finally { process.env.PATH = path; }
+});
+
+test("S-08: code whose content is in Git LFS cannot be decided, an image can", (t) => {
+  const pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 9\n";
+  assert.match(why(after(t, write("src/a.ts", pointer))), /content is in Git LFS/); assert.equal(after(t, write("public/logo.png", pointer)).lane, "small");
 });
 
 test("AC-05: renames and deletions keep the protection of the old path", (t) => {
