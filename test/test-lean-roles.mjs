@@ -68,6 +68,11 @@ const rules = [
   ["reviewer", "extras are reported", "Anything extra is a finding: features, refactors, local or generated files."],
   ["reviewer", "an unmet criterion is at least high", "`high`: a criterion not met, or working behavior broken."],
   ["security", "each access is checked for this user and tenant", "is each access checked on the server, for this user and this tenant?"],
+  ...["reviewer", "security"].flatMap((r) => [
+    [r, "plan findings: exact text or guidance, never guidance for a serious one", "`exact` holds the old and new text, ready to copy, whenever the fix is a wording.", "`guidance: true`: the spec is right and only the Builder must know it; its `correction` is the line for the Builder. Never for `critical` or `high`.", "exact: { old, new }|null, guidance: true|false"],
+    [r, "guidance is closed in the final review, by the code", /Guidance(\*\*)? from the plan check, when the packet has it: is each line (of yours )?done in the code\? No is a finding\./],
+  ]),
+  ["builder", "guidance from the plan check is done or disputed", "Guidance in the packet (from the plan check): do each line, or say why not in `disputed`."],
   ["navigator", "pages only", "Pages only. The Builder already wrote the repository docs: edit no repository file and run no docs-check."],
   ["navigator", "gates of the lane", "`WATCHER_APPROVED` in Small, also `SHIELD_CLEAR` in Normal and Sensitive.", "when a gate of the lane has no commit, return `blocked`"],
   ["navigator", "AC-30: equal hashes, the published one reported", "It must equal the approved and the scanned sha256 of the packet.", "write nothing more, return `blocked`", "report it as `publishedSha256`", "scanned, approved and published must be the same value"],
@@ -174,8 +179,8 @@ function packed(t, from) {
   return plugin;
 }
 
-test("the files are complete: flow, base review and the four roles", () => {
-  assert.deepEqual(WANT.map((f) => f.split("/").at(-1)).sort(), ["base-review.md", "bridge-check.mjs", "builder.md", "flow.md", "planner.md", "reviewer.md", "security.md"]);
+test("the files are complete: flow, base review with its proof, and the four roles", () => {
+  assert.deepEqual(WANT.map((f) => f.split("/").at(-1)).sort(), ["base-review-proof.md", "base-review.md", "bridge-check.mjs", "builder.md", "flow.md", "planner.md", "reviewer.md", "security.md"]);
 });
 
 test("Pi and OMP: the allye-pi package has the lean files, and the script runs from it", (t) => { packed(t, root); });

@@ -137,22 +137,34 @@ const checks = [
   ["the Coordinator creates the confirmed spec itself, after the plan check",
     (t) => has(section(t, 5), "then step 5 on the draft. Then `publish.md` §3 to §5: you make the §4 calls, without a dispatch.") && !/`create`/.test(row(section(t, 9), "Planner")),
     "Then `publish.md` §3 to §5: ", "you make the §4 calls, without a dispatch."],
-  ["S-04: a corrected draft gets the same reviewers; the check is logged only when clean",
-    (t) => has(step(t, 5), "reviewers with a corrected or disputed medium or higher finding again; at most 2 rounds.", "Only low findings: correct, no second look.", "Open critical or high: the user changes the spec or stops, never accepts. Log the check only when none is open.") && has(section(t, 5), "Planner `draft`, `check lane` again on its files, then step 5 on the draft.", "Record the check as step 5 says"),
-    "reviewers with a corrected or disputed medium or higher finding again; at most 2 rounds.", "Only low findings: correct, no second look.", "never accepts.", "Log the check only when none is open.", "then step 5 on the draft", "as step 5 says"],
+  ["S-04: who looks again at a plan, and the check is logged only when clean",
+    (t) => has(step(t, 5), "Second look, at most 2 rounds: who raised a critical or high one, or a medium one disputed or corrected by the Planner; all, if exact text weakens a rule, check or limit.", "Open critical or high: the user changes the spec or stops, never accepts. Log the check only when none is open.") && has(section(t, 5), "Planner `draft`, `check lane` again on its files, then step 5 on the draft.", "Record the check as step 5 says"),
+    "who raised a critical or high one, ", "or a medium one disputed or corrected by the Planner", "all, if exact text weakens a rule, check or limit.", "at most 2 rounds: ", "never accepts.", "Log the check only when none is open.", "then step 5 on the draft", "as step 5 says"],
+  ["exact text of a reviewer is copied without the Planner, and read back",
+    (t) => has(step(t, 5), "`exact`, undisputed, alone on its text: copy it word for word, no Planner. Closed when the text read back equals it."),
+    ", undisputed, alone on its text", "copy it word for word, no Planner.", "Closed when the text read back equals it."],
+  ["guidance findings have a place, and the final review closes them",
+    (t) => has(step(t, 5), "`guidance`, never critical or high: word for word into `<M>/guidance.md`, for the Builder and the final reviewers, who close it.") && has(section(t, 9), "its own open findings, `guidance.md`,"),
+    ", never critical or high", "for the Builder and the final reviewers, who close it.", "its own open findings, `guidance.md`,"],
   ["N1: the mission branch starts at the base",
     (t) => has(step(t, 6), "Branch from the base: `bridge/"), " from the base"],
-  ["N2: a spec change repeats the plan check, except when it only corrects low findings",
-    (t) => has(step(t, 5), "this step again (not for low-only corrections: the logged check covers the new version)"), "this step again", " (not for low-only corrections: the logged check covers the new version)"],
+  ["N2: a spec change needs the user's yes, and the plan check again for text nobody reviewed",
+    (t) => has(step(t, 5), "A spec change needs the user's yes to its text, `specs.spec_update` and, if `approved`, new approval; this step again only for text no reviewer wrote or saw."),
+    "needs the user's yes to its text", "if `approved`, new approval", "this step again only for text no reviewer wrote or saw"],
   ["N3: after the history rebuild, step 8 and every review from the mission base",
     (t) => has(sub(t, 7, 4), "one commit, check, then step 8: all reviews from the mission base,") && !sub(t, 7, 4).includes("lane reviews again"), "then step 8", ": all reviews from the mission base"],
   ["the reviewers get readFirst and testDrop from the receipt",
     (t) => has(section(t, 9), "add only these facts: `readFirst` (Reviewer reads them before the receipt counts) and `testDrop` from the receipt,"), "`readFirst` (Reviewer reads them before the receipt counts)", " and `testDrop` from the receipt"],
   ["B1: a failed first check gets no gate without a review",
     (t) => has(sub(t, 11, 4), "No final review yet: 7.5, then 7.6 or step 8. Else per role:"), "No final review yet: 7.5, then 7.6 or step 8."],
+  ["only neighbours that share nothing run together, also in the full check",
+    (t) => has(sub(t, 7, 1), '`"parallel":true` only to neighbours that share no port, database or output.') && has(section(t, 6), "its independent parts `parallel`"),
+    " only to neighbours that share no port, database or output", ", its independent parts `parallel`"],
+  ["repository files changed by the docs task are checked too",
+    (t) => has(sub(t, 8, 2), "It changed repository files: 7.1 to 7.4 again."), "It changed repository files: 7.1 to 7.4 again."],
   ["B3: the plan example marks tests and ciOnly only where they are true",
-    (t) => has(sub(t, 7, 1), '"commands":[{"run","cwd"}]', "Each command once;", '`"tests":true` only to test commands', '`"ciOnly":true` only to CI-only ones'),
-    "Each command once;", "only to test commands", "only to CI-only ones"],
+    (t) => has(sub(t, 7, 1), '"commands":[{"run","cwd"}]', "Each command once;", '`"tests":true` only to commands that print a test count', '`"ciOnly":true` only to CI-only ones'),
+    "Each command once;", "only to commands that print a test count", "only to CI-only ones"],
   ["A1, A2, A4: the proposal after exit 3, a base that keeps moving, the old base",
     (t) => has(section(t, 6), "exit 3 is enough", "restage only affected pages; a second move: ask.") && has(section(t, 8), "Base: <branch> (<sha>, old <sha>)"),
     "exit 3 is enough", "restage only affected pages", "a second move: ask.", ", old <sha>"],
@@ -198,6 +210,7 @@ const checks = [
     ["AC-10: move up, or record why not", "On `upWhen` use `up`, else record why not."],
     ["BR-07: a failed resolver keeps the current model", "Resolver failed: current model (Claude Code: family alias, else general)."],
     ["BR-07: a broken user file is a question", "Broken user file: ask."],
+    ["a choice is saved only when the user asks or agrees", "User asks to keep a choice (\"always\") or accepts your offer: run with only its `--set` and `--save here|everywhere`, show `saved`. Never otherwise."],
     ["resume: another company or route needs a new yes", "Resume: a logged `user` choice of another company or route needs a new yes."],
     ["the journal line per role and per move up", "Journal per role: model, effort, source, warning; each move up and why."],
   ].map(([name, sentence]) => [name, (t) => has(section(t, 11), sentence), sentence]),
@@ -299,7 +312,7 @@ test("S-01: the scan before a commit sees uncommitted and untracked files", (t) 
 test("NFR-01: the launch steps send the reader to no file outside the reading table", () => {
   const read = [section(flow, 2), section(flow, 3), section(flow, 4), ...[6, 7, 8, 9, 10].map((n) => section(flow, n))].join("\n");
   const names = new Set([...read.matchAll(/`([^`\s]*\/)?([a-z-]+\.md)`/g)].map((m) => m[2]));
-  assert.deepEqual([...names].sort(), ["base-review.md", "log.md", "memory.md", "shield.md", "watcher.md"]);
+  assert.deepEqual([...names].sort(), ["base-review.md", "guidance.md", "log.md", "memory.md", "shield.md", "watcher.md"]);
 });
 
 test("the other files the text names exist", () => {

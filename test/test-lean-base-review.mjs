@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const doc = readFileSync(new URL('../skills/bridge/lean/base-review.md', import.meta.url), 'utf8');
+const proof = readFileSync(new URL('../skills/bridge/lean/base-review-proof.md', import.meta.url), 'utf8');
 const harnesses = ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'OMP'];
 const results = ['works', 'does not work', 'not tested'];
 const rows = doc
@@ -41,16 +42,24 @@ test('Claude Code uses a separate session, never a subagent of the current one',
   assert.match(doc, /a subagent of the current session does not work/);
 });
 
-test('the reviewer gets as data what it cannot open', () => {
-  assert.match(doc, /Do not let the reviewer open the changed folder\. So quote as data too: the receipt summary[^\n]*`readFirst` file and the staged pages, each with its sha256 from `check scan`\. The reviewer cannot compute it/);
+test('the packet comes from the script, and the reviewer gets as data what it cannot open', () => {
+  assert.match(doc, /^3\. `check packet --repo <repo> --base <base> --commit <commit> --brief <file> --out <M>\/packet-<role>\.md --receipt <file> --sha <sha>`, with `--file <path>` for spec and tasks, each staged page, each ignored file the mission changed\./m);
+  assert.match(doc, /Do not let the reviewer open the changed folder: quote with `--file` what the packet names as not quoted, or call it not reviewed\. The reviewer cannot compute a sha256/);
+});
+
+test('every option of the packet command exists in the script', () => {
+  const script = readFileSync(new URL('../install/bridge-check.mjs', import.meta.url), 'utf8');
+  const flags = script.match(/rest\[i\]\.match\(\/\^--\(([^)]+)\)/)[1].split('|');
+  assert.ok(/^  (async )?packet\(/m.test(script), "the script has no packet mode");
+  for (const [, flag] of doc.match(/`check packet[^`]*`/)[0].matchAll(/--([a-z-]+)/g)) assert.ok(flags.includes(flag), flag);
 });
 
 test('the Claude Code way gives the reviewer only the tools of its crew agent', () => {
   const way = rows.find((row) => row.name === 'Claude Code').way;
   assert.match(way, /`claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>\/skills --model <model> --effort <effort> --agent allye:bridge-shield` \(Reviewer: `allye:bridge-watcher`\)/);
   assert.match(doc, /Allye is not reachable there: quote the spec and tasks too\./);
-  assert.match(doc, /list its instruction files and tools\./);
-  assert.match(doc, /only the crew agent's tools\./);
+  assert.match(proof, /list its instruction files and tools\./);
+  assert.match(proof, /only the crew agent's tools\./);
 });
 
 test('S-09: the Claude Code way names the resolved model, never the agent file alias', () => {
@@ -64,7 +73,7 @@ test('S-12 / R-06: the session runs with the effort of the shown line', () => {
 });
 
 test('S-11 / R-05: the proof checks the model of the session', () => {
-  assert.match(doc, /^- Test: started as in the table, [^\n]*The session's model must be `<model>`\.$/m);
+  assert.match(proof, /^- Test: started as in the table, [^\n]*The session's model must be `<model>`\.$/m);
 });
 
 test('the file is under 3,000 characters', () => {

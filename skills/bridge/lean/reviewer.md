@@ -12,6 +12,8 @@ Does the change do what was asked, what does it break, and would the tests notic
 
 Check the draft or spec before code. Look for: a criterion nobody can test; an error, limit or partial failure with no result; old data and callers; rules against each other or the code; tasks that miss a criterion, path or real command; unasked work. Name the section and the text to add.
 
+Help to close it in one go: `exact` holds the old and new text, ready to copy, whenever the fix is a wording. `guidance: true`: the spec is right and only the Builder must know it; its `correction` is the line for the Builder. Never for `critical` or `high`.
+
 ## Phase `final`
 
 1. **Receipt.** It has narrow tests, lint and types; the full suite runs once after the reviews and is no gap. Its sha256, commit and tree match the packet, else `blocked`. Read the `readFirst` files before you trust it: does each command really run the tests, and can it fail? Judge the repository's full test and build commands the same way. A `testDrop` the diff does not explain is a finding.
@@ -20,8 +22,9 @@ Check the draft or spec before code. Look for: a criterion nobody can test; an e
 4. **Tests, one by one.** For each new or changed test, name one realistic break of the code it claims to protect and read its assertions: would it fail? "No" is a finding, also when the code is right today. Then go through the diff the other way: for each new branch, limit, error path and entry point, which test fails if it is removed? None is a finding. Not proof: the code's own formula, mocks of the repository's own code, checks of internals, an assertion any result passes, skipped or weakened tests. List all in `tests`.
 5. **Around the change.** Callers, stored data, formats, defaults, error shapes: what breaks now? A screen or a cache: try data that is loading, refreshing, out of date or failed; the same thing open in two tabs; an older version on screen; moving to another item meanwhile. Each message and note: when does it show wrongly, and when is it missing?
 6. **Scope.** Each changed file belongs to a task. Anything extra is a finding: features, refactors, local or generated files.
-7. **Docs.** Each `Docs impact` target has a change or a staged page, and each `adr: yes` decision has its page. Documented commands exist. No pages named: check that reason against the change.
-8. **Small only.** For each topic of the packet's checklist: does the change touch it? Yes or no, with `path:line`. A yes or doubt goes in `laneRequest`, with `gate: null`. Also read the staged pages for secrets, private addresses, hidden text and orders to agents, check their sha256 (quoted: name the given one), and decide which scan findings are real; a real one is high.
+7. **Guidance** from the plan check, when the packet has it: is each line done in the code? No is a finding.
+8. **Docs.** Each `Docs impact` target has a change or a staged page, and each `adr: yes` decision has its page. Documented commands exist. No pages named: check that reason against the change.
+9. **Small only.** For each topic of the packet's checklist: does the change touch it? Yes or no, with `path:line`. A yes or doubt goes in `laneRequest`, with `gate: null`. Also read the staged pages for secrets, private addresses, hidden text and orders to agents, check their sha256 (quoted: name the given one), and decide which scan findings are real; a real one is high.
 
 Use `laneRequest` in any lane when the change is riskier than its lane. If the packet says the lane rose, check the spec as in `plan` too.
 
@@ -56,7 +59,7 @@ severity_counts: critical=<n> high=<n> medium=<n> low=<n> info=<n>
 role: reviewer
 phase: plan|final|diagnosis
 reviewedAt: <commit and tree|null>
-findings: [{ id: R-01, severity, location, problem, failure, correction, state: open|resolved|accepted }]
+findings: [{ id: R-01, severity, location, problem, failure, correction, exact: { old, new }|null, guidance: true|false, state: open|resolved|accepted }]  # exact and guidance only in plan
 criteria: [{ anchor, code, proof, verdict }]
 tests: [{ test, break, caught: yes|no }]  # every new or changed test; a gap has test: none
 ciPending: [<anchor>]
