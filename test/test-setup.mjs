@@ -106,6 +106,36 @@ test("record: a release moves forward only, one commit per version, and asks for
   assert.equal(r.next().step, "instructions", "the section stays as it is");
 });
 
+test("record: the whole update route ends, with its steps per Commander", (t) => {
+  const r = record(t), seen = [];
+  for (const [type, name, id] of [["skill", "allye-commander", "s1"], ["section", "Allye", "f1"]]) { r.op("intent", "--type", type, "--name", name); r.op("done", "--type", type, "--id", id); }
+  for (const [key, id] of [["SHOP", "a1"], ["BLOG", "a2"]]) {
+    r.op("project", "--key", key); r.op("intent", "--type", "commander", "--project", key, "--name", key); r.op("done", "--type", "commander", "--project", key, "--id", id);
+    for (const s of ["skill", "section", "instructions", "checked"]) r.op("step", "--project", key, "--step", s);
+  }
+  assert.equal(r.op("release", "--release-version", "3.2.0", "--commit", B, "--package", H2).exit, 0);
+  for (let n = r.next(); n.step !== "none" && seen.length < 20; n = r.next()) {
+    seen.push(`${n.step} ${n.project ?? n.type}`);
+    if (n.step === "update") r.op("done", "--type", "skill", "--id", n.id); else r.op("step", "--project", n.project, "--step", n.step);
+  }
+  assert.deepEqual(seen, ["update skill", "skill SHOP", "instructions SHOP", "checked SHOP", "skill BLOG", "instructions BLOG", "checked BLOG"]);
+});
+
+test("record: check takes every live id that OpenBot can give, such as a connection name with spaces", (t) => {
+  const r = record(t);
+  const live = (id) => r.op("check", "--live", r.live([{ type: "connection", id, name: "x" }])).exit;
+  assert.deepEqual([live("My Mail server"), live("@scope/skill"), live(""), live(7)], [0, 0, 2, 2]);
+});
+
+test("record: an unclear intent is taken with the id only by an explicit done", (t) => {
+  const r = record(t);
+  r.op("project", "--key", "SHOP");
+  const { marker } = r.op("intent", "--type", "commander", "--project", "SHOP", "--name", "C"), live = r.live([{ type: "commander", id: "a1", name: "C", description: marker }]);
+  assert.deepEqual(r.op("check", "--live", live).items[0].found, ["a1"]);
+  r.op("done", "--type", "commander", "--project", "SHOP", "--id", "a1");
+  assert.equal(r.op("check", "--live", live).items[0].result, "matches");
+});
+
 test("record: check compares id, name and marker with the live list", (t) => {
   const r = record(t);
   r.op("project", "--key", "SHOP"); r.op("project", "--key", "BLOG");
@@ -187,6 +217,7 @@ for (const [name, url] of [
   ["a password", "https://ann:hunter2@github.com/acme/shop"], ["a token as user", "https://ghp_hunter2@github.com/acme/shop"], ["an SSH password", "ssh://git:hunter2@github.com/acme/shop"],
   ["a token in the query", "https://github.com/acme/shop?token=hunter2"], ["a fragment", "https://github.com/acme/shop#hunter2"],
   ["a leading dash", "--upload-pack=hunter2"], ["a host with a leading dash", "ssh://-oProxyCommand=hunter2/acme/shop"], ["a path with a leading dash", "git@github.com:-hunter2/shop"], ["a user with a leading dash", "-hunter2@github.com:acme/shop"],
+  ["a token as owner", "https://github.com/ghp_hunter2hunter2/shop"], ["a token as repository", "git@github.com:acme/glpat-hunter2hunter2"], ["a long key as a part", `https://github.com/${"ab12".repeat(10)}/hunter2`],
   ["a line end", "https://github.com/acme/shop\n"], ["a hidden character", "https://github.com/acme/sh\u202eop"], ["a space", " https://github.com/acme/shop"],
   ["http", "http://github.com/acme/shop"], ["git", "git://github.com/acme/shop"], ["ext", "ext::sh -c hunter2"], ["a file", "file:///srv/hunter2"], ["a local path", "/srv/hunter2/shop"],
   ["a parent path", "https://github.com/acme/../shop"], ["no owner", "https://github.com/shop"], ["an encoded path", "https://github.com/acme/%2e%2e"], ["no text", 7],
@@ -206,6 +237,17 @@ test("address: --into gives a new folder and the exact clone command, and refuse
   mkdirSync(join(dir, "shop"));
   const taken = address(t, ["https://github.com/acme/shop.git"], "--into", dir);
   assert.deepEqual([taken.exit, taken.addresses[0].taken, taken.addresses[0].clone], [1, true, undefined]);
+});
+
+test("address: a plain name that only starts like a key is fine", (t) => {
+  assert.equal(address(t, ["https://github.com/acme/sk-learn-examples", "https://github.com/acme/ghp_x"]).exit, 0);
+});
+
+test("match: a token in a part of a local or an Allye address is never printed", (t) => {
+  const f = join(temp(t), "one"), url = "https://github.com/ghp_hunter2hunter2/shop"; mkdirSync(f); git(f, "init", "-q"); git(f, "remote", "add", "origin", url);
+  const r = run("match", "--folders", put(`${f}.f.json`, [f]), "--repositories", put(`${f}.r.json`, [{ project: "SHOP", url }]));
+  assert.deepEqual([r.exit, r.others[0].reason], [0, "no-usable-address"]);
+  assert.doesNotMatch(r.out, /hunter2/);
 });
 
 test("match: finds the local folder of a repository in every address form, without credentials", (t) => {
@@ -292,49 +334,63 @@ for (const [name, damage, reason] of [
 
 // --- before and after ---------------------------------------------------------------------
 
+const bot = (id, more) => ({ id, name: `Bot ${id}`, title: "Helps", provider: "claude", model: "claude-sonnet-5-6", reasoningEffort: null, access: "full", section: null, skills: [], ...more });
 const LISTS = {
-  agents: [{ id: "a1", name: "Old", description: "private words", status: "idle", lastActivityAt: 1, queuedMessages: 0 }, { id: "me", name: "Setup", skills: ["x"], status: "working" }],
-  sections: [{ id: "f0", name: "Team", agents: ["a1"] }], skills: [{ id: "s0", name: "bridge", revision: 2 }], connections: [{ name: "allye", url: "https://mcp.allye.app/mcp", enabled: true }],
+  agents: [bot("a1", { skills: ["s0@2:on"], section: "f0" }), bot("me", { skills: ["s0@2:on"] })],
+  sections: [{ id: "f0", name: "Team", parentId: null }], skills: [{ id: "s0", name: "bridge", version: 2 }],
+  connections: [{ name: "allye", url: "https://mcp.allye.app/mcp", enabled: true }, { name: "Ann's server", url: null, enabled: true }],
 };
 function compare(t, change, setup = true) {
   const r = record(t);
   r.op("project", "--key", "SHOP");
+  r.op("intent", "--type", "skill", "--name", "allye-commander"); r.op("done", "--type", "skill", "--id", "s9");
   r.op("intent", "--type", "commander", "--project", "SHOP", "--name", "C"); r.op("done", "--type", "commander", "--project", "SHOP", "--id", "a2");
   const after = structuredClone(LISTS);
   change(after);
-  const snap = (name, lists) => { const s = run("snapshot", "--in", put(join(r.dir, `${name}.lists.json`), lists)); assert.equal(s.exit, 0); return put(join(r.dir, `${name}.json`), s.out); };
+  const snap = (name, lists) => { const s = run("snapshot", "--in", put(join(r.dir, `${name}.lists.json`), lists)); assert.equal(s.exit, 0, s.out); return put(join(r.dir, `${name}.json`), s.out); };
   return { r, before: snap("before", LISTS), ...run("compare", "--before", snap("before", LISTS), "--after", snap("after", after), "--record", r.file, ...(setup ? ["--setup-bot", "me"] : [])) };
 }
 
-test("snapshot: holds ids and hashes, no names and no texts", (t) => {
-  const { before } = compare(t, () => {});
-  const text = readFileSync(before, "utf8");
-  assert.doesNotMatch(text, /private words|Old|Team|mcp\.allye/);
+test("snapshot: holds ids and hashes, no names", (t) => {
+  const text = readFileSync(compare(t, () => {}).before, "utf8");
+  assert.doesNotMatch(text, /Bot a1|Helps|Team|mcp\.allye|Ann/);
   assert.match(text, /"a1"/);
-  const dir = temp(t);
-  assert.equal(run("snapshot", "--in", put(join(dir, "m.json"), { ...LISTS, memories: [{ id: "m" }] })).exit, 2, "memory is never taken in");
-  assert.equal(run("snapshot", "--in", put(join(dir, "n.json"), { agents: [{ name: "no id" }] })).exit, 2);
-  const spaced = run("snapshot", "--in", put(join(dir, "c.json"), { connections: [{ name: "Ann's server" }] }));
-  assert.equal(spaced.exit, 0);
-  assert.doesNotMatch(spaced.out, /Ann/);
-  assert.deepEqual(run("snapshot", "--in", put(join(dir, "p.json"), { agents: [] })).notListed, ["sections", "skills", "connections"]);
 });
 
-test("compare: only a recorded new item and the setup bot's own skill are fine", (t) => {
-  const ok = compare(t, (a) => { a.agents.push({ id: "a2", name: "C" }); a.agents[0].status = "working"; a.agents[0].lastActivityAt = 2; a.agents[1].skills.push("allye-commander"); });
+test("snapshot: takes exactly the small fields, so no text and no memory can slip in", (t) => {
+  const dir = temp(t), snap = (lists) => run("snapshot", "--in", put(join(dir, "x.json"), lists));
+  assert.equal(snap({ ...LISTS, memories: [{ id: "m" }] }).exit, 2);
+  assert.equal(snap({ agents: [bot("a1", { description: "private words" })] }).exit, 2);
+  for (const k of Object.keys(bot("a1"))) { const b = bot("a1"); delete b[k]; assert.equal(snap({ agents: [b] }).exit, 2, `without ${k}`); }
+  for (const skills of ["s0@2:on", ["s0"], ["s0@2"], ["s0@2:maybe"], [7]]) assert.equal(snap({ agents: [bot("a1", { skills })] }).exit, 2, JSON.stringify(skills));
+  assert.equal(snap({ agents: [bot("a1"), bot("a1")] }).exit, 2, "an id twice");
+  assert.deepEqual(snap({ agents: [] }).notListed, ["sections", "skills", "connections"]);
+});
+
+test("compare: only a recorded new item and the setup bot's own new skill are fine", (t) => {
+  const ok = compare(t, (a) => { a.agents.push(bot("a2", { skills: ["s9@1:on"] })); a.skills.push({ id: "s9", name: "allye-commander", version: 1 }); a.agents[0].skills.reverse(); a.agents[1].skills.push("s9@1:on"); });
   assert.equal(ok.exit, 0, ok.out);
-  assert.deepEqual(ok.added, [{ list: "agents", id: "a2", inRecord: true }]);
+  assert.deepEqual(ok.added, [{ list: "agents", id: "a2", inRecord: true }, { list: "skills", id: "s9", inRecord: true }]);
   assert.deepEqual(ok.changed, [{ list: "agents", id: "me", fields: ["skills"], inRecord: false, expected: "the skill of the setup bot" }]);
 });
 
+test("compare: the order of a bot's skills is no change", (t) => {
+  const two = (a) => { a.agents[0].skills = ["s0@2:on", "s1@1:off"]; };
+  const dir = temp(t), snap = (lists) => run("snapshot", "--in", put(join(dir, "x.json"), lists)).out;
+  const a = structuredClone(LISTS); two(a); const b = structuredClone(a); b.agents[0].skills.reverse();
+  assert.equal(snap(a), snap(b));
+});
+
 for (const [name, change, where, want] of [
-  ["another bot changed", (a) => { a.agents[0].description = "other"; }, "changed", { list: "agents", id: "a1", fields: ["description"], inRecord: false }],
+  ["another bot changed its model", (a) => { a.agents[0].model = "other"; }, "changed", { list: "agents", id: "a1", fields: ["model"], inRecord: false }],
   ["another bot is gone", (a) => { a.agents.shift(); }, "gone", { list: "agents", id: "a1", inRecord: false }],
-  ["a bot without record is new", (a) => { a.agents.push({ id: "a7", name: "?" }); }, "added", { list: "agents", id: "a7", inRecord: false }],
-  ["a skill got a new revision", (a) => { a.skills[0].revision = 3; }, "changed", { list: "skills", id: "s0", fields: ["revision"], inRecord: false }],
+  ["a bot without record is new", (a) => { a.agents.push(bot("a7")); }, "added", { list: "agents", id: "a7", inRecord: false }],
+  ["another bot got our skill", (a) => { a.agents[0].skills.push("s9@1:on"); }, "changed", { list: "agents", id: "a1", fields: ["skills"], inRecord: false }],
+  ["a skill got a new version", (a) => { a.skills[0].version = 3; }, "changed", { list: "skills", id: "s0", fields: ["version"], inRecord: false }],
   ["a connection was switched off", (a) => { a.connections[0].enabled = false; }, "changed", { list: "connections", id: "allye", fields: ["enabled"], inRecord: false }],
-  ["a section lost a bot", (a) => { a.sections[0].agents = []; }, "changed", { list: "sections", id: "f0", fields: ["agents"], inRecord: false }],
+  ["a bot left its section", (a) => { a.agents[0].section = null; }, "changed", { list: "agents", id: "a1", fields: ["section"], inRecord: false }],
   ["the setup bot got another name", (a) => { a.agents[1].name = "x"; }, "changed", { list: "agents", id: "me", fields: ["name"], inRecord: false }],
+  ["the setup bot lost another skill", (a) => { a.agents[1].skills = ["s9@1:on"]; }, "changed", { list: "agents", id: "me", fields: ["skills"], inRecord: false }],
 ]) test(`compare: says when ${name}`, (t) => {
   const r = compare(t, change);
   assert.equal(r.exit, 1);

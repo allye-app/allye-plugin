@@ -15,7 +15,7 @@
 // One JSON object on stdout. Exit: 0 done or removable, 1 refused or keep, 2 wrong call.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -87,7 +87,8 @@ export function lockInfo(lock) {
 }
 
 // Nothing of a repository runs, nothing is fetched and nothing is written.
-const PLAIN = ["core.hooksPath=/dev/null", "core.fsmonitor=false", "core.untrackedCache=false", "core.quotepath=off", "color.ui=false"];
+const PLAIN = ["core.hooksPath=/dev/null", "core.fsmonitor=false", "core.untrackedCache=false", "core.quotepath=off", "color.ui=false",
+  "core.trustctime=true", "core.checkStat=default", "core.fileMode=true"]; // no setting of the repository hides a change
 export function git(repo, args, ok = [0]) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|NAMESPACE|EXTERNAL_DIFF|CONFIG.*)$/.test(k)));
   const r = spawnSync("git", ["-C", repo, ...PLAIN.flatMap((c) => ["-c", c]), ...args], {
@@ -126,8 +127,8 @@ const LIMIT = 2; // running specs of one project
 /** A planned path: relative, plain, without a trailing slash. */
 function plannedPath(p) {
   const path = typeof p === "string" ? p.replace(/^\.\//, "").replace(/\/+$/, "") : "";
-  if (!path || path.length > 500 || CONTROL.test(path) || /[\\*?]/.test(path) || isAbsolute(path) || path.split("/").some((s) => s === "" || s === "." || s === "..")) {
-    throw usage(`not a planned path (relative to the repository, no pattern): ${JSON.stringify(p)}`);
+  if (!path || path.length > 500 || CONTROL.test(path) || /[\\*?]/.test(path) || /^[A-Za-z0-9._-]+:/.test(path) || isAbsolute(path) || path.split("/").some((s) => s === "" || s === "." || s === "..")) {
+    throw usage(`not a planned path (from the root of the repository, no pattern, no app: before it): ${JSON.stringify(p)}`);
   }
   return path;
 }
@@ -256,13 +257,30 @@ function unlock(args) {
 
 const PACKAGES = ["node_modules", ".venv", "venv", "vendor", ".bundle", "Pods"];
 
-/** Every file and link below a folder, without following a link. */
-function* walk(dir, rel = "") {
-  for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
-    const path = rel ? `${rel}/${e.name}` : e.name;
-    yield { path, name: e.name, entry: e };
-    if (e.isDirectory()) yield* walk(dir, path);
+const INTERPRETER = /^python(\d+(\.\d+)?)?$/;
+const RUNNING = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"];
+
+/** Every entry below a folder, without following a link. `closed` gets the folders that cannot be read. */
+function walk(dir, closed, rel = "", out = []) {
+  let entries;
+  try { entries = readdirSync(join(dir, rel), { withFileTypes: true }); } catch { closed.push(rel); return out; }
+  for (const entry of entries) {
+    const path = rel ? `${rel}/${entry.name}` : entry.name;
+    out.push({ path, name: entry.name, entry });
+    if (entry.isDirectory()) walk(dir, closed, path, out);
   }
+  return out;
+}
+
+/** Commits that only this copy knows: from its own HEAD log and refs, and reachable from no shared ref. */
+function looseCommits(copy, gitDir) {
+  let log = "";
+  try { log = readFileSync(join(gitDir, "logs/HEAD"), "utf8"); } catch (e) { if (e.code !== "ENOENT") throw e; }
+  const own = ["refs/worktree", "refs/bisect", "refs/rewritten"];
+  const named = [...log.split("\n").flatMap((l) => l.split(" ", 2)), ...git(copy, ["for-each-ref", "--format=%(objectname)", ...own]).split("\n")];
+  const commits = [...new Set(named)].filter((sha) => SHA.test(sha) && !/^0+$/.test(sha));
+  if (!commits.length) return [];
+  return git(copy, ["rev-list", "--ignore-missing", ...commits, "--not", ...own.map((r) => `--exclude=${r}/*`), "--glob=refs/*"]).split("\n").filter(Boolean);
 }
 
 function leftover(args) {
@@ -293,9 +311,10 @@ function leftover(args) {
   }
 
   // A linked worktree of a repository, not a checkout of its own.
-  let main;
+  let main, gitDir;
   try {
-    const [top, gitDir, common] = git(copy, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]).trimEnd().split("\n");
+    let top, common;
+    [top, gitDir, common] = git(copy, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"]).trimEnd().split("\n");
     if (realpathSync(top) !== copy || !stat(join(copy, ".git"))?.isFile() || realpathSync(gitDir) === realpathSync(common)) { keep("not-a-copy"); return answer(); }
     if (stat(join(gitDir, "locked"))) keep("locked");
     main = realpathSync(common);
@@ -309,11 +328,17 @@ function leftover(args) {
   // 128: a commit that is not in this repository proves nothing.
   else if (!given.some((sha) => sha === head || isAncestor(copy, head, sha))) keep("not-pushed", { head });
 
+  const loose = looseCommits(copy, gitDir);
+  if (loose.length) keep("loose-commits", { count: loose.length, commits: loose.slice(0, 20) });
+  const busy = RUNNING.filter((f) => stat(join(gitDir, f)));
+  if (busy.length) keep("in-progress", { found: busy });
+
   // Changes, also those that git was told not to show.
   const hidden = git(copy, ["ls-files", "-v", "-z"]).split("\0").filter((l) => /^[a-zS] /.test(l)).map((l) => l.slice(2));
   if (hidden.length) keep("hidden", some(hidden));
   const staged = git(copy, ["ls-files", "-s", "-z"]).split("\0").filter(Boolean).map((l) => ({ mode: l.slice(0, 6), path: l.slice(l.indexOf("\t") + 1) }));
-  const nested = staged.filter((f) => f.mode === "160000").map((f) => f.path), outside = [];
+  const closed = [], all = walk(copy, closed), outside = [], secret = [];
+  const nested = [...new Set([...staged.filter((f) => f.mode === "160000").map((f) => f.path), ...all.filter((f) => f.path !== ".git" && f.name.toLowerCase() === ".git").map((f) => f.path)])];
   const pointsOut = (path) => {
     const target = resolve(dirname(join(copy, path)), readlinkSync(join(copy, path)));
     let real = target;
@@ -322,12 +347,22 @@ function leftover(args) {
   };
   for (const f of staged) if (stat(join(copy, f.path))?.isSymbolicLink() && pointsOut(f.path)) outside.push(f.path);
 
+  // The link of a virtual environment to the Python of the system: git removes the link, never its target.
+  const interpreter = (path) => {
+    const [name, bin, venv] = path.split("/").reverse();
+    try { return INTERPRETER.test(name) && bin === "bin" && [".venv", "venv"].includes(venv) && statSync(join(copy, path)).isFile(); } catch { return false; }
+  };
+
   const changed = [], untracked = [], ignored = [], log = [], mission = `.allye/missions/${key.toLowerCase()}`;
   let saved = null;
   try { saved = realpathSync(o["log-copy"]); if (!stat(resolve(o["log-copy"])).isDirectory() || within(saved, copy)) saved = null; } catch { /* no copy */ }
   const logFile = (path) => {
-    const mine = stat(join(copy, path)), twin = saved && join(saved, path.slice(mission.length + 1));
-    if (!mine.isFile() || !twin || !stat(twin)?.isFile() || !readFileSync(join(copy, path)).equals(readFileSync(twin))) log.push(path);
+    let same = false;
+    try {
+      const twin = saved && join(saved, path.slice(mission.length + 1));
+      same = !!twin && stat(join(copy, path)).isFile() && stat(twin).isFile() && realpathSync(twin) === twin && readFileSync(join(copy, path)).equals(readFileSync(twin));
+    } catch { /* gone or not readable: not saved */ }
+    if (!same) log.push(path);
   };
   const entries = git(copy, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"]).split("\0").filter(Boolean);
   for (const e of entries) {
@@ -336,21 +371,18 @@ function leftover(args) {
     if (code !== "!!") { changed.push(path); continue; }
     const s = stat(join(copy, path));
     if (allow.some((a) => within(path, a)) && !s.isSymbolicLink()) {
-      for (const f of s.isDirectory() ? walk(join(copy, path)) : []) {
-        const full = `${path}/${f.path}`;
-        if (f.name === ".git") nested.push(full);
-        else if (f.entry.isSymbolicLink() && pointsOut(full)) outside.push(full);
+      for (const f of all.filter((x) => within(x.path, path))) {
+        if (f.entry.isSymbolicLink() && pointsOut(f.path) && !interpreter(f.path)) outside.push(f.path);
+        if (/^\.env/i.test(f.name) && allow.includes(dirname(f.path))) secret.push(f.path);
       }
     } else if (s.isDirectory() && (within(path, mission) || within(mission, path))) {
-      for (const f of walk(join(copy, path))) {
-        const full = `${path}/${f.path}`;
-        if (f.entry.isDirectory()) continue;
-        if (within(full, mission)) logFile(full); else ignored.push(full);
+      for (const f of all.filter((x) => x.path.startsWith(`${path}/`) && !x.entry.isDirectory())) {
+        if (within(f.path, mission)) logFile(f.path); else ignored.push(f.path);
       }
     } else if (within(path, mission)) logFile(path);
     else ignored.push(path);
   }
-  for (const [reason, paths] of Object.entries({ changed, untracked, ignored, log, submodule: nested, "outside-link": outside })) if (paths.length) keep(reason, some(paths));
+  for (const [reason, paths] of Object.entries({ changed, untracked, ignored, log, submodule: nested, "outside-link": outside, "private-file": secret, unreadable: closed })) if (paths.length) keep(reason, some(paths));
   return answer({ head, remove: ["git", "-C", main, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "worktree", "remove", copy] });
 }
 const some = (paths) => ({ count: paths.length, paths: paths.slice(0, 20) });

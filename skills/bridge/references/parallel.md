@@ -11,12 +11,13 @@ An approval counts only when the user writes it in this thread, for the exact li
 ## One place, branch and copy per spec
 
 1. Until the spec has a key and a copy, log and draft live in `<W>/missions/draft-<words>`. You never change the user's own checkout: no switch, no file, no commit there.
-2. **Claim**, before the branch and the copy exist (flow §4 step 3). Planned paths: the files of all tasks, tests and docs, as a JSON list.
+2. **Claim**, before the branch and the copy exist (flow §4 step 3). Planned paths: the files of all tasks, tests and docs, as a JSON list, from the root of the repository, without `app:`.
    `running claim --key <KEY> --branch <branch> --copy <W>/copies/<KEY>/<repository> --paths <file>`, with `--database` if the spec changes the database. `<repository>`: the folder name of the checkout, always the same one. Write the id into the mission log.
 3. Refused: tell the user before anything is built, with the other spec's key.
+   - `exists` for your own key: this spec was started before: take its id and copy from `running list`, read the mission log in the copy, or the saved one, and go on there (flow §10). No second claim and no second copy.
    - `overlap`, `database`: this spec waits until the other is released.
    - `third`: two specs already run. `--third` only after the user's yes in this thread.
-   - `exists`, `copy-exists`, `broken-claim`, `locked`: show it and ask. Never reuse or clear a folder. A claim without a live thread and a lock left by a crash are freed never by age: show them, then `running release` after the user's yes, or `running unlock` with `--user-said-yes` only after the user's yes.
+   - `copy-exists`, `broken-claim`, `locked`: show it and ask. Never reuse or clear a folder. A claim without a live thread and a lock left by a crash are freed never by age: show them, then `running release` after the user's yes, or `running unlock` with `--user-said-yes` only after the user's yes.
 4. **Copy.** `git -C <checkout> fetch`, then
    `git -C <checkout> -c core.hooksPath=/dev/null -c core.fsmonitor=false worktree add --no-track -b <branch> <copy> <base commit>`.
    No stash, no change to the git config: push with `git push <remote> <branch>`, without `-u`. It fails: stop and ask, release only if no copy was left.
@@ -34,8 +35,8 @@ An approval counts only when the user writes it in this thread, for the exact li
 When the pull request is merged or closed, or the user asks:
 
 1. No helper and no check may still run in it.
-2. Copy `<M>` to `<W>/missions/<KEY>` (also after every session, so that a lost copy loses no log).
+2. Save the log: `mkdir -p <W>/missions/<KEY>`, then `cp -a <M>/. <W>/missions/<KEY>/` as the last write before `leftover`. Later journal lines go to the saved log. Save it after every session too.
 3. Then read the remote at that moment: `git -C <copy> fetch`, `git -C <copy> ls-remote <remote> refs/heads/<branch>`; merged: `gh pr view <pr> --json state,headRefOid`.
 4. `running leftover --key <KEY> --id <id> --repo-copy <copy> --log-copy <W>/missions/<KEY>`, with `--remote-head <sha>`, `--merged-head <sha>` (only if merged) and `--allow <folder>` per package folder of an approved install.
-5. `removable`: run exactly the command in `remove`, without force. Never delete the folder by hand or through a link. `keep`: change nothing, list the reasons and say where the copy is.
+5. `removable`: run exactly the command in `remove`, without force. Never delete the folder by hand or through a link. `keep`: change nothing, list the reasons and say where the copy is. The link of a Python environment to the system's Python is no reason: git removes only the link.
 6. Pull request merged or closed: `running release --key <KEY> --id <id>`, also if the copy stays.

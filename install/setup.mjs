@@ -9,7 +9,7 @@
 //   record done           --file <record> --type <type> --id <id> [--project <PROJECT>]    right after it, or after an update
 //   record step           --file <record> --project <PROJECT> --step skill|section|instructions|checked
 //   record forget         --file <record> --type <type> [--project <PROJECT>] [--id <id>]  only the entry, after the item is gone
-//   record check          --file <record> --live <JSON: {items: [{type, id, name, description?}]}>
+//   record check          --file <record> --live <JSON: {items: [{type, id, name, description?}]}>   the id of a connection is its name
 //   record show           --file <record>          record unlock --file <record> --user-said-yes
 //   next                  --file <record>          the first missing step
 //   match    --folders <JSON list of folders> --repositories <JSON list of {project, url}>
@@ -17,7 +17,7 @@
 //   inspect  --repo <fresh clone>                                 agent settings, hooks and MCP files, by path
 // OpenBot only:
 //   package  --plugin <root> --out <new folder> [--commit <sha>]    verify-package --folder <folder> [--expect <sha256>]
-//   snapshot --in <JSON: {agents, sections, skills, connections}>   ids and hashes, no texts
+//   snapshot --in <JSON: {agents, sections, skills, connections}>   exactly the fields of FIELDS below; ids and hashes, no texts
 //   compare  --before <snapshot> --after <snapshot> --record <record> [--setup-bot <id>]
 //
 // One JSON object on stdout. Exit: 0 fine, 1 refused, different or something to look at, 2 wrong call.
@@ -39,8 +39,11 @@ const PROJECT = /^[A-Z][A-Z0-9]{1,9}$/, VERSION = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d
 const ITEM_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/, MODEL = /^[A-Za-z0-9~][A-Za-z0-9._:@/-]{0,199}$/;
 const MARKER = /allye-setup:[A-Z][A-Z0-9]{1,9}:[0-9a-f]{32}(?![0-9a-f])/g;
 const marker = (record, project) => `allye-setup:${project}:${record.setupId}`;
-// An e-mail address, an address with a user, and the usual forms of keys and tokens.
-const PRIVATE = /[^\s@/]+@[^\s@/]+\.[^\s@/]+|:\/\/[^/\s]*@|\b(gh[pousr]_|github_pat_|glpat-|sk-|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_-]{8,}|\bbearer\s/i;
+// The usual forms of keys and tokens. A bare sk- needs length and a digit: `sk-learn-examples` is a plain name.
+const TOKEN = /\b(?:(?:gh[pousr]_|github_pat_|glpat-|xox[a-z]-)[A-Za-z0-9_-]{8,}|sk-(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}|AKIA[A-Z0-9]{12,}|eyJ[A-Za-z0-9_-]{16,}|[0-9a-f]{40,}\b)/i;
+// An e-mail address, or an address with a user.
+const PERSONAL = /[^\s@/]+@[^\s@/]+\.[^\s@/]+|:\/\/[^/\s]*@|\bbearer\s/i;
+const PRIVATE = { test: (s) => TOKEN.test(s) || PERSONAL.test(s) };
 const plain = (s, max) => typeof s === "string" && s.length > 0 && s.length <= max && s.trim() === s && !CONTROL.test(s) && !PRIVATE.test(s);
 
 function problem(r) {
@@ -202,7 +205,7 @@ const RECORD = {
     if (stop) return stop;
     need(o, "live");
     const live = readJson(o.live)?.items;
-    if (!Array.isArray(live) || !live.every((x) => isObject(x) && TYPES.includes(x.type) && matches(ITEM_ID, x.id) && typeof x.name === "string")) throw usage("--live needs {items: [{type, id, name, description?}]}");
+    if (!Array.isArray(live) || !live.every((x) => isObject(x) && TYPES.includes(x.type) && typeof x.id === "string" && x.id && typeof x.name === "string")) throw usage("--live needs {items: [{type, id, name, description?}]}");
     const marks = (x) => [...new Set(String(x.description ?? "").match(MARKER) ?? [])];
     const items = r.items.map((i) => {
       const say = (result, more) => ({ type: i.type, project: i.project, name: i.name, id: i.id, result, ...more });
@@ -274,6 +277,7 @@ function parseAddress(url, strict) {
   if (!HOST.test(host) || (port && !(+port > 0 && +port < 65536))) return no("not a plain host name");
   if (parts.length < 2 || !parts.every((p) => SEGMENT.test(p))) return no("not a plain owner and repository");
   const repository = parts.at(-1).replace(/\.git$/i, "");
+  if (parts.some((p) => TOKEN.test(p)) || TOKEN.test(host)) return no("a part of it looks like a key or token");
   if (!SEGMENT.test(repository)) return no("not a plain owner and repository");
   const where = port ? `${host}:${port}` : host, login = user === undefined || !strict ? "git" : user;
   const address = scheme === "https" ? `https://${where}/${path}` : scheme === "ssh" ? `ssh://${login}@${where}/${path}` : `${login}@${host}:${path}`;
@@ -423,9 +427,12 @@ function verifyPackage(args) {
 // --- before and after ------------------------------------------------------------------------
 
 const LISTS = { agents: "commander", sections: "section", skills: "skill", connections: "connection" };
-// What moves by itself while a bot works. Everything else counts.
-const MOVING = ["status", "queuedMessages", "queuedThreadMessages", "queuedChannelMessages", "queuedBecause", "turnStartedAt", "waitingFor", "waitingForAgents", "lastActivityAt", "openWaits"];
-const ordered = (x) => (Array.isArray(x) ? x.map(ordered) : isObject(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, ordered(x[k])])) : x);
+// Exactly these fields: small enough to copy without an error, and no place for a text or a memory.
+const FIELDS = {
+  agents: ["id", "name", "title", "provider", "model", "reasoningEffort", "access", "section", "skills"], sections: ["id", "name", "parentId"],
+  skills: ["id", "name", "version"], connections: ["name", "url", "enabled"],
+};
+const INSTALLED = /^(\S{1,200})@([^\s@:]{1,40}):(on|off)$/; // <skill id>@<installed version>:<on|off>
 
 function snapshot(args) {
   const o = options(args, { in: V });
@@ -437,11 +444,14 @@ function snapshot(args) {
     if (!Array.isArray(items)) throw usage(`${name} must be a list`);
     lists[name] = {};
     for (const x of items) {
-      let id = isObject(x) ? x.id ?? x.agentId ?? x.sectionId ?? x.skillId : undefined;
-      // A connection has only its name; one that is no plain id is kept as a hash.
-      if (name === "connections" && id === undefined && typeof x?.name === "string") id = matches(ITEM_ID, x.name) ? x.name : `name:${sha256(x.name)}`;
-      if (!matches(ITEM_ID, id) || Object.hasOwn(lists[name], id)) throw usage(`${name}: an entry has no id, or an id is there twice`);
-      lists[name][id] = Object.fromEntries(Object.keys(x).filter((k) => !MOVING.includes(k)).sort().map((k) => [k, sha256(JSON.stringify(ordered(x[k])) ?? "")]));
+      if (!fields(x, FIELDS[name])) throw usage(`${name}: each entry holds exactly ${FIELDS[name].join(", ")}`);
+      if (name === "agents" && !(Array.isArray(x.skills) && x.skills.every((s) => matches(INSTALLED, s)))) throw usage('agents: skills is a list of "<skill id>@<installed version>:<on|off>"');
+      const own = name === "connections" ? x.name : x.id;
+      if (typeof own !== "string" || !own) throw usage(`${name}: an entry has no id`);
+      const id = matches(ITEM_ID, own) ? own : `name:${sha256(own)}`; // a name with spaces is kept as a hash
+      if (Object.hasOwn(lists[name], id)) throw usage(`${name}: an id is there twice`);
+      // The skills of a bot stay readable: `compare` must see which one is new.
+      lists[name][id] = Object.fromEntries(FIELDS[name].map((k) => [k, k === "skills" ? [...x.skills].sort() : sha256(JSON.stringify(x[k]))]));
     }
   }
   return { ok: true, snapshot: 1, lists, notListed: Object.keys(LISTS).filter((l) => !lists[l]) };
@@ -453,7 +463,8 @@ function compare(args) {
   const [a, b] = [o.before, o.after].map((f) => { const s = readJson(f); if (s?.snapshot !== 1 || !isObject(s.lists)) throw usage("--before and --after must be answers of snapshot"); return s.lists; });
   const { r, stop } = load(recordFile({ file: o.record }));
   if (stop) return stop;
-  const added = [], changed = [], gone = [], notCompared = [];
+  const added = [], changed = [], gone = [], notCompared = [], skill = r.items.find((i) => i.type === "skill")?.id;
+  const others = (bot) => JSON.stringify(bot.skills.filter((s) => !skill || s.match(INSTALLED)?.[1] !== skill)); // all but the skill of this setup
   for (const [list, type] of Object.entries(LISTS)) {
     if (!a[list] || !b[list]) { notCompared.push(list); continue; }
     const at = (id) => ({ list, id, inRecord: r.items.some((i) => i.type === type && i.id === id) });
@@ -461,8 +472,8 @@ function compare(args) {
       const x = a[list][id], y = b[list][id];
       if (!x) { added.push(at(id)); continue; }
       if (!y) { gone.push(at(id)); continue; }
-      const differ = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => x[k] !== y[k]);
-      const { inRecord } = at(id), own = list === "agents" && id === o["setup-bot"] && differ.every((k) => /^(installed)?skills$/i.test(k));
+      const differ = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k]));
+      const { inRecord } = at(id), own = list === "agents" && id === o["setup-bot"] && differ.join() === "skills" && others(x) === others(y);
       if (differ.length) changed.push({ list, id, fields: differ, inRecord, ...(own && { expected: "the skill of the setup bot" }) });
     }
   }

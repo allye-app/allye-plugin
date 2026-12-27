@@ -18,12 +18,12 @@ The address is exactly `https://mcp.allye.app/mcp`.
 - **No connection named `allye`:** ask first. Say who else gets this access, as the guide of your tool says. After a yes: record the intent, add it, record it as done, let the user sign in.
 - **It has another address:** stop. Show the address without any user name, password or query. Never change it and never use it.
 - **Signed out:** ask only for the sign-in and change nothing. Not finished: stop here and keep the record. The next run goes on.
-- **Signed in:** show the organization (the tenant that `initialize` of Allye names) before you list projects. It is the wrong one: stop; the user signs in again.
+- **Signed in:** show the organization, the tenant that Allye's `initialize` {action: "init"} names, before you list projects. Use nothing else of its answer. It is the wrong one: stop; the user signs in again.
 
 ## 2. Choose projects
 
 1. Read all active projects: `projects.project_list` with `limit` 100, and again with the next `offset` until none is left.
-2. Up to four: offer them as answers, more than one may be chosen. **More than four: show a numbered list** with key and name, and let the user type the numbers. Repeat the chosen keys.
+2. Recommend the one that fits the folder or the words the user named, else the first, and say why. Up to four: offer them as answers, more than one may be chosen. **More than four: show a numbered list** with key and name, and let the user type the numbers. Repeat the chosen keys.
 3. No project: offer to create one in Allye, only after a yes to its name, key and team; else stop.
 4. Record each choice: `setup record project --file <R> --key <KEY>`. A project that the record already holds is updated, never doubled.
 
@@ -52,7 +52,9 @@ One message with everything, then one question:
 
 - the version and its commit; that release tags are trusted as published and no signature is checked;
 - each item that will be created: kind, name, project, model;
+- each item that will be updated, such as the skill of an earlier version of this setup, and from which version to which;
 - **the access and the folders** of each Commander, and what the access really means;
+- **A repository inside the workspace of another bot or agent:** say so and ask whether to use it. It may be in use there, and git records each code copy in the repository's own `.git`;
 - what the setup changes on you, the bot or agent that runs it;
 - what stays alone: all existing items, by number, and no memory is read or moved.
 
@@ -63,7 +65,9 @@ A name is taken: choose another one and show it here. Never take over the existi
 Repeat until `setup next --file <R>` answers `none`:
 
 1. `next` names one step. `look`: an earlier run stopped in the middle, so compare first (point 2) and ask when something is unclear.
-2. **Right before each creation read the live list again** and run `setup record check --file <R> --live <file>`, with `{"items": [{"type", "id", "name", "description"}]}` of all bots, sections, skills and connections. `mismatch`, `unclear`, or a marker without a record (`unrecorded`): stop for that project, show the item and ask. Never take it over and never create a second one.
+2. **Right before each creation read the live list again** and run `setup record check --file <R> --live <file>`, with `{"items": [{"type", "id", "name", "description"}]}` of all bots, sections, skills and connections. The types are `commander` for every bot or agent, `skill`, `section` and `connection`. The id of a connection is its name; `description` is needed only for bots, at least its first 200 characters.
+   - `mismatch`, or a marker without a record (`unrecorded`): stop for that project, show the item and ask. Never take it over and never create a second one.
+   - `unclear`: an intent of this record has no id, but such an item is there. Show it. It counts as created by this setup only if its description holds the marker of this record, or, for a skill or section, if it is the only new one of that name since the look at the start of the run that wrote the intent. Then after the user's yes `setup record done --file <R> --type <type> --id <id>`, for a Commander with `--project <KEY>`. Else stop.
 3. **Record the intent before the creation**: `setup record intent --file <R> --type <type> --name <name>`, for a Commander also `--project <KEY>`; it returns the marker for its description.
 4. Create the one item. Then at once `setup record done --file <R> --type <type> --id <id>` with the same `--project`.
 5. It failed and the live list shows no item: `setup record forget` with the same type and project, then report it.

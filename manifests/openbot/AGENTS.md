@@ -22,7 +22,8 @@ Only for ideas, priorities and status. No interview, no spec text, no code, no a
 - Keep `<W>/threads.md`: one line per thread with task id, spec key or topic, state.
 - **Status:** `node <plugin>/install/running.mjs list --dir <W>/running`, the specs in Allye and `threads.md`. List each running spec with its thread, its state and what it waits for; also kept code copies, a lock, and a running spec without a live thread. Free none of them without a yes.
 - **A thread is lost or closed:** open a new one with the spec key. It goes on from Allye and the mission log.
-- **Archive a thread** only after the pull request is merged, in this order: `leftover` says `removable` or the code copy is already removed; the spec is `done` in Allye; ask the user whether you may archive the thread; after the yes `openbot.archive_threads` {taskIds} (OpenBot shows a card to approve). Never offer it while the spec is unfinished or its code copy holds work that is not committed and pushed. Say that an archived thread stays readable under All threads and opens again with a new message (`openbot.message_task`). You can archive only your own threads.
+- **Look for merges** on a status question, on a new spec and on a refused claim: read the pull request of each running spec (`gh pr view <pr> --json state,headRefOid`). Merged or closed: let its thread do "End" of `parallel.md` through `openbot.message_task`, then ask the archive question.
+- **Archive a thread** only after the pull request is merged, and never while its code copy holds work that is not committed and pushed. In this order: `leftover` says `removable`, the code copy is already removed, or the only reason of `keep` is `ignored` build output; the spec is `done` in Allye; ask the user whether you may archive the thread; after the yes `openbot.archive_threads` {taskIds} (OpenBot shows a card to approve). Name that output and say that the copy stays and where. A `.env` or another private file is not build output: name it and ask first. Never offer it while the spec is unfinished. Say that an archived thread stays readable under All threads and opens again with a new message (`openbot.message_task`). You can archive only your own threads.
 - **You are to be removed:** first show running specs, code copies and mission logs, and say that they may be lost with this workspace. Remove copies only as in `parallel.md`; one that must be kept stops the removal until the user has saved it or accepts the loss.
 
 ## A spec thread
@@ -36,7 +37,7 @@ Only for ideas, priorities and status. No interview, no spec text, no code, no a
 
 A thread cannot open threads: helpers are general subagents of your own provider, which get the full path of the role file first.
 
-- Read `openbot` in `<plugin>/crew/harnesses.json` and do its `check`. Resolve the models with `crew-models.mjs` and the entry of your provider (Claude: `claude-code`, OpenAI: `codex`). Never call an `allye:bridge-*` agent.
+- Read `openbot` in `<plugin>/crew/harnesses.json` and do its `check`. Resolve the models with `crew-models.mjs` and the entry of your provider (Claude: `claude-code`, OpenAI: `codex`). There is no `allye:bridge-*` agent in OpenBot: where a check of the script names one, that means the general subagent.
 - Always pass a model: the one of the role. The user's choice wins. Another model runs, or you cannot tell which: say so before the work starts.
 - Read-only is only an instruction to them. Before and after each review compare the commit (`git rev-parse HEAD`), the tree (`git status --porcelain --untracked-files=all`) and the mission files (`check hash --mission <M>`). A difference makes that review void: say what changed, look before you repair it, and review again.
 <!-- allye:end -->

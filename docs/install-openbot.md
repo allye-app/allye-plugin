@@ -59,7 +59,11 @@ unset -f allye_get
 ## Step 1: Look, change nothing
 
 1. Read `openbot.list_agents` {}, `openbot.list_sections` {}, `openbot.list_local_skills` {}, `openbot.list_mcp_servers` {}, `openbot.list_models` {}, and `openbot.read_agent` {agentId} for each bot, {} for yourself.
-2. Write `{"agents": [], "sections": [], "skills": [], "connections": []}` with the full entries into `<S>/lists.json`; each bot is its `list_agents` entry plus the fields of `read_agent`. Then `setup snapshot --in <S>/lists.json > <S>/before.json`, and delete `lists.json`: only ids and hashes stay.
+2. Write `<S>/lists.json`: `{"agents": [], "sections": [], "skills": [], "connections": []}`, with an entry for every item and exactly these small fields, `null` where OpenBot gives no value:
+   - agents {id, name, title, provider, model, reasoningEffort, access, section, skills}: `section` is the section id from `agentAssignments` of `openbot.list_sections`, or `null`; `skills` is `["<skillId>@<installedVersion>:<on|off>"]` from `openbot.read_agent`;
+   - sections {id, name, parentId}; skills {id, name, version}; connections {name, url, enabled}. A url is written without user name, password or query.
+
+   Then `setup snapshot --in <S>/lists.json > <S>/before.json`, then delete `lists.json`. Ids, installed skill versions and hashes stay. Descriptions and instructions are not compared. An existing `before.json` of a stopped run: keep it as `<S>/before-<time>.json`, for shared step 6 needs it.
 3. `setup record check` with the live list, as in shared step 6.
 4. A shared skill `allye-commander` that is not in your record: stop. Another bot has made a setup here; go on in that bot. Older `bridge` skills stay untouched.
 
@@ -75,14 +79,14 @@ Shared step 1. The question must say: **every bot of this OpenBot server gets th
 Shared steps 2 to 4. Use the question card of OpenBot.
 
 - **Commander:** the provider you run on, the recommended model and effort if `openbot.list_models` {provider} has them. `claude` is the company `anthropic`, `codex` is `openai`. Another provider: recommend your own model.
-- **Helpers:** `node <P>/install/crew-models.mjs --harness <claude-code or codex> --current <company/model of the Commander> --available <file with the listed models, one per line>`; show its `lines`. Another provider: every helper runs on the model of the Commander; say so.
+- **Helpers:** `node <P>/install/crew-models.mjs --harness <claude-code or codex> --current <company/model of the Commander> --available <file>`. The file holds one bare model id per line, only those of the company of the Commander from `openbot.list_models`; for `codex` write `openai/` before each id, or the script does not find them. Show its `lines`. The effort of the Commander is the effort of `coordinator` in `<P>/crew/models.json` when the script gives none. Its text "always pass model to an allye:bridge-* agent" means the general subagent: OpenBot has no such agents. Another provider: every helper runs on the model of the Commander; say so.
 - The user changes a helper: with a yes, run it again with `--user "${XDG_CONFIG_HOME:-$HOME/.config}/allye/bridge.json" --set <role>=<model> --save here`. Say that this file also counts for that tool outside OpenBot, on this computer.
 
 ## Step 4: The plan
 
 Shared step 5. It also names:
 
-- the skill `allye-commander`, one section (`Allye`, or another name if it is taken: never put a bot into a section of the user), and `Commander <KEY>` per project;
+- the skill `allye-commander`, new or updated from the version in the record, one section (`Allye`, or another name if it is taken: never put a bot into a section of the user), and `Commander <KEY>` per project;
 - **you get the skill too**, because OpenBot installs a skill for the bot that registers it. This is the only change to you, and the end of the setup offers to undo it;
 - **a new bot gets your own access**, wide or limited, as `openbot.read_agent` {} shows it. With full access a list of folders is no limit. Offer to stop so that the user can limit you first; only the user can widen it again.
 
@@ -99,7 +103,7 @@ Shared step 6. `next` names the step; these are the calls:
 | `section` | `openbot.assign_agent_section` {agentId, sectionId} |
 | `instructions` | `openbot.send_message` {recipientAgentIds: [agentId], text, expectsReply: true} |
 | `checked` | Step 6 |
-| `update` skill | `openbot.revise_skill` {skillId, expectedRevision, sourcePath} |
+| `update` skill | `openbot.revise_skill` {skillId, expectedRevision, sourcePath}; then `setup record done --file <R> --type skill --id <skillId>` |
 
 - The description starts with the marker of `record intent`, then: "Leads the Allye project <KEY>: one thread per spec." No name or text from Allye.
 - initialMessage: `Allye setup of project <KEY>. Do nothing yet and answer only: waiting. The next message tells you what to do.`
@@ -109,7 +113,7 @@ Shared step 6. `next` names the step; these are the calls:
 ## Step 6: Check and finish
 
 1. Per Commander: `openbot.read_agent` {agentId} shows the skill `allye-commander`, the model and the folders or full access; its answer is exactly `Allye Commander <version> ready for <KEY>`. Something differs: say it, record nothing.
-2. Read the lists again as in Step 1 into `<S>/after.json`, then `setup compare --before <S>/before.json --after <S>/after.json --record <R> --setup-bot <your agent id>`. `foreign` must be 0. Else show what changed; a sign-in or something the user did meanwhile can be the reason. Never repair it. Name each list of `notCompared`.
+2. Read the lists again and write `<S>/lists.json` with the same small fields as in Step 1. `setup snapshot --in <S>/lists.json > <S>/after.json`, then delete `lists.json`. Then `setup compare --before <S>/before.json --after <S>/after.json --record <R> --setup-bot <your agent id>`. `foreign` must be 0. Else show what changed; a sign-in or something the user did meanwhile can be the reason. Never repair it. Name each list of `notCompared`. Say that descriptions and instructions were not compared.
 3. Ask whether to remove the skill from yourself (recommended): `openbot.uninstall_skill` {skillId}. The Commanders and the shared library keep it.
 4. Tell the user how to start: open `Commander <KEY>` and write an idea. Questions and approvals come in the thread of that spec.
 
@@ -129,18 +133,26 @@ Shared step 9. Each needs its own yes:
 ## What is not checked
 
 - Release tags are trusted as published. The archive is compared with the commit of its tag, but no signature is checked.
-- The comparison sees only what the tools of OpenBot list. Memory is not read, so it is not compared; the setup makes no memory call.
+- The comparison sees only the small fields of Step 1, not descriptions or instructions of bots. Memory is not read, so it is not compared; the setup makes no memory call.
 - Two setups that start in the same second can both create a Commander.
 - Helpers on their own model were observed only with Claude. Other providers are not proved.
 
 ## Testing an unreleased version
 
-Only when the user names a local folder of this repository and a full commit id. Instead of the block of Step 0, with both values checked (a real folder, 40 characters of `0-9a-f`):
+Only when the user names a local folder of this repository and a full commit id. Instead of the block of Step 0, set `FOLDER` and `COMMIT`, both checked (a real folder, 40 characters of `0-9a-f`), and run in `<W>`:
 
 ```bash
-DIR=$(mktemp -d "$PWD/allye-setup/release.XXXXXX")
-git -C "$FOLDER" archive --format=tar --prefix=allye-plugin-test/ --output="$DIR/test.tar" "$COMMIT" -- skills templates install crew manifests docs package.json
-tar -xf "$DIR/test.tar" --no-same-owner -C "$DIR"
+SETUP="$PWD/allye-setup"
+allye_test() {
+  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "COMMIT must be a full commit id." >&2; return 1; }
+  git -C "$FOLDER" archive --format=tar --prefix=allye-plugin-test/ --output="$DIR/test.tar" "$COMMIT" -- skills templates install crew manifests docs package.json || return 1
+  tar -xf "$DIR/test.tar" --no-same-owner -C "$DIR" || return 1
+  echo "P=$DIR/allye-plugin-test"
+}
+if [ ! -L "$SETUP" ] && (umask 077; mkdir -p "$SETUP") && DIR=$(mktemp -d "$SETUP/release.XXXXXX"); then
+  allye_test || { rm -rf "$DIR"; echo "Stopped; nothing was installed." >&2; }
+else echo "Cannot use $SETUP." >&2; fi
+unset -f allye_test
 ```
 
-`<P>` is `$DIR/allye-plugin-test`; go on with point 2 of Step 0. Say in the plan that this is a test of that commit, not a release. Its record refuses another commit of the same version: remove the test items first, then start with a new record.
+`<P>` is the printed folder; go on with point 2 of Step 0. Say in the plan that this is a test of that commit, not a release. Its record refuses another commit of the same version: remove the test items first, then start with a new record.

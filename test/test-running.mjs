@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -146,7 +146,7 @@ test("wrong calls: keys, branches, paths and folders are checked before anything
   for (const key of ["aly-1", "ALY-0", "../ALY-1", "ALY-1/x", "ALY-1\n", "--dir"]) assert.equal(call({ key }).exit, 2, key);
   for (const branch of ["-x", "a..b", "a b", "a//b", "a.lock", "a/", "a;b", "a/.b", "a@{1}", "HEAD"]) assert.equal(call({ branch }).exit, 2, branch);
   for (const copy of ["/elsewhere", join(ws, "copies/ALY-2/shop"), join(ws, "copies/ALY-1/shop/x"), join(ws, "copies/ALY-1"), join(ws, "copies/ALY-1/.git"), "copies/ALY-1/shop"]) assert.equal(call({ copy }).exit, 2, copy);
-  for (const paths of [["/etc"], ["../x"], ["a/../../x"], ["a\u0000"], ["src/*"], [""], ["."], [], {}, [1], ["a\\b"]]) assert.equal(claim("ALY-1", paths).exit, 2, JSON.stringify(paths));
+  for (const paths of [["/etc"], ["../x"], ["a/../../x"], ["a\u0000"], ["src/*"], [""], ["."], [], {}, [1], ["a\\b"], ["shop:src/a.js"]]) assert.equal(claim("ALY-1", paths).exit, 2, JSON.stringify(paths));
   assert.equal(run("claim", "--dir", dir).exit, 2);
   assert.equal(run("nope").exit, 2);
   assert.equal(run("list", "--dir", dir, "--force").exit, 2);
@@ -202,6 +202,24 @@ test("leftover: an ancestor of the remote, or the head of the merged pull reques
 });
 
 const cases = [
+  ["a repository lies in a tracked folder", "submodule", (c) => { put(join(c.at, "lib/x.txt"), "x"); git(c.at, "add", "-A"); git(c.at, "commit", "-qm", "lib"); git(join(c.at, "lib"), "init", "-q"); return { remote: git(c.at, "rev-parse", "HEAD") }; }],
+  ["a tracked folder holds a plain .git file", "submodule", (c) => { put(join(c.at, "lib/x.txt"), "x"); git(c.at, "add", "-A"); git(c.at, "commit", "-qm", "lib"); put(join(c.at, "lib/.GIT"), "gitdir: elsewhere"); return { remote: git(c.at, "rev-parse", "HEAD") }; }],
+  ["the HEAD log names a commit that is nowhere else", "loose-commits", (c) => { put(join(c.at, "a.txt"), "lost work"); git(c.at, "commit", "-qam", "lost"); git(c.at, "reset", "-q", "--hard", c.head); }],
+  ["a ref of only this copy names a commit that is nowhere else", "loose-commits", (c) => {
+    const tree = git(c.at, "rev-parse", "HEAD^{tree}"); git(c.at, "update-ref", "refs/worktree/keep", git(c.at, "commit-tree", tree, "-m", "loose"));
+  }],
+  ["a merge is in progress", "in-progress", (c) => { git(c.main, "commit", "-q", "--allow-empty", "-m", "other"); git(c.at, "merge", "-q", "--no-commit", "--no-ff", "main"); }],
+  ["a cherry-pick is in progress", "in-progress", (c) => { put(join(git(c.at, "rev-parse", "--absolute-git-dir"), "CHERRY_PICK_HEAD"), c.head); }],
+  ["a rebase is in progress", "in-progress", (c) => { mkdirSync(join(git(c.at, "rev-parse", "--absolute-git-dir"), "rebase-merge")); }],
+  ["the repository tells git to look away from a mode change", "changed", (c) => { git(c.main, "config", "core.fileMode", "false"); chmodSync(join(c.at, "a.txt"), 0o755); }],
+  ["the repository tells git to look away from a change of the same size and time", "changed", (c) => {
+    const old = new Date(Date.now() - 60_000), f = join(c.at, "a.txt");
+    git(c.main, "config", "core.trustctime", "false"); git(c.main, "config", "core.checkStat", "minimal");
+    utimesSync(f, old, old); git(c.at, "update-index", "--refresh");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100); // git compares whole seconds
+    writeFileSync(f, "chAnged"); utimesSync(f, old, old);
+  }],
+  ["the saved log lies behind a link", "log", (c) => { renameSync(join(c.saved, "crew"), join(c.ws, "crew")); symlinkSync(join(c.ws, "crew"), join(c.saved, "crew")); }],
   ["no commit is given", "no-remote-commit", () => ({ remote: null })],
   ["the last commit is not pushed", "not-pushed", (c) => { put(join(c.at, "a.txt"), "more"); git(c.at, "commit", "-qam", "unpushed"); }],
   ["the given commit is unknown here", "not-pushed", () => ({ remote: "1".repeat(40) })],
@@ -252,6 +270,43 @@ test("leftover: approved package folders may go; a link out of them, a nested re
   keeps(c.ask({}, "--allow", "node_modules"), "outside-link");
 });
 
+test("leftover: keep when a folder cannot be read", { skip: process.getuid?.() === 0 }, (t) => {
+  const c = copy(t);
+  mkdirSync(join(c.at, "node_modules/closed"), { recursive: true }); chmodSync(join(c.at, "node_modules/closed"), 0);
+  const r = c.ask({}, "--allow", "node_modules");
+  chmodSync(join(c.at, "node_modules/closed"), 0o755);
+  keeps(r, "unreadable");
+  assert.deepEqual(r.reasons.find((x) => x.reason === "unreadable").paths, ["node_modules/closed"]);
+});
+
+test("leftover: a private file on top of an approved package folder is named", (t) => {
+  const c = copy(t);
+  put(join(c.at, "node_modules/.env.local"), "SECRET=never-printed");
+  const r = c.ask({}, "--allow", "node_modules");
+  keeps(r, "private-file");
+  assert.doesNotMatch(JSON.stringify(r), /never-printed/);
+  rmSync(join(c.at, "node_modules/.env.local"));
+  put(join(c.at, "node_modules/x/.env"), "an example of a package");
+  assert.equal(c.ask({}, "--allow", "node_modules").exit, 0);
+});
+
+test("leftover: the interpreter link of an approved .venv may go, and its target survives", (t) => {
+  const c = copy(t), python = join(c.ws, "python3.12"), bin = join(c.at, ".venv/bin");
+  put(python, "interpreter"); mkdirSync(bin, { recursive: true });
+  put(join(c.main, ".git/info/exclude"), ".venv/\n");
+  symlinkSync(python, join(bin, "python3")); symlinkSync("python3", join(bin, "python"));
+  const r = c.ask({}, "--allow", ".venv");
+  assert.equal(r.exit, 0, JSON.stringify(r.reasons));
+  symlinkSync(c.main, join(bin, "python3.12"));
+  keeps(c.ask({}, "--allow", ".venv"), "outside-link"); // a link to a folder is no interpreter
+  rmSync(join(bin, "python3.12")); symlinkSync(python, join(bin, "tool"));
+  keeps(c.ask({}, "--allow", ".venv"), "outside-link");
+  rmSync(join(bin, "tool"));
+  execFileSync(r.remove[0], r.remove.slice(1), { env: GIT_ENV });
+  assert.ok(!existsSync(c.at));
+  assert.equal(readFileSync(python, "utf8"), "interpreter");
+});
+
 test("leftover: a released claim still names a kept copy, and list shows it", (t) => {
   const c = copy(t);
   assert.equal(run("release", "--dir", c.dir, "--key", "ALY-1", "--id", c.id).exit, 0);
@@ -281,6 +336,10 @@ test("leftover: commits are full lowercase ids only", (t) => {
 const rules = readFileSync(join(root, "skills/bridge/references/parallel.md"), "utf8");
 for (const [name, ...texts] of [
   ["BR-06 a branch and a copy each, the user's checkout stays", "never change the user's own checkout", "copies/<KEY>/<repository>", "worktree add --no-track -b <branch>", "core.hooksPath=/dev/null", "No stash, no change to the git config"],
+  ["R-02 a resumed spec goes on with its own claim", "`exists` for your own key", "take its id and copy from `running list`", "No second claim and no second copy"],
+  ["R-03 the log is copied last", "cp -a <M>/. <W>/missions/<KEY>/", "the last write before `leftover`", "Later journal lines go to the saved log"],
+  ["R-12 release frees the place, and an overlap waits for it", "`running release --key <KEY> --id <id>`, also if the copy stays", "waits until the other is released"],
+  ["R-08 planned paths", "from the root of the repository, without `app:`"],
   ["the claim comes before the branch and the copy", "before the branch and the copy exist"],
   ["BR-07 BR-08 AC-10 the user hears it before building", "tell the user before anything is built", "`--third` only after the user's yes in this thread"],
   ["new paths extend the claim first", "before they are edited"],
