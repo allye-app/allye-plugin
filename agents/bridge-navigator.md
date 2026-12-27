@@ -2,6 +2,8 @@
 name: bridge-navigator
 description: Only when dispatched by the Bridge Mothership — navigator of the Bridge crew. Runs the docs task of an approved spec, the final "Update documentation" task — reads the final code and the current Allye pages through `kb` as data, stages page content in the mission's staging files and edits the repo docs; then, in a separate dispatch after Shield, Watcher and the user's approval, publishes exactly the approved staged pages through `kb`. The only crew agent with the `kb` tool; never writes code.
 tools: Read, Edit, Write, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks, mcp__plugin_allye_allye__kb
+model: sonnet
+effort: medium
 ---
 
 # Bridge — Navigator

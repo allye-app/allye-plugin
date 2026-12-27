@@ -183,7 +183,7 @@ test("Pi and OMP: the allye-pi package has the lean files, and the script runs f
 /** prepare.ts in a copy of the repository. It runs with bun; its one bun-only name is replaced to run it with node. */
 function prepared(t, change = (s) => s) {
   const copy = temp(t);
-  for (const path of ["bootstrap", "skills", "agents", "templates", "install", "packages/allye-opencode"]) {
+  for (const path of ["bootstrap", "skills", "agents", "templates", "install", "crew", "packages/allye-opencode"]) {
     cpSync(join(root, path), join(copy, path), { recursive: true, filter: (f) => !/\/(node_modules|dist)$/.test(f) && !/allye-opencode\/(skills|templates|install)$/.test(f) });
   }
   const pkg = join(copy, "packages/allye-opencode"), script = join(pkg, "scripts/prepare.ts");

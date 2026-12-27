@@ -772,10 +772,12 @@ function packaged(root) {
   const named = (p) => { try { return JSON.parse(text(p)).name; } catch { return null; } };
   const has = (p) => existsSync(join(root, p));
   const claude = named(".claude-plugin/plugin.json") === "allye";
+  const allyeTable = () => { try { return JSON.parse(text("crew/models.json")).plugin === "allye"; } catch { return false; } };
   return [
     ...(claude ? [".claude-plugin/plugin.json", ...(has(".mcp.json") ? [".mcp.json"] : [])] : []),
     ...(has("templates/git-docs/.allye-templates") || text("templates/git-docs/CLAUDE.md").startsWith("@AGENTS.md") ? ["templates/git-docs"] : []),
-    ...["packages/allye-pi/src/index.ts", ...(named("package.json") === "allye-opencode" ? ["dist"] : [])].filter(has),
+    ...(allyeTable() ? ["crew"] : []),
+    ...["install/crew-models.mjs", "packages/allye-pi/src/index.ts", ...(named("package.json") === "allye-opencode" ? ["dist"] : [])].filter(has),
   ];
 }
 

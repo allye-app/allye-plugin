@@ -543,3 +543,18 @@ test("S-08: the plugin hash covers the packaged files that are Allye's, and not 
   differs("package.json", '{"name":"allye-opencode"}');
   differs("dist/index.js");
 });
+
+test("plugin hash: the model table and the resolver count, when they are Allye's", (t) => {
+  const c = codex(t);
+  let before = c.value();
+  // A copy without them has a hash, and another tool's files of these names change nothing.
+  for (const [p, s] of [["crew/models.json", '{"plugin":"mine"}'], ["crew/harnesses.json", "1"], ["crew/notes.md", "1"]]) {
+    write(c.root, p, s); assert.equal(c.value(), before, p);
+  }
+  const differs = (p, s = "changed\n") => { write(c.root, p, s); const now = c.value(); assert.notEqual(now, before, p); before = now; };
+  differs("install/crew-models.mjs");
+  differs("install/crew-models.mjs", "again\n");
+  differs("crew/models.json", '{"plugin":"allye"}');
+  differs("crew/models.json", '{"plugin":"allye","x":1}');
+  differs("crew/harnesses.json", "2");
+});

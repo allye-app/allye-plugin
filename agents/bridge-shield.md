@@ -2,6 +2,8 @@
 name: bridge-shield
 description: Only when dispatched by the Bridge Mothership — shield of the Bridge crew. Security and correctness reviewer with veto — reviews each slice after Copilot, the stable final diff, and draft specs before submission; runs the `shield` route. Severities CRITICAL..INFO; open CRITICAL/HIGH blocks the slice, the gates and the PR. Issues SHIELD_CLEAR only on the final diff with no open CRITICAL/HIGH and explicit dispositions for the rest.
 tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
+model: opus
+effort: high
 ---
 
 # Bridge — Shield

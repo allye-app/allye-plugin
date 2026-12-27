@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "reviewed": "2026-12-27",
+  "note": "way: how one subagent gets a model. per-call: named in the dispatch; per-agent: only in an agent's settings; level: a named level whose model the plugin does not know; none: one model for every role. Only an observed run is verified.",
+  "harnesses": {
+    "claude-code": {
+      "way": "per-call",
+      "effort": "user-only",
+      "aliases": { "strong": "opus", "balanced": "sonnet", "fast": "haiku" },
+      "families": ["opus", "sonnet", "haiku", "fable"],
+      "list": null,
+      "source": "https://code.claude.com/docs/en/sub-agents.md",
+      "status": "verified",
+      "observed": "2026-12-27, Claude Code 2.1.358: a helper started with model sonnet from an Opus 5.6 conversation ran on claude-sonnet-5-6, also after a resume. Not observed: the alias and the effort of an agent file.",
+      "check": "Always pass model to an allye:bridge-* agent. Before an alias is used, check only whether ANTHROPIC_DEFAULT_OPUS_MODEL, ANTHROPIC_DEFAULT_SONNET_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL, ANTHROPIC_DEFAULT_FABLE_MODEL, ANTHROPIC_BASE_URL or a cloud provider switch is set, never print values; if one is set, resolve again with --remapped-aliases. Ask the user first when CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on.",
+      "generalCheck": "A general subagent gets no model: use it with the same role file. Ask the user first when CLAUDE_CODE_SUBAGENT_MODEL is set to anything but the current model. Its tool limits are instructions only: tell the user, say read-only in a reviewer's packet, and compare HEAD, git status and the mission hash afterwards."
+    },
+    "codex": {
+      "way": "per-call",
+      "effort": "per-call",
+      "barePrefix": "openai/",
+      "list": "codex debug models",
+      "source": "https://developers.openai.com/codex/subagents",
+      "status": "documented",
+      "check": "Codex names OpenAI models bare: give --current and each listed id as openai/<id>; pass is the bare name. codex debug models is experimental. Name model and effort in the spawn request. A project config.toml or agent file that redefines a provider, role or model: ask, and warn when it is weaker for Planner, Reviewer, Security or copilot."
+    },
+    "opencode": {
+      "way": "per-agent",
+      "effort": "settings",
+      "list": "opencode models",
+      "source": "https://opencode.ai/docs/agents/",
+      "status": "documented",
+      "check": "Before a dispatch read the effective agent.bridge-*.model. Another company or route: ask. Weaker for Planner, Reviewer, Security or copilot and set by a project file: warn and ask. The same for a provider, role or model that project configuration redefines. Never write Claude aliases into OpenCode agents; set no model at plugin load."
+    },
+    "pi": {
+      "way": "none",
+      "effort": "none",
+      "list": "pi --list-models",
+      "source": "https://github.com/badlogic/pi-mono",
+      "status": "documented",
+      "check": "Pi has no subagents: one model runs every role. An extension may add them; check the model it uses before a dispatch."
+    },
+    "omp": {
+      "way": "per-call",
+      "effort": "per-call",
+      "effortNames": { "low": "lo", "medium": "med", "high": "hi" },
+      "levels": ["slow", "default", "smol"],
+      "list": "omp models",
+      "source": "https://github.com/can1357/oh-my-pi",
+      "status": "documented",
+      "check": "Pass model only when the task tool offers it (task.perCallModel and an operator-approved model) and effort only with task.enableEffort; else keep the role's model and record it. task.agentModelOverrides wins over an agent file. A project modelRoles or override that redefines a role or model: ask, and warn when it is weaker for Planner, Reviewer, Security or copilot."
+    },
+    "omo": {
+      "way": "level",
+      "effort": "none",
+      "levels": ["quick", "unspecified-low", "unspecified-high", "deep"],
+      "list": null,
+      "source": "https://github.com/code-yeongyu/oh-my-openagent",
+      "status": "documented",
+      "check": "task() takes a category, not a model, and default categories name models of different companies. Ask the user before a category that could use another company or route."
+    },
+    "cursor": {
+      "way": "per-agent",
+      "effort": "settings",
+      "list": null,
+      "source": "https://cursor.com/docs/subagents.md",
+      "status": "documented",
+      "check": "The model is set in the agent file. It falls back to a compatible model when blocked: ask before a dispatch that could use another company or route."
+    },
+    "windsurf-devin": {
+      "way": "per-agent",
+      "effort": "settings",
+      "list": null,
+      "source": "https://docs.devin.ai/cli/subagents.md",
+      "status": "documented",
+      "check": "No model can be named in a prompt; a router picks one without an agent file setting. Ask before a dispatch that could use another company or route."
+    },
+    "antigravity": {
+      "way": "level",
+      "effort": "settings",
+      "levels": ["inherit", "flash", "pro"],
+      "list": null,
+      "source": "https://antigravity.google/docs/subagents",
+      "status": "documented",
+      "check": "Use flash or pro only when the model behind it is known to have the same company and route; else inherit."
+    },
+    "gemini-cli": {
+      "way": "per-agent",
+      "effort": "settings",
+      "list": null,
+      "source": "https://geminicli.com/docs/core/subagents/",
+      "status": "documented",
+      "check": "The model is set in the agent file or settings.json overrides. A project setting that names another company or route: ask."
+    },
+    "openbot": {
+      "way": "per-call",
+      "effort": "per-call",
+      "userOnly": true,
+      "list": "list_models",
+      "source": "https://openbot.run/llms.txt",
+      "status": "documented",
+      "check": "Set provider, model or reasoningEffort of a task only when the user asked."
+    }
+  }
+}

@@ -2,6 +2,8 @@
 name: bridge-architect
 description: Only when dispatched by the Bridge Mothership — architect of the Bridge crew. Author of the full Allye spec in `blueprint` (and `blueprint --auto`) — silent research through Recon packets the Mothership dispatches, options for open decisions during the interview, then one spec per app (epic for multi-app) with Functional and Technical sections and anchors, functional/technical self-checks, a coordinated challenge round, and thin tasks. Returns content to the Mothership and, only after the user's closing confirmation, creates exactly the confirmed items on Allye; never writes code.
 tools: Read, Grep, Glob, WebFetch, WebSearch, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
+model: opus
+effort: high
 ---
 
 # Bridge — Architect

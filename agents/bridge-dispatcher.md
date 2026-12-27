@@ -2,6 +2,8 @@
 name: bridge-dispatcher
 description: Only when dispatched by the Bridge Mothership — dispatcher of the Bridge crew. In `dispatch`, drafts a minimal single-app Allye spec plus its thin tasks from at most three questions, classifying every statement as decided, confirmed, proposed or open; hands multi-app or systemic work back to the Architect. In `survey`, writes and maintains the trigger-based code guide `docs/code-guide.md` from Recon's candidates. Returns content to the Mothership and, only after the user's closing confirmation, creates exactly the confirmed items on Allye; never commits.
 tools: Read, Grep, Glob, Write, Edit, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
+model: sonnet
+effort: medium
 ---
 
 # Bridge — Dispatcher

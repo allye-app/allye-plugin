@@ -2,6 +2,8 @@
 name: bridge-medic
 description: Only when dispatched by the Bridge Mothership — medic of the Bridge crew. Reviews tests and regression risk of each slice (after Copilot) and of the whole change before the final gates; a demonstrable regression or an acceptance criterion without adequate proof blocks. Challenges draft specs for missing edge cases before submission, and diagnoses bugs in `repair`. Read-only; never trusts a Pilot's green.
 tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
+model: sonnet
+effort: medium
 ---
 
 # Bridge — Medic

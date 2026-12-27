@@ -1,0 +1,76 @@
+// Structure of crew/models.json and crew/harnesses.json (ALY-314: AC-11, AC-14, BR-05, BR-06).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const load = (name) => JSON.parse(readFileSync(new URL(`../crew/${name}.json`, import.meta.url), "utf8"));
+const ROWS = ["coordinator", "planner", "builder", "reviewer", "security", "navigator", "searches"];
+const CLASSIC = { dispatcher: "coordinator", architect: "planner", strategist: "planner", pilot: "builder", copilot: "builder",
+  medic: "reviewer", watcher: "reviewer", optimizer: "reviewer", shield: "security", recon: "searches", armorer: "searches" };
+const COMPANIES = ["anthropic", "openai", "google", "xai", "meta", "deepseek", "zai", "moonshot", "qwen", "mistral"];
+const STRENGTHS = ["strong", "balanced", "fast"], EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/** Every problem of a model table. A change that loses a field, adds a role or empties a strength is listed. */
+function problems(t) {
+  const out = [];
+  const same = (a, b) => [...a].sort().join() === [...b].sort().join();
+  if (!same(Object.keys(t.roles ?? {}), ROWS)) out.push("roles");
+  for (const [name, row] of Object.entries(t.roles ?? {}))
+    if (!STRENGTHS.includes(row.strength) || !EFFORTS.includes(row.effort) || !row.up) out.push(`role ${name}`);
+  if (!same(Object.keys(t.classic ?? {}), Object.keys(CLASSIC)) || Object.entries(CLASSIC).some(([k, v]) => t.classic?.[k] !== v)) out.push("classic");
+  if (!same(t.protected ?? [], ["planner", "reviewer", "security", "copilot"])) out.push("protected");
+  if (!same(Object.keys(t.companies ?? {}), COMPANIES)) out.push("companies");
+  for (const [name, c] of Object.entries(t.companies ?? {})) {
+    if (!/^https:\/\//.test(c.source ?? "")) out.push(`${name} source`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(c.reviewed ?? "")) out.push(`${name} reviewed`);
+    if (!c.names?.length) out.push(`${name} names`);
+    for (const s of STRENGTHS) {
+      if (!c[s]?.length) out.push(`${name} ${s} is empty`);
+      for (const m of c[s] ?? []) if (!(m.direct || m.openrouter) || !Array.isArray(m.efforts) || m.efforts.some((e) => !EFFORTS.includes(e))) out.push(`${name} ${s} entry`);
+    }
+  }
+  return out;
+}
+
+test("the model table is complete", () => assert.deepEqual(problems(load("models")), []));
+
+test("a missing field, an unknown role or an empty strength fails", () => {
+  for (const [change, expected] of [
+    [(t) => delete t.companies.openai.source, "openai source"],
+    [(t) => delete t.companies.zai.reviewed, "zai reviewed"],
+    [(t) => (t.roles.tester = { ...t.roles.builder }), "roles"],
+    [(t) => (t.companies.meta.fast = []), "meta fast is empty"],
+  ]) {
+    const table = load("models");
+    change(table);
+    assert.ok(problems(table).includes(expected), expected);
+  }
+});
+
+test("the table says where strengths come from and that companies differ (BR-06)", () => {
+  const t = load("models");
+  assert.match(t.note, /public descriptions and prices, not (from )?a benchmark/);
+  assert.match(t.note, /same strength does not mean the same quality/i);
+  assert.match(t.openrouterList, /^https:\/\/openrouter\.ai\//);
+  assert.deepEqual(t.companies.google.balanced.map((m) => m.direct), ["gemini-helium", "gemini-4-hydrogen"]);
+});
+
+test("the harness table covers every harness with a way, a source and a status (AC-11)", () => {
+  const { harnesses } = load("harnesses");
+  assert.deepEqual(Object.keys(harnesses).sort(), ["antigravity", "claude-code", "codex", "cursor", "gemini-cli", "omo", "omp", "openbot", "opencode", "pi", "windsurf-devin"]);
+  for (const [name, h] of Object.entries(harnesses)) {
+    assert.ok(["per-call", "per-agent", "level", "none"].includes(h.way), `${name} way`);
+    assert.ok(["per-call", "user-only", "settings", "none"].includes(h.effort), `${name} effort`);
+    assert.ok(h.source, `${name} source`);
+    assert.ok(h.list === null || typeof h.list === "string", `${name} list`);
+    assert.ok(h.check, `${name} check`);
+    assert.equal(h.status, name === "claude-code" ? "verified" : "documented", name);
+    if (h.way === "level") assert.ok(h.levels?.length, `${name} levels`);
+  }
+  const claude = harnesses["claude-code"];
+  assert.match(claude.observed, /2026-12-27.*2\.1\.358.*[Nn]ot observed.*agent file/s);
+  assert.deepEqual(claude.aliases, { strong: "opus", balanced: "sonnet", fast: "haiku" });
+  assert.deepEqual(["codex", "pi", "omp", "opencode", "openbot"].map((n) => harnesses[n].list), ["codex debug models", "pi --list-models", "omp models", "opencode models", "list_models"]);
+  assert.match(harnesses.omo.source, /^https:\/\/github\.com\/code-yeongyu\/oh-my-openagent/);
+  assert.deepEqual(harnesses.antigravity.levels, ["inherit", "flash", "pro"]);
+});

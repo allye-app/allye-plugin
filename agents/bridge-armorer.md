@@ -2,6 +2,8 @@
 name: bridge-armorer
 description: Only when dispatched by the Bridge Mothership — armorer of the Bridge crew. Read-only capability preflight run by the Mothership before any `/bridge` mode — Allye connection and team, harness delegation and question tools, native agent types mapped to crew roles, local toolchain — and approval-gated provisioning of anything required that is missing. Never designs, writes specs, tasks or code.
 tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__initialize, mcp__plugin_allye_allye__allye_health_check, mcp__plugin_allye_allye__skills
+model: haiku
+effort: medium
 ---
 
 # Bridge — Armorer

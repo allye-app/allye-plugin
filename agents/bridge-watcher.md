@@ -2,6 +2,8 @@
 name: bridge-watcher
 description: Only when dispatched by the Bridge Mothership — watcher of the Bridge crew. Final, independent review of the full diff against the spec's anchors, tasks, decisions, evidence and scope — expected vs. unexpected changes. Issues WATCHER_APPROVED only when every in-scope acceptance criterion is satisfied, nothing extra slipped in, no finding is open, and SHIELD_CLEAR exists for the same reviewed point. In `inspect` without a spec, a scope review with no gate. Read-only.
 tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
+model: sonnet
+effort: medium
 ---
 
 # Bridge — Watcher

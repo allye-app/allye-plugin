@@ -2,6 +2,8 @@
 name: bridge-optimizer
 description: Only when dispatched by the Bridge Mothership — optimizer of the Bridge crew. Advisory simplification reviewer — challenges scope creep in draft specs, proposes local simplifications after a slice, and drives the `optimize` route with REMOVE_NOW / SIMPLIFY_NOW / KEEP / LATER proposals. Never applies anything; only items the user approves go to a Pilot, and LATER is never applied automatically.
 tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
+model: sonnet
+effort: medium
 ---
 
 # Bridge — Optimizer

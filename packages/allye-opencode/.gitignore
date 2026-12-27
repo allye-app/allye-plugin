@@ -3,5 +3,6 @@ dist/
 skills/
 templates/
 install/
+crew/
 src/bootstrap.generated.ts
 src/agents.generated.ts

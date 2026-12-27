@@ -1,6 +1,6 @@
 #!/bin/bash
 # ALY-46.11: distribution of the git docs templates and the docs-check script; ALY-313.6 (AC-24):
-# also bridge-check.mjs and the lean flow files.
+# also bridge-check.mjs and the lean flow files. ALY-314.3: also the model tables and resolver.
 # Present path: the allye-pi tarball (root package.json `files`) ships
 # templates/git-docs/*.md and install/docs-check.mjs, so `<plugin>` (two levels above
 # skills/bridge) holds them on Pi/OMP; the allye-opencode prepare.ts copies both into the
@@ -19,7 +19,7 @@ trap 'rm -rf "$TMP"' EXIT
 # 1. allye-pi tarball (root): every template and the script are packed.
 if packed=$(cd "$ROOT" && npm pack --dry-run --json --offline --ignore-scripts 2>/dev/null); then
   files=$(node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const f of p[0].files)console.log(f.path)' <<<"$packed")
-  want=(install/docs-check.mjs install/bridge-check.mjs)
+  want=(install/docs-check.mjs install/bridge-check.mjs install/crew-models.mjs crew/models.json crew/harnesses.json)
   for t in "$ROOT"/skills/bridge/lean/*.md; do want+=("skills/bridge/lean/$(basename "$t")"); done
   for t in "$ROOT"/templates/git-docs/*.md; do want+=("templates/git-docs/$(basename "$t")"); done
   [ "$(ls "$ROOT"/templates/git-docs/*.md | wc -l)" -ge 4 ] || fail "templates/git-docs: expected at least 4 templates"
@@ -38,13 +38,16 @@ PREP=packages/allye-opencode/scripts/prepare.ts
 has_line "$PREP" 'cpSync(join(root, "templates", "git-docs"), join(pkg, "templates", "git-docs"), { recursive: true })'
 has_line "$PREP" 'cpSync(join(root, "install", "docs-check.mjs"), join(pkg, "install", "docs-check.mjs"))'
 has_line "$PREP" 'cpSync(join(root, "install", "bridge-check.mjs"), join(pkg, "install", "bridge-check.mjs"))'
+has_line "$PREP" 'cpSync(join(root, "install", "crew-models.mjs"), join(pkg, "install", "crew-models.mjs"))'
+has_line "$PREP" 'cpSync(join(root, "crew"), join(pkg, "crew"), { recursive: true })'
 has_line "$PREP" 'for (const dir of ["templates", "install"]) rmSync(join(pkg, dir), { recursive: true, force: true })'
 pkgfiles=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).files.join("\n"))' "$ROOT/packages/allye-opencode/package.json")
-for f in templates install; do
+for f in templates install crew; do
   grep -Fxq "$f" <<<"$pkgfiles" || fail "packages/allye-opencode/package.json: files lacks $f"
 done
 has_line packages/allye-opencode/.gitignore 'templates/'
 has_line packages/allye-opencode/.gitignore 'install/'
+has_line packages/allye-opencode/.gitignore 'crew/'
 
 # 3. Codex install guide: copies both to <plugin> = ~/.codex (two levels above
 # ~/.codex/skills/bridge), only over Allye's own copies, and says what happens without
