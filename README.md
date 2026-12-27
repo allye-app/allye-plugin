@@ -13,7 +13,7 @@
 Allye keeps your projects, epics, specs and tasks on the server. This plugin connects your coding agent to it:
 
 - **Allye MCP** (`https://mcp.allye.app/mcp`, OAuth 2.1) — `projects`, `epics`, `specs`, `tasks` and `team` tools, plus context, memory and your organization's skills.
-- **Bridge** (`/bridge <mode>`) — a skill that designs specs with you and drives an approved spec to a reviewed branch and, with your approval, one PR, through a crew of specialized agents with security and review gates.
+- **Bridge** (`/bridge <mode>`) — a skill that designs specs with you and drives an approved spec to a reviewed branch and, with your approval, one PR, through seven roles with security and review gates.
 - **Bootstrap** — a short session-start note telling the agent that the MCP and Bridge are available, that the team follows the project (identified with `project_resolve`), and that a default team is only needed to create projects and for memory, todo and doc calls without a `team_id`.
 
 **[Create a free Allye account →](https://allye.app/)**
@@ -23,17 +23,18 @@ Allye keeps your projects, epics, specs and tasks on the server. This plugin con
 | Mode | What it does |
 |---|---|
 | `launch <spec>` | Drive an approved spec to a reviewed branch and, with approval, one PR |
-| `mission "<goal>"` | Repeat launch waves until verifiable exit conditions pass |
-| `blueprint` | Interview, then create the epic, spec and tasks after one confirmation |
-| `blueprint --auto` | Same without the interview; every choice is recorded as a decision |
+| `mission "<goal>"` | `launch` for a goal; without a spec it first writes one with your exit conditions as criteria |
+| `blueprint` | Interview, then create the epic, spec and tasks after one confirmation; `--auto` skips the interview and records every choice as a decision |
 | `dispatch` | Quick spec in three questions or fewer, then create the spec and tasks |
-| `repair` | Reproduce, diagnose and fix a bug through the gated flow |
-| `optimize` | Propose simplifications; apply only the approved ones |
+| `repair` | Reproduce and diagnose a bug, then fix it through a spec and the gated flow |
+| `optimize` | `inspect` for simplifications; build only the ones you approve |
 | `shield` | Security review; fix only confirmed findings you approve |
 | `inspect` | Read-only review of a diff |
-| `survey` | Map the codebase and create or update the code guide |
+| `survey` | Map the repository, then propose git docs and the Allye page tree; written after your yes |
 
-**Lean flow (optional).** `/bridge launch PROJ-12 --flow lean` builds all tasks, checks them with a script and then reviews the whole change once, in one of three lanes by risk (Small, Normal, Sensitive). It works for `launch`, `mission`, `dispatch` and `blueprint` and needs Node.js. The classic flow stays the default; leave the flag out, or use `--flow classic`, to go back. Quality and cost of the two flows have not been compared yet. Rules: [`skills/bridge/lean/flow.md`](skills/bridge/lean/flow.md).
+**One flow, seven roles.** Every mode uses the same flow: Bridge builds all tasks, checks them with a script and then reviews the whole change once, in one of three lanes by risk (Small, Normal, Sensitive). The Commander leads the mission, the Pathfinder plans, the Engineer builds the code, the Inspector reviews the change, the Shield checks security, the Archivist writes the pages and the Scout searches. A Small change has no separate Shield review: the Inspector answers the security checklist, and any doubt raises the lane. Rules: [`skills/bridge/flow.md`](skills/bridge/flow.md).
+
+**Requirements and the way back.** Bridge needs Node.js; without it, it refuses and says so. `--flow` is no longer needed. Release 2.18.0 is the last one with the old flow: name it as the version in the guides below; in Claude Code, clone the tag `v2.18.0` and start with `claude --plugin-dir <folder>`. The quality of this flow was not measured against the old one.
 
 ## Models per role
 
@@ -121,9 +122,8 @@ Each install downloads the skill's approved release, verifies every file and the
 
 ```
 bootstrap/allye.md          shared bootstrap text (single source; scripts/sync-bootstrap.sh copies it to manifests/codex/AGENTS.md)
-skills/bridge/              the Bridge skill and its references
-skills/bridge-*/            the crew skills (Armorer, Recon, Strategist, Architect, Dispatcher, Pilot, Navigator, Copilot, Medic, Optimizer, Shield, Watcher)
-agents/bridge-*.md          native crew subagents (Claude Code; OpenCode registers them from here): load the crew skill under a per-role tool allowlist
+skills/bridge/              the Bridge skill: the core, the flow, one text per role (roles/) and its references
+agents/bridge-*.md          native crew subagents (Claude Code; OpenCode registers them from here): load the role text under a per-role tool allowlist
 hooks/                      Claude Code hooks (bootstrap, pinned preferences, Live reporter, blocking answer hook) and the script behind /allye:hooks
 .claude-plugin/, .mcp.json  Claude Code plugin and marketplace manifests
 manifests/                  Codex copy of the bootstrap (codex/AGENTS.md, synced) and a sample OpenCode config (opencode/)

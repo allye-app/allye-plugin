@@ -467,8 +467,8 @@ test("S-05: a tracked hook does not run inside the check", async (t) => {
 });
 
 test("S-06: other shells, option letters and env -S are refused, scripts are not", () => {
-  for (const c of ["bash -Ec ls", "ash -c ls", "tcsh -c ls", "mksh -c ls", "fish --command ls", "fish --init-command=ls", "pwsh -Command ls", "pwsh -enc AAAA", "pwsh -wd x.ps1 -c ls", "pwsh -wd -File -c ls", "pwsh -c x.ps1", 'powershell "ls; ls"', 'powershell "ls; ./x.ps1"', "powershell.exe -c ls", 'env -S "bash -x ls"', "env -vS ls", 'env --split-string="a b"', "/usr/bin/env -i -S ls"]) assert.equal(words(c), null, c);
-  for (const c of ["bash run.sh --clean", "env -i A=1 node x.js", "pwsh -NoProfile -ExecutionPolicy Bypass -File x.ps1", "pwsh -File x.ps1 -CI -Coverage", "pwsh -NoProfile x.ps1 -CI", "powershell -File x.ps1 -encoding a", "pwsh x.ps1 -c y", "npm run push -- -c x"]) assert.ok(words(c), c);
+  for (const c of ["bash -Ec ls", "ash -c ls", "tcsh -c ls", "mksh -c ls", "fish --command ls", "fish --init-command=ls", "pwsh -Command ls", "pwsh -enc AAAA", "pwsh -wd x.ps1 -c ls", "pwsh -wd -File -c ls", "pwsh -c x.ps1", 'powershell "ls; ls"', 'powershell "ls; ./x.ps1"', "powershell.exe -c ls", 'powershell "ls; ls" -File x.ps1', 'powershell -NoProfile "ls; ls" -File x.ps1', 'powershell -ExecutionPolicy Bypass "ls; ls" -File x.ps1', 'env -S "bash -x ls"', "env -vS ls", 'env --split-string="a b"', "/usr/bin/env -i -S ls"]) assert.equal(words(c), null, c);
+  for (const c of ["bash run.sh --clean", "powershell -NoProfile -ExecutionPolicy Bypass -File x.ps1 a", "env -i A=1 node x.js", "pwsh -NoProfile -ExecutionPolicy Bypass -File x.ps1", "pwsh -File x.ps1 -CI -Coverage", "pwsh -NoProfile x.ps1 -CI", "powershell -File x.ps1 -encoding a", "pwsh x.ps1 -c y", "npm run push -- -c x"]) assert.ok(words(c), c);
 });
 
 test("S-07: text that ident would take out of the commit blocks, what git writes there does not", async (t) => {
@@ -505,9 +505,11 @@ test("R-15: an ignored repository inside this one counts only when something nam
     const y = x(dir, files); assert.deepEqual(y.reviews, [], dir); assert.equal(y.baseReview, false, dir);
   }
   for (const [dir, files] of [[".worktrees/x", { ".claude/settings.json": '{"command":"node .worktrees/x/run.mjs"}\n' }], ["local/x", { ".mcp.json": '{"cwd":"./local/x"}\n' }], ["local/x", { ".mcp.json": '{"command":"$CLAUDE_PROJECT_DIR/local/x/run"}\n' }], ["pkg/local/x", { "pkg/.claude/settings.json": '{"command":"node local/x/run.mjs"}\n' }], ["local/x", { "CLAUDE.md": "Run `node local/x/a.mjs`\n" }], [".claude/skills/x", {}], [".claude/skills/build", {}],
-    ["scripts/shared", { ".claude/settings.json": '{"command":"node scripts/shared/guard.mjs"}\n' }], ["hooks/x", {}], ["local/x", { "CLAUDE.md": "Run `bash local/x/check.sh`\n" }], ["local/x", { "CLAUDE.md": "Read `local/x/rules.md` first.\n" }], ["pkg/local/x", { "pkg/CLAUDE.md": "Read `local/x/rules.md` first.\n" }], ["local/x", { ".claude/settings.json": '{"command":"cd local/x; node run.mjs"}\n' }]]) {
+    ["scripts/shared", { ".claude/settings.json": '{"command":"node scripts/shared/guard.mjs"}\n' }], ["hooks/x", {}], ["local/x", { "CLAUDE.md": "Run `bash local/x/check.sh`\n" }], ["local/x", { "CLAUDE.md": "Run `bash $CLAUDE_PROJECT_DIR/local/x/check.sh`\n" }], ["local/x", { "CLAUDE.md": "Read `local/x/rules.md` first.\n" }], ["pkg/local/x", { "pkg/CLAUDE.md": "Read `local/x/rules.md` first.\n" }], ["local/x", { ".claude/settings.json": '{"command":"cd local/x; node run.mjs"}\n' }], ["local/x", { ".claude/settings.json": '{"command":"cd \\"$CLAUDE_PROJECT_DIR/local/x\\" && node run.mjs"}\n' }]]) {
     const y = x(dir, files); assert.deepEqual(y.ignored, [`${dir}/`]); assert.deepEqual(y.reviews, BOTH, dir); assert.equal(y.baseReview, true, dir);
   }
+  const abs = repo(t, { ".gitignore": "local/\n.claude/\n" }); abs.put(".claude/settings.json", JSON.stringify({ command: `node ${abs.dir}/local/x/run.mjs` })); mkdirSync(join(abs.dir, "local/x"), { recursive: true }); init(join(abs.dir, "local/x")); abs.put("local/x/run.mjs", "x"); abs.put("README.md", "# T\n\nPlain words.\n");
+  assert.equal(since(abs.dir, abs.base, START).ignored.includes("local/x/"), true, "named by its absolute path");
   const own = x("scripts/shared", {}); assert.deepEqual(own.reviews, BOTH); assert.equal(own.baseReview, false); // it can decide what a command runs, no agent loads it
   const r = repo(t, { ".gitignore": "local/\n" }); mkdirSync(join(r.dir, ".claude/skills"), { recursive: true }); symlinkSync("../../local/x", join(r.dir, ".claude/skills/x")); const base = r.commit();
   mkdirSync(join(r.dir, "local/x"), { recursive: true }); init(join(r.dir, "local/x")); r.put("local/x/SKILL.md", "x"); r.put("README.md", "# T\n\nPlain words.\n");
@@ -608,7 +610,7 @@ test("R1: a feature change and a lock file change still need no base checkout", 
 function codex(t) {
   const root = temp(t), script = join(root, "install/bridge-check.mjs");
   write(root, "install/bridge-check.mjs", readFileSync(SCRIPT));
-  for (const p of ["install/docs-check.mjs", "skills/bridge/SKILL.md", "skills/bridge/lean/flow.md", "skills/bridge-medic/SKILL.md"]) write(root, p, `${p}\n`);
+  for (const p of ["install/docs-check.mjs", "skills/bridge/SKILL.md", "skills/bridge/flow.md", "skills/bridge-extra/SKILL.md"]) write(root, p, `${p}\n`);
   const hash = () => spawnSync(process.execPath, [script, "hash", "--plugin"], { encoding: "utf8" });
   const value = () => { const r = hash(); assert.equal(r.status, 0, r.stderr); return r.stdout.match(/sha256 (\w{64})/)[1]; };
   const refused = (why) => { const r = hash(); assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, why); assert.doesNotMatch(r.stdout, /sha256/); };
@@ -628,7 +630,7 @@ test("plugin hash: a changed, added or deleted Allye file changes it", (t) => {
   write(c.root, "hooks/live-report.sh", "1\n");
   let before = c.value();
   const differs = (why) => { const now = c.value(); assert.notEqual(now, before, why); before = now; };
-  for (const p of ["install/docs-check.mjs", "skills/bridge/lean/flow.md", "skills/bridge-medic/SKILL.md", "skills/bridge-new/SKILL.md", "skills/bridge/new.md", "agents/bridge-pilot.md", "bootstrap/allye.md", "hooks/live-report.sh", "hooks/lib/x.sh"]) {
+  for (const p of ["install/docs-check.mjs", "skills/bridge/flow.md", "skills/bridge-extra/SKILL.md", "skills/bridge-new/SKILL.md", "skills/bridge/new.md", "agents/bridge-pilot.md", "bootstrap/allye.md", "hooks/live-report.sh", "hooks/lib/x.sh"]) {
     write(c.root, p, "changed\n"); differs(p);
   }
   for (const p of ["skills/bridge/new.md", "agents/bridge-pilot.md", "install/docs-check.mjs"]) { rmSync(join(c.root, p)); differs(`deleted ${p}`); }
@@ -648,15 +650,15 @@ test("plugin hash: a missing script or skills/bridge is an error, not an empty h
 test("plugin hash: an installed link is followed, a link inside it may not leave", (t) => {
   const c = codex(t), allye = temp(t), outside = temp(t);
   write(allye, "SKILL.md", "1\n"); write(outside, "secret", "1\n");
-  rmSync(join(c.root, "skills/bridge-medic"), { recursive: true });
-  symlinkSync(allye, join(c.root, "skills/bridge-medic"));
+  rmSync(join(c.root, "skills/bridge-extra"), { recursive: true });
+  symlinkSync(allye, join(c.root, "skills/bridge-extra"));
   let before = c.value();
   write(allye, "SKILL.md", "2\n"); assert.notEqual(c.value(), before, "content behind the installed link");
   // A link to a file elsewhere under the root: its content counts.
   write(c.root, "notes.md", "1\n"); symlinkSync("../../notes.md", join(c.root, "skills/bridge/n.md"));
   before = c.value(); write(c.root, "notes.md", "2\n"); assert.notEqual(c.value(), before, "content behind a link");
   symlinkSync(".", join(c.root, "skills/bridge/loop")); c.value();
-  for (const [at, why] of [["skills/bridge/out", /a link leaves the plugin copy: skills\/bridge\/out/], ["skills/bridge-medic/out", /a link leaves the plugin copy: skills\/bridge-medic\/out/]]) {
+  for (const [at, why] of [["skills/bridge/out", /a link leaves the plugin copy: skills\/bridge\/out/], ["skills/bridge-extra/out", /a link leaves the plugin copy: skills\/bridge-extra\/out/]]) {
     symlinkSync(join(outside, "secret"), join(c.root, at));
     c.refused(why);
     rmSync(join(c.root, at));

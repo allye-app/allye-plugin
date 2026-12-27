@@ -12,7 +12,7 @@ Bridge recommends a strength and an effort for each role, not a brand, and picks
 | Archivist | writes the pages | `archivist` or `navigator` | `balanced` | medium |
 | Scout | searches | `scout` or `searches` | `fast` | medium |
 
-The file and the chat accept both keys of a role. Using both for one role in the same place is reported as a clash. The classic flow shows the same names; its other roles (Armorer, Strategist, Dispatcher, Copilot, Medic, Optimizer) keep theirs and use the row of the matching role.
+The file and the chat accept both keys of a role. Using both for one role in the same place is reported as a clash.
 
 Before the first dispatch Bridge shows which model each role gets, without waiting. The Commander is your own conversation: its model is never changed.
 
@@ -68,12 +68,13 @@ Different choices per tool:
 - A role wins over `all`, a tool's part wins over the general part, and the chat wins over the file.
 - Put model names under `harnesses` when you use more than one tool: a name works only in the tools that know it. The tool names are the ids in [`crew/harnesses.json`](../crew/harnesses.json).
 - A broken file, or a key Bridge does not know, is reported with its place. Bridge never guesses.
+- Keys of roles that no longer exist (such as `copilot` or `medic`) are ignored, and Bridge says which name to use. They stay in your file until you remove them.
 
 When a tool cannot pass the model you chose, Bridge asks. When it cannot pass the effort, Bridge leaves it out and says so.
 
 ## For a project
 
-A committed `.allye/bridge.json` can only suggest models of your current company and route. It cannot weaken Pathfinder, Inspector, Shield or the classic `copilot`, or ask for `xhigh` or `max` effort.
+A committed `.allye/bridge.json` can only suggest models of your current company and route. It cannot weaken Pathfinder, Inspector or Shield, or ask for `xhigh` or `max` effort.
 
 ## Your data and the limits
 

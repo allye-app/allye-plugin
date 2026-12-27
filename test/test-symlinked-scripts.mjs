@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 for (const [script, args, want] of [
-  ["install/skill-tool.mjs", ["tree-hash", join(root, "skills/bridge-medic")], /^[0-9a-f]{64}/],
+  ["install/skill-tool.mjs", ["tree-hash", join(root, "skills/bridge")], /^[0-9a-f]{64}/],
   ["install/docs-check.mjs", ["--nope"], /unknown option/],
   ["install/bridge-check.mjs", ["run"], /bridge-check: missing --plan/],
 ]) test(`${script} runs through a link`, (t) => {
