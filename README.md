@@ -10,8 +10,6 @@
   <a href="https://www.npmjs.com/package/allye-pi"><img src="https://img.shields.io/npm/v/allye-pi?label=allye-pi" alt="allye-pi"></a>
 </p>
 
----
-
 Allye keeps your projects, epics, specs and tasks on the server. This plugin connects your coding agent to it:
 
 - **Allye MCP** (`https://mcp.allye.app/mcp`, OAuth 2.1) — `projects`, `epics`, `specs`, `tasks` and `team` tools, plus context, memory and your organization's skills.
@@ -34,6 +32,12 @@ Allye keeps your projects, epics, specs and tasks on the server. This plugin con
 | `shield` | Security review; fix only confirmed findings you approve |
 | `inspect` | Read-only review of a diff |
 | `survey` | Map the codebase and create or update the code guide |
+
+## Models per role
+
+Bridge recommends a strength and an effort for each role, not a brand: `strong`/high for Planner and Security, `balanced`/medium for Coordinator, Builder, Reviewer and Navigator, `fast`/medium for Searches. It turns them into a model of your current company and route. **Your choice always wins.** Before the first dispatch of a mission it shows one line per model, with roles, source and warnings, without waiting; it never changes the model of your own conversation. To change one, say it in the conversation ("use opus for Security") or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`, outside any repository: `{"version": 1, "models": {"roles": {"builder": "opus"}}}`. What you say wins over the file, and Bridge asks when the harness cannot pass your choice. A project's `.allye/bridge.json` can only suggest models of your current company and route; it cannot weaken Planner, Reviewer, Security or the classic `copilot`, or ask for `xhigh` or `max` effort.
+
+**Your data and the limits.** Bridge never changes company or route by itself. The company that made a model is who receives your code only on a direct route; OpenRouter can serve one model through several hosts, which you set in your own OpenRouter settings. Strengths come from public descriptions and prices, not from a benchmark of this workflow, and the same strength is not the same quality between companies. Only Claude Code was observed running a model passed per dispatch (not the model and effort of its agent files); the other harnesses in [`crew/harnesses.json`](crew/harnesses.json) are only documented. With no suitable model known to be available, the current model is kept, with a warning. The models per company are in [`crew/models.json`](crew/models.json).
 
 ## Supported harnesses
 
@@ -111,11 +115,7 @@ export ALLYE_PAT=pat_...                    # Allye → Settings → API
 ./install.sh status                         # offline integrity check
 ```
 
-Each install downloads the skill's approved release, verifies every file and the canonical hash, opens a distribution for this machine, verifies the API-signed execution token, publishes the files into the harness's user skills directory with a provenance sidecar, and records the result on the API. The API decides which runtimes may receive skills; the installer reports its decision rather than working around it. Requires `bash`, `curl`, `jq` and Node.js 18+. The installer speaks compatibility contract `1.1.0`.
-
-Until the allye-api PROD release that supports contract `1.1.0`, the installer works only against HML (`ALLYE_API_URL` pointing at the HML API). Against PROD it fails with `409 RUNTIME_INCOMPATIBLE` or an execution-context error about a missing signing key, and changes nothing.
-
-Who can install, where skills go, how edited, deleted and moved copies are handled, and the API errors are in [docs/org-skills.md](docs/org-skills.md).
+Each install downloads the skill's approved release, verifies every file and the canonical hash, opens a distribution for this machine, verifies the API-signed execution token, publishes the files into the harness's user skills directory with a provenance sidecar, and records the result on the API. The API decides which runtimes may receive skills; the installer reports its decision rather than working around it. Requires `bash`, `curl`, `jq` and Node.js 18+. The installer speaks compatibility contract `1.1.0`. Until the allye-api PROD release that supports contract `1.1.0`, the installer works only against HML (`ALLYE_API_URL` pointing at the HML API). Against PROD it fails with `409 RUNTIME_INCOMPATIBLE` or an execution-context error about a missing signing key, and changes nothing. Who can install, where skills go, how edited, deleted and moved copies are handled, and the API errors are in [docs/org-skills.md](docs/org-skills.md).
 
 ## Repository layout
 
