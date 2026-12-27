@@ -21,7 +21,7 @@ const returned = (t) => t.split("\n## Return\n")[1]?.match(/```yaml\n([\s\S]*?)`
 const rules = [
   ["planner", "the existing templates, thin tasks and the lint", "`../../bridge-architect/references/spec-template.md`", "Each criterion is in at least one task.", "Run every item of `../references/spec-lint.md`, then `specs.spec_validate`.", "`files` lists every path you expect, with tests and docs: the lane depends on it."],
   ["planner", "D-07: order in the notes, a dependency only for a separately checked task", "Use a dependency only when a task must wait for a separately checked one; order alone goes in the notes."],
-  ["planner", "the user decides, and only the confirmed list is written", "Never decide a question of product, cost or lost data for the user.", "Then create exactly that list", "one failure means write nothing", "Never submit or approve a spec."],
+  ["planner", "the user decides, and the Planner writes nothing to Allye", "Never decide a question of product, cost or lost data for the user.", "Never write to Allye: the Coordinator creates what the user confirmed.", "Never submit or approve a spec."],
   ["planner", "no code, no files", "You write no code and no files."],
   ["builder", "one dispatch, in order, with a task key", "You build all tasks of the packet in one dispatch, in the given order", "Without a task key, or if the spec is not `approved` or `in_progress`: `blocked`, change nothing."],
   ["builder", "tests first, and tests that catch a bug", "See it fail for the reason you expect.", "Ask which likely bug the test catches.", "Never mock its own code.", "Never weaken, skip or delete a test to get green."],

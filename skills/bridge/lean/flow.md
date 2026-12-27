@@ -86,7 +86,7 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
 10. **Wait for all results.** Save them in `<M>/crew/watcher.md` and `<M>/crew/shield.md`.
     - Critical or high open, from any reviewer: no gate, no push. The user can accept only medium and low ones. Security findings of every severity are fixed or accepted by the user.
     - User accepts medium or low ones: record it, write the gate from that and the reviewer's `passed` result, no new review.
-    - Medium or higher open: step 11. Only low ones: no round; the user decides in the push proposal.
+    - Medium or higher open: step 11. Only low ones: step 11 once, if a round is left, for clear fixes inside criteria and paths; the user decides the rest in the push proposal.
     - Nothing to correct: write the gates, complete the open tasks except `ciOnly`, go to §6.
 11. **Correct: one message, at most 2 rounds per mission.** A round: work returned after a failed check or review.
     1. Once per owning task: `tasks.task_request_changes` if `in_review`, `tasks.task_reopen` if `done` (first `specs.spec_reopen` if the spec is `done`).
@@ -101,7 +101,7 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
 1. Propose a new spec under the matching epic, or a task in an open spec with no running mission when it refers to an existing criterion. Both need the user's yes. A new criterion needs a spec update and new approval.
 2. Do steps 1, 2 and `check lane` on planned paths. Until the key exists, log and draft live in `.allye/missions/draft-<words>` (excluded, step 3); then rename it to `<M>`.
 3. **Small:** use `../../bridge-dispatcher/references/spec-template-minimal.md`. One question shows the full text and two separate actions: create, approve. An unclear yes covers creation only. Submit, read it back, approve only if the text is the text shown.
-4. **Normal, Sensitive:** Planner `draft`, `check lane` again on its files, then step 5 on the draft. Then `publish.md` §3 to §5; Planner `create` with the confirmed list.
+4. **Normal, Sensitive:** Planner `draft`, `check lane` again on its files, then step 5 on the draft. Then `publish.md` §3 to §5: you make the §4 calls, without a dispatch.
 5. Record the check as step 5 says. `dispatch` and `blueprint` end here; `mission` goes on at step 3, its exit conditions being spec criteria.
 
 ## 6. Push, PR and pages
@@ -159,7 +159,7 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
 | To | Packet | Phases |
 |---|---|---|
 | all | role, role file's full path ("load this, not the crew skill"), phase, spec key | |
-| Planner | goal, user's decisions, repository path, project, app, epic, excerpts of needed pages (it has no `kb`), memory hints, lane, confirmed list | `draft`, `tasks`, `correct`, `create` |
+| Planner | goal, user's decisions, repository path, project, app, epic, excerpts of needed pages (it has no `kb`), memory hints, lane | `draft`, `tasks`, `correct` |
 | Builder | task keys in order, stop point, repo, branch, base, allowed and forbidden paths, commands, memory hints; round, findings, diagnosis | `build`, `correct` |
 | Reviewer, Security | repository, base, commit, tree, diff command, receipt path and sha256 | `plan`, `final`, `checkpoint` (Security), `diagnosis` (Reviewer) |
 | Navigator | docs task key, branch, `<M>/docs/`, pages, allowed `kb` calls; to publish: gates and their commit, scanned and approved sha256 per file | `stage`, `publish` |
@@ -173,5 +173,5 @@ Read `base-review.md` only on `baseReview`. The core's approval rules hold; this
 - Work ends only as delivered, waiting for the user or `blocked`, with the cause and the smallest next step. It never ends silently.
 - At the end save memory (`memory.md` §2 to §4). Give the core's output, lane, hand-offs, rounds, reused reviews.
 - Spec finished, or the conversation nears 200,000 tokens: write the state and ask the user to continue in a new conversation.
-- **Resume** needs only Allye, the header and the files it names. First `since` (8.4): on `baseReview`, never go on in a conversation started in the changed folder. Then read the spec, `git status`, branch and PR. Plugin hash differs from the header: `blocked` until the user accepts; then all reviews run again. Read the real state before repeating an action.
+- **Resume** needs only Allye, the header and the files it names. First `since` (8.4): on `baseReview`, never go on in a conversation started in the changed folder. Then read the spec, `git status`, branch and PR. Plugin hash differs from the header: `blocked` until the user accepts; then all reviews run again.
 - One conversation, repo, branch and PR per spec.
