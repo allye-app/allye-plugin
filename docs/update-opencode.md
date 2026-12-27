@@ -125,6 +125,8 @@ if [ "$N" = "allye-opencode@$VERSION" ]; then echo "OK: configured pin is $N"; e
 
 It must print `OK: configured pin is allye-opencode@<VERSION>`: exactly one Allye plugin entry, equal to the `$VERSION` from Step 1. Earlier versions registered six Allye agents (Allye, Plan, Orchestrator, Build, Review, Deliver); they disappear after the update, replaced by the Bridge skill.
 
+Bridge now has six subagents: `bridge-architect`, `bridge-pilot`, `bridge-watcher`, `bridge-shield`, `bridge-navigator` and `bridge-recon`. The user's own entries for the removed ones have no effect on Bridge any more: `agent.bridge-armorer`, `agent.bridge-strategist`, `agent.bridge-dispatcher`, `agent.bridge-copilot`, `agent.bridge-medic` and `agent.bridge-optimizer` in `opencode.json`. The update leaves them as they are. If one is there, name it to the user and offer to remove it; for a model per role, see "Models per role" in the [install guide](install-opencode.md#models-per-role).
+
 ## Step 5: Confirm
 
 > Allye plugin updated to version **{version}** (pinned as `allye-opencode@{version}`; previous config saved at {backup path}). Restart OpenCode to load it.

@@ -23,6 +23,19 @@ section_body() {
   awk -v h="$2" '$0 == h {on=1; next} on && (/^#/ || /^```/) {exit} on && NF' "$ROOT/$1"
 }
 
+# in_section <file> <heading line>: every non-empty line on stdin stands in the file exactly
+# once, below that "## " heading and before the next one.
+in_section() {
+  local body l
+  body=$(awk -v h="$2" '$0 == h {on=1; next} on && /^## / {exit} on' "$ROOT/$1")
+  [ -n "$body" ] || fail "$1: missing or empty section: $2"
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    count_line "$1" "$l" 1
+    grep -Fxq -- "$l" <<<"$body" || fail "$1: must sit under $2: ${l:0:70}"
+  done
+}
+
 # deny <file> <extended regex>: no line of the file matches (case-insensitive).
 deny() {
   local hit

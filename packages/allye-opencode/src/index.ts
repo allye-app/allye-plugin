@@ -1,11 +1,11 @@
 /**
  * Allye OpenCode plugin.
  *
- * - Registers the Bridge skills bundled in this package as an extra OpenCode
+ * - Registers the Bridge skill bundled in this package as an extra OpenCode
  *   skill path, so `/bridge <mode>` is available without copying files.
  * - Registers the Bridge crew as subagents (`bridge-<role>`), generated from
- *   the repository's agents/*.md: each loads its crew skill under a
- *   permission set mirroring the role's tool allowlist.
+ *   the repository's agents/*.md: each reads its role file from the bundled
+ *   skill under a permission set mirroring the role's tool allowlist.
  * - Adds the shared Allye bootstrap (bootstrap/allye.md) to the system prompt.
  *
  * The Allye MCP server itself is configured in opencode.json; OpenCode owns
@@ -46,7 +46,7 @@ type SkillsConfig = { skills?: { paths?: string[]; urls?: string[] } }
  * Deny every tool, then allow exactly the role's tools: OpenCode applies the last
  * matching rule, and agent rules come after its defaults. Two defaults the
  * wildcard would otherwise clobber are restored: `.env` files stay unreadable,
- * and paths outside the project ask first, except the bundled skills.
+ * and paths outside the project ask first, except the bundled skill with the role files.
  */
 function crewPermission(tools: readonly string[], skillsDir = SKILLS_DIR): Permission {
   const permission: Permission = {
@@ -66,11 +66,9 @@ function crewPermission(tools: readonly string[], skillsDir = SKILLS_DIR): Permi
   return permission
 }
 
-/** The agent body names Claude Code's Skill tool and plugin-relative path; point it at OpenCode's. */
-function crewPrompt(name: string, body: string, skillsDir = SKILLS_DIR): string {
-  return body
-    .replace(`with the Skill tool (name \`allye:${name}\`)`, `with the skill tool (name \`${name}\`)`)
-    .replace(`\`../skills/${name}/SKILL.md\`, relative to this agent file`, `\`${join(skillsDir, name, "SKILL.md")}\``)
+/** The agent body names its role file under Claude Code's plugin variable; point it at this package. */
+function crewPrompt(body: string, skillsDir = SKILLS_DIR): string {
+  return body.replaceAll("${CLAUDE_PLUGIN_ROOT}/skills", () => skillsDir)
 }
 
 function crewAgents(skillsDir = SKILLS_DIR): Record<string, AgentEntry> {
@@ -80,7 +78,7 @@ function crewAgents(skillsDir = SKILLS_DIR): Record<string, AgentEntry> {
       {
         description: agent.description,
         mode: "subagent" as const,
-        prompt: crewPrompt(agent.name, agent.body, skillsDir),
+        prompt: crewPrompt(agent.body, skillsDir),
         permission: crewPermission(agent.tools, skillsDir),
       },
     ]),

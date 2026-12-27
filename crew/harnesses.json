@@ -23,7 +23,7 @@
       "list": "codex debug models",
       "source": "https://developers.openai.com/codex/subagents",
       "status": "documented",
-      "check": "Codex names OpenAI models bare: give --current and each listed id as openai/<id>; pass is the bare name. codex debug models is experimental. Name model and effort in the spawn request. A project config.toml or agent file that redefines a provider, role or model: ask, and warn when it is weaker for Planner, Reviewer, Security or copilot."
+      "check": "Codex names OpenAI models bare: give --current and each listed id as openai/<id>; pass is the bare name. codex debug models is experimental. Name model and effort in the spawn request. A project config.toml or agent file that redefines a provider, role or model: ask, and warn when it is weaker for Planner, Reviewer or Security."
     },
     "opencode": {
       "way": "per-agent",
@@ -32,7 +32,7 @@
       "list": "opencode models",
       "source": "https://opencode.ai/docs/agents/",
       "status": "documented",
-      "check": "Before a dispatch read the effective agent.bridge-*.model. Weaker for Planner, Reviewer, Security or copilot and set by a project file: warn and ask. The same for a provider, role or model that project configuration redefines. Never write Claude aliases into OpenCode agents; set no model at plugin load."
+      "check": "Before a dispatch read the effective agent.bridge-*.model. Weaker for Planner, Reviewer or Security and set by a project file: warn and ask. The same for a provider, role or model that project configuration redefines. Never write Claude aliases into OpenCode agents; set no model at plugin load."
     },
     "pi": {
       "way": "none",
@@ -50,7 +50,7 @@
       "list": "omp models",
       "source": "https://github.com/can1357/oh-my-pi",
       "status": "documented",
-      "check": "Pass model only when the task tool offers it (task.perCallModel and an operator-approved model) and effort only with task.enableEffort; else keep the role's model and record it. task.agentModelOverrides wins over an agent file. A project modelRoles or override that redefines a role or model: ask, and warn when it is weaker for Planner, Reviewer, Security or copilot."
+      "check": "Pass model only when the task tool offers it (task.perCallModel and an operator-approved model) and effort only with task.enableEffort; else keep the role's model and record it. task.agentModelOverrides wins over an agent file. A project modelRoles or override that redefines a role or model: ask, and warn when it is weaker for Planner, Reviewer or Security."
     },
     "omo": {
       "way": "level",

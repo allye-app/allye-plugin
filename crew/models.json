@@ -21,20 +21,19 @@
     "navigator": { "name": "Archivist", "does": "writes the pages" },
     "searches": { "name": "Scout", "does": "searches" }
   },
-  "classic": {
-    "dispatcher": "coordinator",
-    "architect": "planner",
-    "strategist": "planner",
-    "pilot": "builder",
-    "copilot": "builder",
-    "medic": "reviewer",
-    "watcher": "reviewer",
-    "optimizer": "reviewer",
-    "shield": "security",
-    "recon": "searches",
-    "armorer": "searches"
+  "retired": {
+    "architect": "pathfinder",
+    "strategist": "pathfinder",
+    "pilot": "engineer",
+    "copilot": "engineer",
+    "medic": "inspector",
+    "watcher": "inspector",
+    "optimizer": "inspector",
+    "dispatcher": "commander",
+    "recon": "scout",
+    "armorer": "scout"
   },
-  "protected": ["planner", "reviewer", "security", "copilot"],
+  "protected": ["planner", "reviewer", "security"],
   "companies": {
     "anthropic": {
       "names": ["anthropic"],

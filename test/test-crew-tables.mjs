@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../crew/${name}.json`, import.meta.url), "utf8"));
 const ROWS = ["coordinator", "planner", "builder", "reviewer", "security", "navigator", "searches"];
-const CLASSIC = { dispatcher: "coordinator", architect: "planner", strategist: "planner", pilot: "builder", copilot: "builder",
-  medic: "reviewer", watcher: "reviewer", optimizer: "reviewer", shield: "security", recon: "searches", armorer: "searches" };
+const RETIRED = { architect: "pathfinder", strategist: "pathfinder", pilot: "engineer", copilot: "engineer", medic: "inspector", watcher: "inspector",
+  optimizer: "inspector", dispatcher: "commander", recon: "scout", armorer: "scout" };
 const COMPANIES = ["anthropic", "openai", "google", "xai", "meta", "deepseek", "zai", "moonshot", "qwen", "mistral"];
 const STRENGTHS = ["strong", "balanced", "fast"], EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
@@ -17,14 +17,15 @@ function problems(t) {
   if (!same(Object.keys(t.roles ?? {}), ROWS)) out.push("roles");
   for (const [name, row] of Object.entries(t.roles ?? {}))
     if (!STRENGTHS.includes(row.strength) || !EFFORTS.includes(row.effort) || !row.up) out.push(`role ${name}`);
-  if (!same(Object.keys(t.classic ?? {}), Object.keys(CLASSIC)) || Object.entries(CLASSIC).some(([k, v]) => t.classic?.[k] !== v)) out.push("classic");
+  if (!same(Object.keys(t.retired ?? {}), Object.keys(RETIRED)) || Object.entries(RETIRED).some(([k, v]) => t.retired?.[k] !== v)) out.push("retired");
+  if ("classic" in t) out.push("classic");
   if (!same(Object.keys(t.names ?? {}), ROWS)) out.push("names");
   const shown = Object.entries(t.names ?? {}).map(([row, n]) => [row, String(n.name).toLowerCase()]);
   for (const [row, n] of Object.entries(t.names ?? {})) if (!/^[A-Z][a-z]+$/.test(n.name ?? "") || !n.does) out.push(`name of ${row}`);
   if (new Set(shown.map(([, n]) => n)).size !== shown.length) out.push("names are not unique");
   // A name that is a key of another role would change what that key means.
-  for (const [row, n] of shown) if ((ROWS.includes(n) && n !== row) || (n in CLASSIC && CLASSIC[n] !== row) || n === "all") out.push(`name of ${row} is taken`);
-  if (!same(t.protected ?? [], ["planner", "reviewer", "security", "copilot"])) out.push("protected");
+  for (const [row, n] of shown) if ((ROWS.includes(n) && n !== row) || n in RETIRED || n === "all") out.push(`name of ${row} is taken`);
+  if (!same(t.protected ?? [], ["planner", "reviewer", "security"])) out.push("protected");
   if (!same(Object.keys(t.companies ?? {}), COMPANIES)) out.push("companies");
   for (const [name, c] of Object.entries(t.companies ?? {})) {
     if (!/^https:\/\//.test(c.source ?? "")) out.push(`${name} source`);
@@ -45,6 +46,10 @@ test("a missing field, an unknown role or an empty strength fails", () => {
     [(t) => delete t.companies.openai.source, "openai source"],
     [(t) => delete t.companies.zai.reviewed, "zai reviewed"],
     [(t) => (t.roles.tester = { ...t.roles.builder }), "roles"],
+    [(t) => delete t.retired.copilot, "retired"],
+    [(t) => (t.retired.medic = "engineer"), "retired"],
+    [(t) => (t.classic = {}), "classic"],
+    [(t) => t.protected.push("copilot"), "protected"],
     [(t) => delete t.names.builder, "names"],
     [(t) => delete t.names.builder.does, "name of builder"],
     [(t) => (t.names.builder.name = "Scout"), "names are not unique"],
@@ -64,6 +69,11 @@ test("the table says where strengths come from and that companies differ (BR-06)
   assert.match(t.note, /same strength does not mean the same quality/i);
   assert.match(t.openrouterList, /^https:\/\/openrouter\.ai\//);
   assert.deepEqual(t.companies.google.balanced.map((m) => m.direct), ["gemini-helium", "gemini-4-hydrogen"]);
+});
+
+test("the harness texts name no role that is gone", () => {
+  const gone = new RegExp(`\\b(${Object.keys(RETIRED).join("|")}|classic)\\b`, "i");
+  for (const [name, h] of Object.entries(load("harnesses").harnesses)) assert.doesNotMatch(JSON.stringify(h), gone, name);
 });
 
 test("Claude Code: the check names everything that can redirect an alias (R-02)", () => {

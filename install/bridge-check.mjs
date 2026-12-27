@@ -486,12 +486,12 @@ function loadedFolder(at, dir) {
   if (!/(^|\/)\.claude\/worktrees\//.test(dir) && names.some((n) => INSTRUCTIONS.test(n) || AGENT_HOOKS.test(n))) return true;
   if (names.some(at.invoked())) return true;
   // A page or shell script in it that instructions name: elsewhere such a file is found by its own name.
-  if ([...at.sources(false)].some((f) => ["", `${posix.dirname(f)}/`].some((d) => d === "./" ? false : dir.startsWith(d) && at.files().get(f).some((x) => pattern(`(?<![\\w.-]|[\\w-]/)${escape(dir.slice(d.length))}[^\\s"'\`()]*\\.(sh|md|mdx|markdown|txt)(?![\\w])`).test(x))))) return true;
+  if ([...at.sources(false)].some((f) => ["", `${posix.dirname(f)}/`].some((d) => d === "./" ? false : dir.startsWith(d) && at.files().get(f).some((x) => pattern(`(?:(?<![\\w.-]|[\\w-]/)|\\$\\w+/)${escape(dir.slice(d.length))}[^\\s"'\`()]*\\.(sh|md|mdx|markdown|txt)(?![\\w])`).test(x))))) return true;
   return at.configs().some(([file, texts]) => {
     const seen = [];
     for (let from = posix.dirname(file); ; from = posix.dirname(from)) { if (from === "." || dir.startsWith(`${from}/`)) seen.push(escape(posix.relative(from, dir))); if (from === ".") break; }
     // As a path, not as a key: "tools": [ is no folder, and src/tools/ is another one.
-    return texts.some((t) => pattern(`(?:(?<![\\w.-]|[\\w-]/)|\\$\\w+/|${escape(at.repo)}/)(?:${seen.join("|")})(?:/|["'\\s;&,)\\]](?!\\s*[:=]))`).test(t));
+    return texts.some((t) => pattern(`(?:(?<![\\w.-]|[\\w-]/)|\\$\\w+/|${escape(at.repo)}/)(?:${seen.join("|")})(?:/|["'\\\\\\s;&,)\\]](?!\\s*[:=]))`).test(t));
   });
 }
 
@@ -783,7 +783,7 @@ export function words(command) {
   const windows = out.some((w) => /(^|\/)powershell(\.exe)?$/i.test(w)), mark = windows ? /^--?f(i(le?)?)?$/i : /^--?f(i(le?)?)?$|\.ps1$/i; // there plain words are a command
   const script = power.findIndex((w, i) => mark.test(w) && (!i || noValue.test(power[i - 1])));
   if ((script < 0 ? power : power.slice(0, script)).some((w) => /^--?(c(?!onf)|e(?!x))/i.test(w))) return null;
-  if (script < 0 && power.length && windows) return null;
+  if (windows && power.length && (script < 0 || !power[0].startsWith("-"))) return null;
   return after(/(^|\/)env$/).some((w) => /^-[a-z0-9]*S|^--s(p|=|$)/.test(w)) ? null : out; // env -S splits one text into a command
 }
 

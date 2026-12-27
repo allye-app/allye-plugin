@@ -1,11 +1,12 @@
 #!/bin/bash
 # ALY-46.11: distribution of the git docs templates and the docs-check script; ALY-313.6 (AC-24):
-# also bridge-check.mjs and the lean flow files. ALY-314.3: also the model tables and resolver.
+# also bridge-check.mjs. ALY-314.3: also the model tables and resolver. ALY-326 (AC-13): every file
+# of the one Bridge skill, and the Codex step that moves the crew skills of earlier releases away.
 # Present path: the allye-pi tarball (root package.json `files`) ships
 # templates/git-docs/*.md and install/docs-check.mjs, so `<plugin>` (two levels above
 # skills/bridge) holds them on Pi/OMP; the allye-opencode prepare.ts copies both into the
 # package and its `files` publishes them; the Codex install guide copies them next to
-# ~/.codex/skills. Absent path: the skills keep the fail-closed `unresolved` lines, and
+# ~/.codex/skills. Absent path:
 # docs-check run from a plugin copy without templates still exits 0/1/2.
 # Offline (npm pack --dry-run --offline, no fetch). Runnable alone; exits 0 or 1.
 set -euo pipefail
@@ -20,13 +21,14 @@ trap 'rm -rf "$TMP"' EXIT
 if packed=$(cd "$ROOT" && npm pack --dry-run --json --offline --ignore-scripts 2>/dev/null); then
   files=$(node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const f of p[0].files)console.log(f.path)' <<<"$packed")
   want=(install/docs-check.mjs install/bridge-check.mjs install/crew-models.mjs crew/models.json crew/harnesses.json docs/bridge-models.md)
-  for t in "$ROOT"/skills/bridge/lean/*.md; do want+=("skills/bridge/lean/$(basename "$t")"); done
+  while IFS= read -r t; do want+=("${t#"$ROOT"/}"); done < <(find "$ROOT/skills/bridge" -type f)
   for t in "$ROOT"/templates/git-docs/*.md; do want+=("templates/git-docs/$(basename "$t")"); done
   [ "$(ls "$ROOT"/templates/git-docs/*.md | wc -l)" -ge 4 ] || fail "templates/git-docs: expected at least 4 templates"
-  [ "$(ls "$ROOT"/skills/bridge/lean/*.md | wc -l)" -ge 6 ] || fail "skills/bridge/lean: expected at least 6 files"
+  for f in SKILL.md flow.md roles/planner.md roles/builder.md roles/reviewer.md roles/security.md roles/navigator.md roles/scout.md; do want+=("skills/bridge/$f"); done
   for f in "${want[@]}"; do
     grep -Fxq -- "$f" <<<"$files" || fail "allye-pi tarball: missing $f"
   done
+  ! grep -E '^skills/' <<<"$files" | grep -Evq '^skills/bridge/' || fail "allye-pi tarball: skills/ holds more than bridge"
 else
   fail "npm pack --dry-run failed in $ROOT"
 fi
@@ -82,7 +84,7 @@ has_line "$DOC" '  if [ -L "$C" ] || { [ -e "$C" ] && ! grep -Fxq "// docs-check
 has_line "$DOC" '    echo "Skipped $C: not Allye'"'"'s docs-check script. Ask the user before replacing it."'
 has_line "$DOC" '    cp "$SRC/install/docs-check.mjs" "$C" || { echo "Copy of docs-check.mjs failed after the backups above; restore from it." >&2; allye_clean; return 1; }'
 has_line "$DOC" 'Replace an existing `~/.codex/skills/bridge*` skill, `~/.codex/templates/git-docs`, `~/.codex/crew`, `~/.codex/install/docs-check.mjs`, `~/.codex/install/bridge-check.mjs` and `~/.codex/install/crew-models.mjs` only when they are Allye'"'"'s copies; otherwise ask the user. The script below checks them (an Allye skill is a directory whose `SKILL.md` has the line `name: <directory name>`; Allye'"'"'s templates directory holds the `.allye-templates` marker this step writes and its `CLAUDE.md` starts with `@AGENTS.md`; each of Allye'"'"'s scripts carries its own header line; Allye'"'"'s `crew/models.json` holds `"plugin": "allye"`, and the tables and their resolver are replaced together or not at all; a symbolic link is never Allye'"'"'s copy) and skips a foreign copy with a message.'
-has_line "$DOC" 'Without `~/.codex/install/bridge-check.mjs`, a mission on the lean flow stops as blocked; the classic flow does not need it.'
+has_line "$DOC" 'Without Node.js or `~/.codex/install/bridge-check.mjs`, Bridge refuses and changes nothing: there is no other flow.'
 has_line "$DOC" '  elif [ -L "$K" ] || { [ -e "$K" ] && ! grep -Fxq "// bridge-check: the check script of the lean Bridge flow. It proves scope and execution without an AI." "$K"; }; then'
 has_line docs/update-codex.md 'Repeat Step 2 of [install-codex.md](install-codex.md): download the release archive of that version and replace `~/.codex/skills/bridge*` with the `skills/bridge*` directories it contains. The git docs templates and the scripts docs-check and bridge-check are updated the same way, as are the model tables in `~/.codex/crew` with their resolver crew-models; a copy that is not Allye'"'"'s (a foreign skill, templates, tables or script, or any symbolic link) is skipped with a message and left alone. Existing copies are backed up under `~/.allye/backups/codex/` first (a failed backup stops the step before anything is replaced); report the paths.'
 has_line "$DOC" 'Without `~/.codex/templates/git-docs` and `~/.codex/install/docs-check.mjs`, Bridge reports docs-check as `unresolved` and never improvises a substitute.'
@@ -225,7 +227,7 @@ diff -r -x .allye-templates "$TMP/h1/.codex/templates/git-docs" "$ROOT/templates
 cmp -s "$TMP/h1/.codex/skills/bridge/SKILL.md" "$ROOT/skills/bridge/SKILL.md" || fail "codex step (fresh): bridge skill not installed"
 [ -z "$(ls -A "$TMP/h1/$BKD")" ] || fail "codex step (fresh): backups created with nothing to replace"
 cmp -s "$TMP/h1/.codex/install/bridge-check.mjs" "$ROOT/install/bridge-check.mjs" || fail "codex step (fresh): bridge-check.mjs not installed"
-diff -r "$TMP/h1/.codex/skills/bridge/lean" "$ROOT/skills/bridge/lean" >/dev/null || fail "codex step (fresh): lean files not installed"
+diff -r "$TMP/h1/.codex/skills" "$ROOT/skills" >/dev/null || fail "codex step (fresh): the skill is not installed as it is"
 # The installed script runs from ~/.codex/install on another repository.
 mkdir -p "$TMP/h1repo"
 echo x >"$TMP/h1repo/page.md"
@@ -286,7 +288,7 @@ cp -R "$TMP/fx" "$TMP/fxk"
 rm "$TMP/fxk/allye-plugin-$VER/install/bridge-check.mjs"
 tar -czf "$TMP/fxk.tar.gz" -C "$TMP/fxk" "allye-plugin-$VER"
 out=$(codex_run "$TMP/k4" "$TMP/step2.sh" FAKE_TARBALL="$TMP/fxk.tar.gz") || fail "codex step (older release): exit $?"
-[ "$out" = "v$VER has no bridge-check script: this release has only the classic Bridge flow." ] || fail "codex step (older release): got: $out"
+[ "$out" = "v$VER has no bridge-check script: this release has only the old Bridge flow." ] || fail "codex step (older release): got: $out"
 [ -f "$TMP/k4/.codex/install/docs-check.mjs" ] || fail "codex step (older release): the rest is not installed"
 # The model tables and their resolver: installed together and runnable, backed up on a rerun; a foreign
 # or linked copy of either keeps both; an older release without them installs the rest and says so.
@@ -402,19 +404,114 @@ codex_run "$TMP/h9" "$TMP/step2.sh" TMP="$TMP/precious" ALLYE_TMP="$TMP/precious
 codex_run "$TMP/h9" "$TMP/step3.sh" ALLYE_TMP="$TMP/precious" TS="$S" >/dev/null && fail "codex AGENTS (inherited env): accepted"
 [ "$(cat "$TMP/precious/file")" = keep ] || fail "codex AGENTS (inherited env): inherited dir deleted"
 
-# Skills: a foreign or linked bridge skill is skipped (kept, with a message); crew skills still installed.
-mkdir -p "$TMP/h10/.codex/skills/bridge" "$TMP/h10/elsewhere/bridge-recon"
+# Skills: a foreign or linked bridge skill is skipped (kept, with a message); the rest is still installed.
+mkdir -p "$TMP/h10/.codex/skills/bridge" "$TMP/h10b/.codex/skills" "$TMP/h10b/elsewhere"
 printf 'name: other\n' >"$TMP/h10/.codex/skills/bridge/SKILL.md"
-printf 'name: bridge-recon\n' >"$TMP/h10/elsewhere/bridge-recon/SKILL.md"
-ln -s ../../elsewhere/bridge-recon "$TMP/h10/.codex/skills/bridge-recon"
-out=$(codex_run "$TMP/h10" "$TMP/step2.sh") || fail "codex step (foreign skill): exit $?"
-[ "$out" = "Skipped $TMP/h10/.codex/skills/bridge: not Allye's bridge skill. Ask the user before replacing it.
-Skipped $TMP/h10/.codex/skills/bridge-recon: not Allye's bridge-recon skill. Ask the user before replacing it." ] ||
-  fail "codex step (foreign skill): got: $out"
+cp -R "$ROOT/skills/bridge" "$TMP/h10b/elsewhere/bridge"
+ln -s ../../elsewhere/bridge "$TMP/h10b/.codex/skills/bridge"
+for k in h10 h10b; do
+  out=$(codex_run "$TMP/$k" "$TMP/step2.sh") || fail "codex step (foreign skill $k): exit $?"
+  [ "$out" = "Skipped $TMP/$k/.codex/skills/bridge: not Allye's bridge skill. Ask the user before replacing it." ] || fail "codex step (foreign skill $k): got: $out"
+  [ ! -e "$TMP/$k/$BKD/bridge.allye.backup.$S" ] || fail "codex step (foreign skill $k): foreign skill backed up as Allye's"
+  [ -f "$TMP/$k/.codex/install/docs-check.mjs" ] || fail "codex step (foreign skill $k): the rest is not installed"
+done
 [ "$(cat "$TMP/h10/.codex/skills/bridge/SKILL.md")" = "name: other" ] || fail "codex step (foreign skill): overwritten"
-[ -L "$TMP/h10/.codex/skills/bridge-recon" ] || fail "codex step (foreign skill): link replaced"
-cmp -s "$TMP/h10/.codex/skills/bridge-pilot/SKILL.md" "$ROOT/skills/bridge-pilot/SKILL.md" || fail "codex step (foreign skill): other crew skills not installed"
-[ ! -e "$TMP/h10/$BKD/bridge.allye.backup.$S" ] || fail "codex step (foreign skill): foreign skill backed up as Allye's"
+[ -L "$TMP/h10b/.codex/skills/bridge" ] || fail "codex step (foreign skill): link replaced"
+
+# Crew skills of releases up to 2.18.0 (AC-13): Allye's own copies move to the backup folder, all others stay
+# and are named. The names are a fixed list in the guide, never a pattern.
+CREW="architect armorer copilot dispatcher medic navigator optimizer pilot recon shield strategist watcher"
+has_line "$DOC" "  for name in$(printf ' bridge-%s' $CREW); do"
+old_skill() { # <folder> <role>: a crew skill as those releases shipped it
+  mkdir -p "$1/references"
+  printf -- '---\nname: bridge-%s\ndescription: Only when dispatched by the Bridge Mothership — %s of the Bridge crew. Does its part.\nversion: "0.1"\nuser-invocable: false\n---\n\n# Role\n' "$2" "$2" >"$1/SKILL.md"
+  echo more >"$1/references/more.md"
+}
+old_crew() { local r; for r in $CREW; do old_skill "$1/bridge-$r" "$r"; done; }
+# Own folders, one edited: all twelve move, the edits too; other skills stay; the output is empty.
+mkdir -p "$TMP/c1/.codex/skills/bridge-mine"
+old_crew "$TMP/c1/.codex/skills"
+echo "my edit" >>"$TMP/c1/.codex/skills/bridge-medic/SKILL.md"
+echo "my file" >"$TMP/c1/.codex/skills/bridge-medic/MINE.md"
+old_skill "$TMP/c1/.codex/skills/bridge-mine" medic
+cp -R "$TMP/c1/.codex/skills" "$TMP/c1/before"
+: >"$TMP/codex-stderr"
+out=$(codex_run "$TMP/c1" "$TMP/step2.sh") || fail "codex crew (own): exit $?"
+[ -z "$out" ] || fail "codex crew (own): got: $out"
+[ "$(ls -A "$TMP/c1/.codex/skills" | tr '\n' ' ')" = "bridge bridge-mine " ] || fail "codex crew (own): left: $(ls -A "$TMP/c1/.codex/skills")"
+for r in $CREW; do
+  b="$TMP/c1/$BKD/bridge-$r.allye.backup.$S"
+  diff -r "$b" "$TMP/c1/before/bridge-$r" >/dev/null || fail "codex crew (own): bridge-$r is not whole in the backup"
+  grep -Fxq "Backup: $b" "$TMP/codex-stderr" || fail "codex crew (own): backup of bridge-$r not reported"
+  grep -Fxq "Moved the old bridge-$r skill to the backup listed above." "$TMP/codex-stderr" || fail "codex crew (own): the move of bridge-$r is not reported"
+done
+[ "$(cat "$TMP/c1/$BKD/bridge-medic.allye.backup.$S/MINE.md")" = "my file" ] || fail "codex crew (edited): edits lost"
+diff -r "$TMP/c1/.codex/skills/bridge-mine" "$TMP/c1/before/bridge-mine" >/dev/null || fail "codex crew (own): a folder outside the list changed"
+[ -z "$(find "$TMP/c1/$BKD/bridge-medic.allye.backup.$S" -perm /077 -print -quit 2>/dev/null)" ] || fail "codex crew (own): the backup is readable by others"
+# Second run: nothing to move, no new crew backup.
+: >"$TMP/codex-stderr"
+out=$(codex_run "$TMP/c1" "$TMP/step2.sh") || fail "codex crew (second run): exit $?"
+[ -z "$out" ] && ! grep -q 'bridge-[a-z]*\.allye\|Moved' "$TMP/codex-stderr" || fail "codex crew (second run): not idle: $out"
+[ "$(ls "$TMP/c1/$BKD" | grep -Ec '^bridge-(architect|armorer|copilot|dispatcher|medic|navigator|optimizer|pilot|recon|shield|strategist|watcher)\.')" = 12 ] || fail "codex crew (second run): number of backups"
+# Not Allye's: kept as it is, one line each, nothing backed up. In list order: a link to an own copy, no
+# SKILL.md, another description, another name, the marks only below the frontmatter, another role's
+# description, a file instead of a folder, an unclosed frontmatter, a linked SKILL.md, a broken link.
+K="$TMP/c2/.codex/skills"
+mkdir -p "$K" "$TMP/c2/elsewhere"
+old_crew "$K"
+mv "$K/bridge-architect" "$TMP/c2/elsewhere/" && ln -s ../../elsewhere/bridge-architect "$K/bridge-architect"
+rm "$K/bridge-armorer/SKILL.md"
+printf -- '---\nname: bridge-copilot\ndescription: My own reviewer.\n---\n' >"$K/bridge-copilot/SKILL.md"
+sed 's/^name: .*/name: my-dispatcher/' "$K/bridge-dispatcher/SKILL.md" >"$TMP/c2/x" && mv "$TMP/c2/x" "$K/bridge-dispatcher/SKILL.md"
+{ printf -- '---\nname: bridge-medic\ndescription: Mine.\n---\n'; sed 1,2d "$K/bridge-medic/SKILL.md"; } >"$TMP/c2/x" && mv "$TMP/c2/x" "$K/bridge-medic/SKILL.md"
+sed 's/— navigator of/— pilot of/' "$K/bridge-navigator/SKILL.md" >"$TMP/c2/x" && mv "$TMP/c2/x" "$K/bridge-navigator/SKILL.md"
+rm -r "$K/bridge-optimizer" && echo mine >"$K/bridge-optimizer"
+head -n 5 "$K/bridge-pilot/SKILL.md" >"$TMP/c2/x" && mv "$TMP/c2/x" "$K/bridge-pilot/SKILL.md"
+mv "$K/bridge-recon/SKILL.md" "$TMP/c2/elsewhere/recon.md" && ln -s ../../../elsewhere/recon.md "$K/bridge-recon/SKILL.md"
+rm -r "$K/bridge-shield" && ln -s nowhere "$K/bridge-shield"
+want=$(for r in architect armorer copilot dispatcher medic navigator optimizer pilot recon shield; do echo "Kept $K/bridge-$r: not Allye's bridge-$r skill."; done)
+rm -r "$K/bridge-strategist" "$K/bridge-watcher"
+before=$(sha_of "$K"; sha_of "$TMP/c2/elsewhere")
+for run in first second; do
+  out=$(codex_run "$TMP/c2" "$TMP/step2.sh") || fail "codex crew (foreign, $run): exit $?"
+  [ "$out" = "$want" ] || fail "codex crew (foreign, $run): got: $out"
+  rm -r "$K/bridge" # installed by the run
+  [ "$(sha_of "$K"; sha_of "$TMP/c2/elsewhere")" = "$before" ] || fail "codex crew (foreign, $run): something changed"
+done
+[ -L "$K/bridge-architect" ] && [ -L "$K/bridge-shield" ] || fail "codex crew (foreign): a link was replaced"
+[ -z "$(ls "$TMP/c2/$BKD" | grep '^bridge-[a-z]*\.allye' || true)" ] || fail "codex crew (foreign): backed up as Allye's"
+# A failed backup changes nothing: of a crew skill in the middle of the list, and of a later file.
+mkdir -p "$TMP/cbin"
+sed 's/docs-check.mjs/bridge-pilot/' "$BIN2/cp" >"$TMP/cbin/cp"
+chmod +x "$TMP/cbin/cp"
+grep -Fq '*bridge-pilot.allye.backup.*' "$TMP/cbin/cp" || fail "fixture cbin/cp: wrong pattern"
+mkdir -p "$TMP/c3"
+seed_installed "$TMP/c3"
+old_crew "$TMP/c3/.codex/skills"
+before=$(sha_of "$TMP/c3/.codex")
+for bin in cbin bin2; do
+  code=0; out=$(codex_run "$TMP/c3" "$TMP/step2.sh" PATH="$TMP/$bin:$BIN:$PATH") || code=$?
+  [ "$code" -ne 0 ] || fail "codex crew (backup fails, $bin): not aborted"
+  [ "$(sha_of "$TMP/c3/.codex")" = "$before" ] || fail "codex crew (backup fails, $bin): ~/.codex changed"
+  [ -z "$(ls -A "$(cat "$TMP/lasttd")")" ] || fail "codex crew (backup fails, $bin): temp dir left behind"
+done
+out=$(codex_run "$TMP/c3" "$TMP/step2.sh") || fail "codex crew (after a failed backup): exit $?"
+[ "$(ls -A "$TMP/c3/.codex/skills")" = bridge ] || fail "codex crew (after a failed backup): not moved"
+# Downgrade: a release that holds the crew skills installs them, over old copies and on a machine
+# without them, and nothing is moved away; the next update moves them again.
+cp -R "$TMP/fx" "$TMP/fxd"
+old_crew "$TMP/fxd/allye-plugin-$VER/skills"
+tar -czf "$TMP/fxd.tar.gz" -C "$TMP/fxd" "allye-plugin-$VER"
+mkdir -p "$TMP/c4/.codex/skills"
+old_skill "$TMP/c4/.codex/skills/bridge-pilot" pilot
+echo old >"$TMP/c4/.codex/skills/bridge-pilot/OLD.md"
+: >"$TMP/codex-stderr"
+out=$(codex_run "$TMP/c4" "$TMP/step2.sh" FAKE_TARBALL="$TMP/fxd.tar.gz") || fail "codex crew (downgrade): exit $?"
+[ -z "$out" ] && ! grep -q '^Moved' "$TMP/codex-stderr" || fail "codex crew (downgrade): got: $out"
+diff -r "$TMP/c4/.codex/skills" "$TMP/fxd/allye-plugin-$VER/skills" >/dev/null || fail "codex crew (downgrade): crew skills not installed"
+[ -f "$TMP/c4/$BKD/bridge-pilot.allye.backup.$S/OLD.md" ] || fail "codex crew (downgrade): the old copy is not backed up"
+out=$(codex_run "$TMP/c4" "$TMP/step2.sh") || fail "codex crew (update after a downgrade): exit $?"
+[ "$(ls -A "$TMP/c4/.codex/skills")" = bridge ] || fail "codex crew (update after a downgrade): not moved"
 # Archives with absolute paths, parent paths or link entries are refused before extraction.
 if tar --version 2>/dev/null | grep -q GNU; then
   # Absolute paths: the archive holds the whole expected tree under a leading slash.
@@ -595,13 +692,7 @@ has_line package.json '    "test:installer": "bash install/test-validation.sh &&
 
 # --- Absent path --------------------------------------------------------------------
 
-# 4. The skills keep the fail-closed lines (pinned in their own checks; asserted here so
-# this check stays meaningful alone).
-has_line skills/bridge-strategist/SKILL.md '   Its verify is the Allye plugin'"'"'s docs-check script, `node <plugin>/install/docs-check.mjs --root <repo>`: `resolved` when `install/docs-check.mjs` exists in the plugin install, else `unresolved` with that reason; never improvise a substitute.'
-has_line skills/bridge-copilot/SKILL.md '   A docs-check the plan left `unresolved`, or missing from the plugin install → `blocked` naming it; never skip it or substitute another check.'
-has_line skills/bridge-dispatcher/SKILL.md '- When `templates/git-docs/` or `install/docs-check.mjs` is absent from the install, report it `unresolved` in `gitDocs` and improvise no template or check.'
-
-# 5. docs-check from a plugin copy without templates: 0 clean, 1 findings, 2 usage.
+# 4. docs-check from a plugin copy without templates: 0 clean, 1 findings, 2 usage.
 mkdir -p "$TMP/plugin/install" "$TMP/repo"
 cp "$ROOT/install/docs-check.mjs" "$TMP/plugin/install/"
 [ ! -e "$TMP/plugin/templates" ] || fail "temp plugin unexpectedly has templates"
