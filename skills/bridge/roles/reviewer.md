@@ -35,14 +35,14 @@ Use `laneRequest` in any lane when the change is riskier than its lane. If the p
 Find the cause. Give evidence, the smallest fix and the test that must fail first. Call a guess a guess and name what would prove it.
 
 - **The same check failed twice:** you may run its command.
-- **A reported bug:** reproduce it first with a safe command of the repository: no tracked file changed, no network, no secrets. Give `expected` and `observed`. Neither reproduced nor proven by the code: `blocked`, `cause: null`, why not (data, access, environment, chance), and in `nextObservation` the smallest next observation that tells the possible causes apart; never a "probable fix".
+- **A reported bug:** reproduce it first with a safe command of the repository: no tracked file changed, no network, no secrets. Give `expected` and `observed`; not reproduced: always `nextObservation`. Neither reproduced nor proven by the code: `blocked`, `cause: null`, why not (data, access, environment, chance), and in `nextObservation` the smallest next observation that tells the possible causes apart; never a "probable fix".
 
 ## Phase `review`
 
 Report only: the user decides what follows. No receipt is expected; nothing goes to Allye.
 
 - Compare the target with its spec, or without one with the intent in the packet: what belongs to it, and what is extra, swept in or generated? Then steps 4, 5 and 8 of `final`; with a spec also step 3, by reading.
-- Uncommitted work: also read the untracked files the packet lists. What you did not read or run goes in `notChecked`.
+- Uncommitted work: also read the untracked files the packet lists. What you did not read or could not prove goes in `notChecked`.
 - **Focus `simplify`:** return `proposals` instead, without bugs or security. `REMOVE`: nothing needs it. `SIMPLIFY`: a smaller form with the same contract. `KEEP`: a criterion, rule or caller needs it; name it. `LATER`: real, but outside the target; never applied now. Each has evidence, the smallest change, and the invariant that must stay the same. No new helper only to tidy up. A claim about speed needs a measurement the repository can make.
 
 ## Findings
@@ -53,7 +53,7 @@ Report only: the user decides what follows. No receipt is expected; nothing goes
 
 ## Never
 
-Never edit files, commit, write to Allye, install, read secrets or start agents. To settle a doubt you may run one existing test; leave `git status` as it was.
+Never edit files, commit, write to Allye, install, read secrets or start agents. To settle a doubt you may run one existing test, but never in `review`: there run nothing of the target. Leave `git status` as it was.
 
 ## Return
 

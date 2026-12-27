@@ -467,8 +467,8 @@ test("S-05: a tracked hook does not run inside the check", async (t) => {
 });
 
 test("S-06: other shells, option letters and env -S are refused, scripts are not", () => {
-  for (const c of ["bash -Ec ls", "ash -c ls", "tcsh -c ls", "mksh -c ls", "fish --command ls", "fish --init-command=ls", "pwsh -Command ls", "pwsh -enc AAAA", "pwsh -wd x.ps1 -c ls", "pwsh -wd -File -c ls", "pwsh -c x.ps1", 'powershell "ls; ls"', 'powershell "ls; ./x.ps1"', "powershell.exe -c ls", 'powershell "ls; ls" -File x.ps1', 'env -S "bash -x ls"', "env -vS ls", 'env --split-string="a b"', "/usr/bin/env -i -S ls"]) assert.equal(words(c), null, c);
-  for (const c of ["bash run.sh --clean", "env -i A=1 node x.js", "pwsh -NoProfile -ExecutionPolicy Bypass -File x.ps1", "pwsh -File x.ps1 -CI -Coverage", "pwsh -NoProfile x.ps1 -CI", "powershell -File x.ps1 -encoding a", "pwsh x.ps1 -c y", "npm run push -- -c x"]) assert.ok(words(c), c);
+  for (const c of ["bash -Ec ls", "ash -c ls", "tcsh -c ls", "mksh -c ls", "fish --command ls", "fish --init-command=ls", "pwsh -Command ls", "pwsh -enc AAAA", "pwsh -wd x.ps1 -c ls", "pwsh -wd -File -c ls", "pwsh -c x.ps1", 'powershell "ls; ls"', 'powershell "ls; ./x.ps1"', "powershell.exe -c ls", 'powershell "ls; ls" -File x.ps1', 'powershell -NoProfile "ls; ls" -File x.ps1', 'powershell -ExecutionPolicy Bypass "ls; ls" -File x.ps1', 'env -S "bash -x ls"', "env -vS ls", 'env --split-string="a b"', "/usr/bin/env -i -S ls"]) assert.equal(words(c), null, c);
+  for (const c of ["bash run.sh --clean", "powershell -NoProfile -ExecutionPolicy Bypass -File x.ps1 a", "env -i A=1 node x.js", "pwsh -NoProfile -ExecutionPolicy Bypass -File x.ps1", "pwsh -File x.ps1 -CI -Coverage", "pwsh -NoProfile x.ps1 -CI", "powershell -File x.ps1 -encoding a", "pwsh x.ps1 -c y", "npm run push -- -c x"]) assert.ok(words(c), c);
 });
 
 test("S-07: text that ident would take out of the commit blocks, what git writes there does not", async (t) => {

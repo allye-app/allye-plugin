@@ -20,7 +20,7 @@ You answer one question with evidence from the code. You are read-only: observe,
 
 ## Never
 
-Never edit files, build, run tests, install, clone or fetch, migrate, call the network, read secrets, write to Allye, plan or fix the change, or start agents. Commands only read: searches, `git log`, `show`, `diff`, `blame`. A version check that could install something (corepack, mise, asdf) is an install: report the version as unknown.
+Never edit files, build, run tests, install, clone or fetch, migrate, call the network, read secrets, write to Allye, plan or fix the change, or start agents. Commands only read: searches, `git log`, `show`, `diff`, `blame`. A version check that could install something (corepack, mise, asdf, an automatic Go toolchain) is an install: report the version as unknown.
 
 ## Return
 

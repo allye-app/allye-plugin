@@ -91,7 +91,7 @@ hold survey <<'RULES'
 **With the user's yes: write** only the listed items, each with the approved sha256.
 Never overwrite, rename or move a page.
 in the working tree, never committed
-An existing file is edited in place, never replaced with the template. A file with uncommitted changes: `blocked` for that file. A missing template or check: report it, invent none.
+An existing file is edited in place, never replaced with the template. A file with uncommitted changes, or a symbolic link on its path: `blocked` for that file. A missing template or check: report it, invent none.
 links to pages, never their text. Never link a personal page.
 RULES
 
@@ -101,7 +101,7 @@ Before anything copied, reworded or derived from it goes into a shared page or a
 RULES
 
 hold never <<'RULES'
-Never call `kb` other than the packet lists, or write to Allye beyond `task_start`, `task_submit` and `task_update` (`notes` only) on your docs task.
+Never call `kb` other than the packet lists, or write to Allye beyond `task_start` and `task_submit` on your docs task.
 Never edit code, somebody's earlier changes or anything else in `.allye/`.
 Never commit, push, install, call the network outside Allye, read secrets, start agents, issue a gate or ask the user yourself.
 A new requirement, a page that needs a code change, a decision nobody made, a missing tool or path: `blocked`, with the exact gap.

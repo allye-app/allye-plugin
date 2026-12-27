@@ -548,8 +548,8 @@ function main(argv) {
     ...(c.h.list && !c.listed.size ? [`List the models with \`${c.h.list}\` and resolve again with --available <file>.`] : []),
   ];
   const kept = placesOf(choices).map(([id, p]) => [id, entriesOf(p).filter(([, e]) => !isEmpty(e))]).filter(([, entries]) => entries.length);
-  const old = [...new Set([...file.old, ...project.old])], and = (names) => [...new Set(names)].join(", ").replace(/, ([^,]+)$/, " and $1");
-  const gone = old.length ? [`settings: ${and(old)} no longer ${old.length > 1 ? "exist and are" : "exists and is"} ignored; use ${and(old.map(retired))}.`] : [];
+  const old = [...new Set([...file.old, ...project.old])];
+  const gone = old.length ? [`settings: ignored, no longer a role: ${old.map((o) => `${o} (use ${retired(o)})`).join(", ")}.`] : [];
   const change = opt.user === undefined ? [] : [
     ...(kept.length ? [`saved choices: ${kept.map(([id, entries]) => `${id}: ${list(entries)}`).join("; ")}`] : []),
     ...(stillApply ? [stillApply] : []),

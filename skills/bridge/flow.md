@@ -40,9 +40,9 @@ To the user, use only the shown names, with the job the first time. `base-review
 | 2 | wrong call or refusal | fix the call once, then `blocked` |
 | 3 | `run`: waits for CI, not passed | go on; §7 |
 ## 4. Launch
-1. **Find the work.** `projects.project_resolve` with the credential-free `origin` URL, then `specs.spec_context`. Need: project and app match, spec `approved`/`in_progress`, no open question. None, several, or a dependency spec not `done`: ask once, create nothing. `.allye/project.json` only chooses among several. After the user's answer, offer to write it (`{"project":"<KEY>","app":"<name>"}`), as its own commit and allowed path in the reviewed change. An existing `<M>/log.md`: with `- Flow: lean`, §10; else `modes.md`, Old logs, before any change.
+1. **Find the work.** `projects.project_resolve` with the credential-free `origin` URL, then `specs.spec_context`. Need: project and app match, spec `approved`/`in_progress`, no open question. None, several, or a dependency spec not `done`: ask once, create nothing. `.allye/project.json` only chooses among several. After the user's answer, offer to write it (`{"project":"<KEY>","app":"<name>"}`), as its own commit and allowed path in the reviewed change. An existing `<M>/log.md` with `- Flow: lean`: §10; without a branch it only records a publication: set `- Mode:`, go on at step 2. Any other: `modes.md`, Old logs, before any change.
 2. **Knowledge before any plan.** Memory: `memory.md` §1. Pages: `kb.kb_search`, then `kb.kb_read`. Record the page ids, or the failure as a risk. Wide code search: Scout, phase `facts`, one per question, at most 3 at once. Public web facts: you, with source and date. `kb` is read-only for you; record any other call. Read repo rules.
-3. **Open the mission.** Need Allye, `git`, a clean tree, installed packages, the runtime versions the repository asks for (scripts too); else ask. Never read a version through a shim that may install (`corepack`, `mise`, `asdf`). `git fetch`: the base commit is the mission base. Not ignored (`git check-ignore -q .allye/missions/`): write the entry into the file that `git rev-parse --git-path info/exclude` names. Write `<M>/log.md` (§8). `check hash --plugin`: record path, commit and hash.
+3. **Open the mission.** Need Allye, `git`, a clean tree, installed packages, the runtime versions the repository asks for (scripts too); else ask. Read versions outside the repository, with `GOTOOLCHAIN=local`, never through a shim that may install (`corepack`, `mise`, `asdf`). `git fetch`: the base commit is the mission base. Not ignored (`git check-ignore -q .allye/missions/`): write the entry into the file that `git rev-parse --git-path info/exclude` names. `.allye`, `.allye/missions` and `<M>` (or the draft folder) must be real folders, no links, with nothing in `<M>` tracked; else ask. Write `<M>/log.md` (§8). `check hash --plugin`: record path, commit and hash.
 4. **Lane and order.** `check lane --repo <repo> --base <base> --planned <JSON file with a list of paths>`. If anyone read a personal page, add `--personal-page` to every `lane` call.
    - Risky task: a `sensitive` reason names its path, now or in the real diff.
    - Sensitive only: put a stop point before a task that builds on a risky one. Put risky tasks early and together.
@@ -63,11 +63,11 @@ To the user, use only the shown names, with the job the first time. `base-review
    4. Before every commit, `check scan --repo <repo> --base <base>`; never commit a real secret or personal text (step 11). In an unpushed commit: `git reset --soft <mission base>`, one commit, check, then step 8: all reviews from the mission base, tell the user to replace the secret. `git add -A`, `git commit`. Then `check confirm --receipt <file> --sha <sha> --repo <repo>`; keep its new sha256.
    5. `tasks.task_complete` for checked tasks. Stay `in_review`: the last task of the spec, a risky task in Sensitive before its Security review, a `ciOnly` task.
    6. Stop point: `check since` as in 8.4, then Security, phase `checkpoint`, on the diff since the last checkpoint. No critical or high open: complete the risky tasks and resume the Builder, with lower findings. Else step 11. After a group, the next.
-   7. **Stopped for a new requirement, decision or path:** ask the user. On a yes, change the spec as in step 5, with a `change_note` while it is `in_progress`; a shared `[D-NN]` changes in every spec that has it. Then tasks, `check lane`, header, and the same Builder goes on; no round. Another app or repository: its own spec.
+   7. **Stopped for a new requirement, decision or path:** a path that a criterion needs: as 7.2. Else ask the user; on a no, go on without it or `blocked`. On a yes, change the spec as in step 5, with a `change_note` while it is `in_progress`; a shared `[D-NN]` changes in every spec that has it. Then tasks, `check lane`, header, and the same Builder goes on; no round. Another app or repository: its own spec.
 8. **Prepare.**
    1. `git fetch`. Base moved: `git merge`, never rebase; new mission base. Repeat 7.1 to 7.4, with `--old-base <old base>` on every later `lane`. Conflict: abort, `blocked`. Record a failed fetch.
    2. Pages: Navigator, phase `stage`, does the docs task, pages only in `<M>/docs/`. `check scan <pages>`; record each sha256. It changed repository files: 7.1 to 7.4 again. No pages: step 7 did the docs task.
-   3. `check lane` again. `check scan --repo <repo> --base <base>`. README, AGENTS, CLAUDE or `docs/` changed: `node <plugin>/install/docs-check.mjs --root <repo> <changed Markdown files>`; exit 1: step 11, other errors: `blocked`.
+   3. `check lane` again. `check scan --repo <repo> --base <base>`. README, AGENTS, CLAUDE or `docs/` pages changed: `node <plugin>/install/docs-check.mjs --root <repo> <changed Markdown files that still exist>` (none: skip). New finding: step 11. One the base has: a risk. Other errors: `blocked`.
    4. `check since --repo <repo> --from <base> --started <time>`. `baseReview` true in any `since`: record it and follow `base-review.md` for every review and resumed conversation. The Builder edits the changed folder; nobody reviews there.
 9. **Final reviews**, phase `final`, parallel, whole change. Security (in Small the Reviewer) also reads the staged pages for secrets and hidden text, and decides which scan findings are real. The spec names no pages: the Reviewer checks its reason against the change.
 10. **Wait for all results.** Save them as `<M>/crew/watcher.md` and `shield.md`.
@@ -97,7 +97,7 @@ To the user, use only the shown names, with the job the first time. `base-review
 4. **Pages**, after the push, before any merge: `check scan` again. Navigator, phase `publish`, only pages whose scanned and approved sha256 are equal; the published sha256 must equal them. Record page id, revision. Page conflict or change: stage, ask again. Unmerged closed PR: offer a restore.
 ## 7. CI-only proof
 - `check run` lists these pending. Their task stays `in_review`. An Allye dependency needs one: complete it, record `ci-pending`, reopen if CI fails.
-- After the PR: `gh pr view <pr> --json url,headRefName,baseRefName,headRefOid`, `gh pr checks <pr> --watch`, `gh pr view <pr> --json headRefOid`. Only your PR or one the user confirmed.
+- After the PR: `gh pr view <pr> --json url,headRefName,baseRefName,headRefOid`, `gh pr checks <pr> --watch`, then the first again. Only your PR or one the user confirmed.
 - **Green:** planned repo, branch, base; both head commits are the reviewed commit; all checks ended, none failed or cancelled; each CI-only check succeeded (others skipped: name them as a risk). Complete tasks, write `MISSION_COMPLETE`.
 - **Failed:** clear all gates, step 11, new proposal.
 - **Else:** tasks stay open: `pending-ci`.
@@ -124,10 +124,10 @@ To the user, use only the shown names, with the job the first time. `base-review
 ## Journal
 ```
 
-- `- PR:` only once it is open. `—`: not issued. A change clears gates unless `since` keeps the review.
+- `- PR:` only once it is open. `—`: not issued. Another spec version clears gates; so does a change, unless `since` keeps the review.
 - States: `preparing`, `building`, `reviewing`, `awaiting-approval`, `publishing`, `waiting-ci`, `delivered`, `blocked`.
 - One line per event below `## Journal`, without reading the file: `printf '%s · %s\n' "$(date -u +%FT%TZ)" '<event> · <who> · <task> · <commit> · <result>' >> <log>`: every step, yes and outside action. No server text.
-- Details: other files in `<M>`. Keep `log.md` under 64 KB. Never secrets; never commit `<M>`.
+- Keep `log.md` under 64 KB. Never secrets; never commit `<M>`.
 ## 9. Dispatch
 - **Count first.** A hand-off is one dispatch or resume. Before passing the lane's limit: pause, say why, ask to go on.
 - Claude Code: `Agent` `allye:<subagent id>`, parallel in one message; resume: `SendMessage`. OpenCode: `task`. Others: general subagent.
@@ -138,20 +138,20 @@ To the user, use only the shown names, with the job the first time. `base-review
 | To | Packet | Phases |
 |---|---|---|
 | all | role, role file's full path ("read this first"), phase, spec key | |
-| Planner | goal, user's decisions, repository path, project, app, epic, excerpts of needed pages (it has no `kb`), memory hints, lane | `draft`, `tasks`, `correct` |
+| Planner | goal, user's decisions, repository path, project, app, epic, excerpts of needed pages (it has no `kb`), memory hints, lane, `auto` in `blueprint --auto` | `draft`, `tasks`, `correct` |
 | Builder | task keys in order, stop point, repo, branch, base, allowed and forbidden paths, commands, memory hints; round, findings, diagnosis | `build`, `correct` |
 | Reviewer, Security | repository, base, commit, tree, diff command, receipt path and sha256 | `plan`, `final`, `checkpoint` (Security), `diagnosis` (Reviewer), `review` (`modes.md`) |
 | Navigator | docs task key, branch, `<M>/docs/`, pages, allowed `kb` calls; to publish: gates and their commit, scanned and approved sha256 per file | `stage`, `publish`, `survey` (`modes.md`) |
 | Scout | one question or area, repository, paths, foreign changes, a sibling app's local path | `facts`, `map` |
 
 - Diff: `git diff --no-ext-diff --no-textconv --text --ignore-submodules=none --submodule=short <base> <commit>`. Second look: `<base>` is the role's last reviewed commit. Plan check: spec key or quoted draft.
-- Reviewers never get the Builder's opinion or summary; add only these facts: `readFirst` (Reviewer reads them before the receipt counts) and `testDrop` from the receipt, pages with sha256, scan findings, excerpts of personal pages read, its own open findings, `guidance.md`, the failed check in `diagnosis`, the user's decisions, the checklist in Small.
+- Reviewers never get the Builder's opinion or summary; add only these facts: `readFirst` (Reviewer reads them before the receipt counts) and `testDrop` from the receipt, pages with sha256, scan findings, excerpts of personal pages read, its own open findings, `guidance.md`, the failed check or reported bug (expected, observed, steps) in `diagnosis`, the user's decisions, the checklist in Small.
 - Subagents without Allye: quote data, do status calls.
 ## 10. End and resume
 - Work ends only as delivered, waiting for the user or `blocked` (cause, smallest next step), never silently.
 - End: save memory (`memory.md` §2–4), report core output, lane, hand-offs, rounds, reuses.
 - Spec done or near 200,000 tokens: write state, ask for a new conversation.
-- **Resume** needs only Allye, the header and the files it names. First `since` (8.4): on `baseReview`, never go on in a conversation started in the changed folder. Then spec, `git status`, branch, PR; an outside action without a logged result: read its real state, never repeat it blindly. Other plugin hash than the header: `blocked` until the user accepts; then all reviews again.
+- **Resume** needs only Allye, the header and the files it names. First `since` (8.4): on `baseReview`, never go on in a conversation started in the changed folder. Then spec (another version than the header: step 5, all reviews again), `git status`, branch, PR; an outside action without a logged result: read its real state, never repeat it blindly. Other plugin hash than the header: `blocked` until the user accepts; then all reviews again.
 - Per spec: one conversation, repo, branch, PR.
 ## 11. Models
 Resolve before the first dispatch, on changed choices and resume: `node <plugin>/install/crew-models.mjs --harness <id> --current <provider/id> --user "${XDG_CONFIG_HOME:-$HOME/.config}/allye/bridge.json"`. Add `--set role=model` only for what the user said in this conversation (their file: `--user`), and `--project -` from `git cat-file blob <base>:.allye/bridge.json` (`ls-tree` mode `100…` only, never the working path).

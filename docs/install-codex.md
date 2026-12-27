@@ -45,7 +45,7 @@ Replace an existing `~/.codex/skills/bridge*` skill, `~/.codex/templates/git-doc
 
 The script works in two passes. It first checks the archive (its entries are relative, contain no `..` and no links, and the expected files exist) and copies everything it is going to replace to `~/.allye/backups/codex/<name>.allye.backup.<UTC timestamp>` (private directory); if any check or backup fails it stops with `~/.codex` unchanged. Only then does it replace. Report each backup path to the user (printed to stderr).
 
-Releases up to 2.18.0 installed twelve crew skills beside `bridge`; now each role is one text inside the Bridge skill. The script knows them by a fixed list of names, never by a pattern. It moves one to `~/.allye/backups/codex/` only when the release you install does not hold it and it is Allye's copy: a real folder, no link, whose `SKILL.md` has in its frontmatter the line `name: <folder>` and the description that Allye's crew skills start with. An edited copy is moved too, so its edits are in the backup. Every other folder with such a name stays, and the script prints one `Kept` line for it: tell the user.
+Releases up to 2.18.0 installed twelve crew skills beside `bridge`; now each role is one text inside the Bridge skill. The script knows them by a fixed list of names, never by a pattern. It moves one to `~/.allye/backups/codex/` only when the release you install does not hold it and it is Allye's copy: a real folder, no link, whose `SKILL.md` has in its frontmatter the line `name: <folder>` and the description that Allye's crew skills start with. An edited copy is moved too, so its edits are in the backup. Every other folder with such a name stays, all of them when your `bridge` skill itself was skipped, and the script prints one `Kept` line for it: tell the user.
 
 ```bash
 : "${VERSION:?run Step 0 first}"
@@ -72,7 +72,7 @@ allye_old_crew() {
     END { exit !(end && n == 1 && d == 1) }' "$1/SKILL.md"
 }
 allye_step2() {
-  local td="${TMPDIR:-/tmp}" SRC T C K M R dir dst name replace_t=yes replace_c=yes replace_k=yes replace_m=yes
+  local td="${TMPDIR:-/tmp}" SRC T C K M R dir dst name replace_b=no replace_t=yes replace_c=yes replace_k=yes replace_m=yes
   local -a todo=() gone=()
   td="${td%/}"
   if [ -n "${ALLYE_TMP:-}" ]; then allye_clean; fi
@@ -116,10 +116,15 @@ allye_step2() {
       allye_backup "$dst" "$name" || { echo "Backup of $name failed; ~/.codex is unchanged (backups already made stay under ~/.allye/backups/codex)." >&2; allye_clean; return 1; }
     fi
     todo+=("$name")
+    if [ "$name" = bridge ]; then replace_b=yes; fi
   done
   for name in bridge-architect bridge-armorer bridge-copilot bridge-dispatcher bridge-medic bridge-navigator bridge-optimizer bridge-pilot bridge-recon bridge-shield bridge-strategist bridge-watcher; do
     dst="$HOME/.codex/skills/$name"
     if [ -e "$SRC/skills/$name" ] || { [ ! -e "$dst" ] && [ ! -L "$dst" ]; }; then continue; fi
+    if [ "$replace_b" = no ]; then
+      echo "Kept $dst: the bridge skill beside it was not replaced and may need it."
+      continue
+    fi
     if ! allye_old_crew "$dst" "$name"; then
       echo "Kept $dst: not Allye's $name skill."
       continue

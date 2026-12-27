@@ -799,11 +799,11 @@ test("save keeps the key an entry has; a new entry gets the name", (t) => {
 test("an old role in a file is ignored, with one line that names the one to use", (t) => {
   const settings = (o) => run(t, { available: A, ...o }).lines.filter((l) => l.startsWith("settings: "));
   for (const [old, use] of Object.entries(TABLE.retired)) for (const o of [{ user: roles({ [old]: "opus" }) }, { project: roles({ [old]: A[0] }) }])
-    assert.deepEqual(settings(o), [`settings: ${old} no longer exists and is ignored; use ${use}.`]);
-  assert.deepEqual(settings({ user: roles({ copilot: A[2], medic: A[2] }) }), ["settings: copilot and medic no longer exist and are ignored; use engineer and inspector."]);
+    assert.deepEqual(settings(o), [`settings: ignored, no longer a role: ${old} (use ${use}).`]);
+  assert.deepEqual(settings({ user: roles({ copilot: A[2], medic: A[2] }) }), ["settings: ignored, no longer a role: copilot (use engineer), medic (use inspector)."]);
   // One line for every place and both files, each name once.
   assert.deepEqual(settings({ user: models({ roles: { pilot: "opus" }, harnesses: { omp: { roles: { copilot: "opus", pilot: "opus" } } } }), project: roles({ medic: A[0], pilot: A[0] }) }),
-    ["settings: pilot, copilot and medic no longer exist and are ignored; use engineer and inspector."]);
+    ["settings: ignored, no longer a role: pilot (use engineer), copilot (use engineer), medic (use inspector)."]);
   assert.deepEqual(settings({ user: roles({ shield: "opus", navigator: "opus" }) }), [], "names of a role stay");
   // It changes nothing, is no clash and is not read: its content cannot stop the run or be printed.
   const plain = run(t, { available: A, user: roles({ engineer: A[0] }) });
@@ -826,7 +826,7 @@ test("a save leaves old roles in the file", (t) => {
   const r = keep(t, before, ["engineer=recommended"], "everywhere");
   assert.deepEqual(r.after, models({ roles: old, harnesses: before.models.harnesses }));
   assert.equal(r.stillApply, undefined);
-  assert.ok(r.lines.includes("settings: copilot, medic and recon no longer exist and are ignored; use engineer, inspector and scout."));
+  assert.ok(r.lines.includes("settings: ignored, no longer a role: copilot (use engineer), medic (use inspector), recon (use scout)."));
   assert.deepEqual(keep(t, before, ["scout=opus"]).after.models.harnesses, { codex: { roles: { recon: 3, scout: "opus" } } });
 });
 

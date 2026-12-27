@@ -45,7 +45,7 @@ The yes covers exactly the listed pages with those hashes. Another page, or a fi
 In a mission the Builder writes them as part of the change. In `survey` the Navigator proposes them and writes only after the user's yes:
 
 - Start from `<plugin>/templates/git-docs/`: README.md (at most 150 lines), AGENTS.md (at most 100), CLAUDE.md (`@AGENTS.md` plus what only Claude needs) and, optionally, docs/ARCHITECTURE.md (at most 300). Fill every `{{...}}` placeholder from facts verified in the repository.
-- Edit an existing file in place, never replace it with the template. A target with uncommitted changes (read `git status` and name it in the packet) is `blocked`.
+- Edit an existing file in place, never replace it with the template. A target with uncommitted changes (read `git status` and name it in the packet) is `blocked`. So is one that is a symbolic link or lies below one: name where the link leads, never write through it.
 - Reading hints from the Scout's map ("read X when changing Y") go into AGENTS.md: at most 3 files each, every path exists. An existing `docs/code-guide.md` stays untouched.
 - Link Allye pages, never copy their content. Only slug-free URLs, `https://allye.app/hq/kb/<space-key>/<short_id>` (space-key: the project key or `_company`); never a personal `~me` page.
 - After writing, the Navigator runs the packet's docs-check, `node <plugin>/install/docs-check.mjs --root <repo>`, and corrects its findings once; what stays open is reported.

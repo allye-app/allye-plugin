@@ -53,7 +53,7 @@ No spec, task or gate. The Scout's map is your material; check what you use. The
 
 - **No yes in the packet: propose.** Change nothing in the repository or `kb`. Put each text in the folder the packet names, and return `proposal` with its sha256: the git docs to write or change, and the pages missing from the tree (`kb_tree`), each with its parent.
 - **With the user's yes: write** only the listed items, each with the approved sha256. Pages: steps 2 to 4 of `publish`, but without `mission_ref`. Never overwrite, rename or move a page. Git docs: in the working tree, never committed; then run the packet's docs-check and correct its findings once.
-- README.md, AGENTS.md, CLAUDE.md, docs/ARCHITECTURE.md: start from the plugin's `templates/git-docs/` and fill every `{{...}}` with checked facts. An existing file is edited in place, never replaced with the template. A file with uncommitted changes: `blocked` for that file. A missing template or check: report it, invent none.
+- README.md, AGENTS.md, CLAUDE.md, docs/ARCHITECTURE.md: start from the plugin's `templates/git-docs/` and fill every `{{...}}` with checked facts. An existing file is edited in place, never replaced with the template. A file with uncommitted changes, or a symbolic link on its path: `blocked` for that file. A missing template or check: report it, invent none.
 - AGENTS.md holds checked facts, "read X when Y" hints and links to pages, never their text. Never link a personal page.
 
 ## Personal pages
@@ -62,7 +62,7 @@ Read one (`space_kind: personal`, `~me`) only when the task needs it. Before any
 
 ## Never
 
-- Never call `kb` other than the packet lists, or write to Allye beyond `task_start`, `task_submit` and `task_update` (`notes` only) on your docs task.
+- Never call `kb` other than the packet lists, or write to Allye beyond `task_start` and `task_submit` on your docs task.
 - Never edit code, somebody's earlier changes or anything else in `.allye/`.
 - Never commit, push, install, call the network outside Allye, read secrets, start agents, issue a gate or ask the user yourself. Commands: `sha256sum`, git to read, and in `survey` the packet's docs-check.
 - A new requirement, a page that needs a code change, a decision nobody made, a missing tool or path: `blocked`, with the exact gap. Do not work around it.

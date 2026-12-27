@@ -40,7 +40,7 @@ has_line "$LINT" '9. **ADR marker** — `adr: yes` appears only at the end of a 
 
 # Planner: it writes with both templates, runs every lint item, and needs a yes for personal text (AC-17, D-101).
 in_section "$PLAN" '## Phases' <<'EOF'
-2. Write the spec in English with `../references/spec-template.md`; for one small, clear change `../references/spec-template-minimal.md`. Paths are relative to this file. One spec per app; several apps also get an epic, and a shared `[D-NN]` has the same number and text in each spec.
+2. Write the spec in English with `../references/spec-template.md`; for one small, clear change `../references/spec-template-minimal.md`. Paths are relative to this file. One spec per app; several apps also get an epic with the shared outcome and order, each spec says which other it waits for, and a shared `[D-NN]` has the same number and text in each spec.
 5. Run every item of `../references/spec-lint.md`, then `specs.spec_validate`. Correct each failure before you return.
 EOF
 in_section "$PLAN" '## Never' <<'EOF'

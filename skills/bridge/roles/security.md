@@ -32,7 +32,7 @@ Follow the data over each trust boundary: who sends it, who checks it, where it 
 4. Guidance from the plan check, when the packet has it: is each line of yours done in the code? No is a finding.
 5. Personal pages: compare the staged pages and the repository docs with each excerpt in the packet. Copied, reworded or derived text is high, unless the packet has the user's yes for that page id; then it is info. A personal page was read but the packet has no excerpt: the comparison is an open high finding. Name only page id and `path:line`; never quote personal text.
 
-**`review`**: report only, on a diff or a folder; the user decides what follows. No receipt is expected; nothing goes to Allye. Same depth as `final`. In a folder, start where data enters and where access is decided. Uncommitted work: also read the untracked files the packet lists. What you did not read goes in `notChecked`.
+**`review`**: report only, on a diff or a folder; the user decides what follows. No receipt is expected; nothing goes to Allye. Run nothing of the target. Same depth as `final`. In a folder, start where data enters and where access is decided. Uncommitted work: also read the untracked files the packet lists. What you did not read goes in `notChecked`.
 
 If the packet says the lane rose, check the spec as in `plan` too.
 

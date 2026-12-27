@@ -783,7 +783,7 @@ export function words(command) {
   const windows = out.some((w) => /(^|\/)powershell(\.exe)?$/i.test(w)), mark = windows ? /^--?f(i(le?)?)?$/i : /^--?f(i(le?)?)?$|\.ps1$/i; // there plain words are a command
   const script = power.findIndex((w, i) => mark.test(w) && (!i || noValue.test(power[i - 1])));
   if ((script < 0 ? power : power.slice(0, script)).some((w) => /^--?(c(?!onf)|e(?!x))/i.test(w))) return null;
-  if (windows && power.length && (script < 0 || !power[0].startsWith("-"))) return null;
+  if (windows && power.length && (script < 0 || power.slice(0, script).some((w, i) => !w.startsWith("-") && (!i || noValue.test(power[i - 1]))))) return null; // a plain word is a command there
   return after(/(^|\/)env$/).some((w) => /^-[a-z0-9]*S|^--s(p|=|$)/.test(w)) ? null : out; // env -S splits one text into a command
 }
 

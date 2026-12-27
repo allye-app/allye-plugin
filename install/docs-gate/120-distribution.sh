@@ -448,6 +448,16 @@ done
 [ "$(cat "$TMP/c1/$BKD/bridge-medic.allye.backup.$S/MINE.md")" = "my file" ] || fail "codex crew (edited): edits lost"
 diff -r "$TMP/c1/.codex/skills/bridge-mine" "$TMP/c1/before/bridge-mine" >/dev/null || fail "codex crew (own): a folder outside the list changed"
 [ -z "$(find "$TMP/c1/$BKD/bridge-medic.allye.backup.$S" -perm /077 -print -quit 2>/dev/null)" ] || fail "codex crew (own): the backup is readable by others"
+# A foreign or linked `bridge` stays, so the crew skills it may need stay too, one line each (R-01).
+for k in h10 h10b; do
+  old_crew "$TMP/$k/.codex/skills"
+  out=$(codex_run "$TMP/$k" "$TMP/step2.sh") || fail "codex crew (bridge skipped, $k): exit $?"
+  [ "$(grep -c "^Kept .*: the bridge skill beside it was not replaced and may need it\.$" <<<"$out")" = 12 ] || fail "codex crew (bridge skipped, $k): got: $out"
+  for r in $CREW; do
+    diff -r "$TMP/$k/.codex/skills/bridge-$r" "$TMP/c1/before/bridge-$r" >/dev/null || [ "$r" = medic ] || fail "codex crew (bridge skipped, $k): bridge-$r changed"
+    [ -f "$TMP/$k/.codex/skills/bridge-$r/SKILL.md" ] && [ ! -e "$TMP/$k/$BKD/bridge-$r.allye.backup.$S" ] || fail "codex crew (bridge skipped, $k): bridge-$r moved"
+  done
+done
 # Second run: nothing to move, no new crew backup.
 : >"$TMP/codex-stderr"
 out=$(codex_run "$TMP/c1" "$TMP/step2.sh") || fail "codex crew (second run): exit $?"
