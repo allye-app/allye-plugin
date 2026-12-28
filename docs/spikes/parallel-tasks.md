@@ -53,7 +53,7 @@ An invented repository without packages, one spec with eight small tasks, the sa
 | of it work of the Engineers, one after another in the chain | 125 s | 44 s, then about 40 s |
 | of it checks and joins | 5 s | 16 s |
 | of it pauses between the steps | 14 s | about 66 s |
-| Total time up to the end of the reviews, as a sum of its parts | about 218 s | about 258 s |
+| Total time up to the end of the reviews: build, full tests (5 and 1 s), slower review (69 and 90 s) | about 218 s | about 258 s |
 | Hand-offs (Engineers and two reviews) | 3 | 8 |
 | Usage of the Engineers, as the tool counts tokens | 59,000 | 264,000 |
 | Usage of the Inspector and of Shield | 66,000 and 60,000 | 67,000 and 67,000 |

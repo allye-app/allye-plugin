@@ -598,3 +598,14 @@ test("plan: a saved maximum that cannot be read is told as that, and a joined ta
   assert.deepEqual(shape(s.plan(next)), ["2 | 3"]);
   assert.match(cli(s.config, "form").fields.status, /already joined or checked, whatever Allye says/);
 });
+
+test("undo: a changed file with a configured filter is refused, and the filter does not run", (t) => {
+  const r = pair(t), ran = join(r.root, "filter-ran");
+  assert.equal(r.merge().state, "open");
+  put(join(r.dir, ".git/info/attributes"), "a.txt filter=mine\n");
+  r.git("config", "filter.mine.smudge", `sh -c 'touch "${ran}"; cat'`);
+  put(join(r.dir, "a.txt"), "by a check\n");
+  const u = r.undo("--made", "a.txt");
+  assert.deepEqual([u.exit, u.reasons[0].reason, u.reasons[0].paths], [1, "driver", ["a.txt"]], JSON.stringify(u));
+  assert.deepEqual([existsSync(ran), read(join(r.dir, "a.txt")), existsSync(join(r.dir, ".git/MERGE_HEAD"))], [false, "by a check\n", true]);
+});
