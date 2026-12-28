@@ -151,7 +151,7 @@ Now ask, as a question of its own, whether to turn Live on. Answers: "Yes, turn 
    3. remove the device in Settings → Devices of that account.
 
    Say that what was sent until then stays in that account until 30 days after the session ended. After `live off` and `unpair` have both printed their result, end with "Live: off": to turn it on, sign in with the right account in `/mcp`, then type `/allye:hooks pair` and `/allye:hooks live on`.
-4. After a no, or without a clear yes, never say "Live: off" until `live off` or `unpair` has printed its result. Until then the state is "Live: paired and reporting, account not confirmed", with the printed e-mail and organization and the steps of point 3. Go on with Step 4.
+4. After a no, or without a clear yes, never say "Live: off" until `live off` or `unpair` has printed its result. Until then the state is "Live: paired and reporting, account not confirmed", with the printed e-mail and organization and the steps of point 3. Until then ask every question of this setup as plain text and end your turn, never with the question tool. Go on with Step 4.
 
 ### 4. Look at Live
 
