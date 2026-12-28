@@ -4,7 +4,7 @@ Paste this sentence into the chat of any OpenBot bot:
 
 > Set up Allye for my projects: read docs/install-openbot.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step.
 
-Everything below is for the bot that gets the sentence, the setup bot. The result is one Commander bot per chosen project. Each spec then runs in its own thread, with its own temporary helpers and its own copy of the code.
+Everything below is for the bot that gets the sentence, the setup bot. The result is one Commander bot per chosen project. Each spec then runs in its own thread, with its own temporary helpers and its own copy of the code. Parts of a spec that do not depend on each other are built at the same time, each by one Engineer in a further copy; packages in those copies are installed only after a yes in that thread.
 
 This guide holds only what is special to OpenBot. The steps and their rules stand in [setup-projects.md](setup-projects.md): **read that file in full first.** `<W>` is your workspace, `<S>` is `<W>/allye-setup` and `<R>` is `<S>/record.json`.
 
