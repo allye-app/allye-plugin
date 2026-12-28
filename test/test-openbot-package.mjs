@@ -92,3 +92,11 @@ test("D-02: the package of this repository is complete, and every path the texts
   assert.equal(spawnSync(process.execPath, [join(out, "install/setup.mjs"), "nope"]).status, 2);
   assert.equal(JSON.parse(spawnSync(process.execPath, [join(out, "install/running.mjs"), "list", "--dir", join(dir, "running")], { encoding: "utf8" }).stdout).ok, true);
 });
+
+test("ALY-340 AC-06: the README shows the paste sentence of the OpenBot guide", () => {
+  const readme = read("README.md"), sentence = read("docs/install-openbot.md").split("\n").find((l) => l.startsWith("> "));
+  const quoted = (t) => t.split("\n### OpenBot\n")[1]?.split("\n#")[0].split("\n").find((l) => l.startsWith("> "));
+  assert.ok(sentence, "the guide has a paste sentence");
+  assert.equal(quoted(readme), sentence);
+  for (const copy of [readme.replace(sentence, ""), readme.replace(sentence, sentence.replace("latest release", "main branch"))]) assert.notEqual(quoted(copy), sentence);
+});
