@@ -12,15 +12,20 @@
 //   packet  --repo <dir> --base <commit> [--commit <rev>] --brief <file> --out <file> [--receipt <file> --sha <sha256>] [--file <path>]...
 //           one new prompt file for a reviewer in a base checkout: brief, facts, and the change as quoted data
 //   hash    --plugin | --mission <dir> [--except-docs]   [--expect <sha256>]
+//   tree    --repo <dir>                                    {head, tree} as JSON, as run computes them
 //
 // Exit: 0 passed or equal, 1 blocked, different or findings, 2 usage error, 3 waits for CI (never "passed").
 // plan: { repo, base, started, allowed: [globs], forbidden?: [globs], pluginHash?,
 //         commands: [{ run, cwd?, tests?: true, ciOnly?: true, parallel?: true, timeoutSec? }] }
 //         neighbours with parallel run side by side: at most 4, and at most half the processors
+//         "measure": true: only to learn the memory. It runs also with no change, goes on after a failed command,
+//         skips ciOnly ones, and its receipt is always blocked.
+// The receipt of run holds peakMb, the most memory the commands used together (null: not measured).
 // The coordinator writes the plan and runs this script. The author of the change never does.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { cpus, tmpdir } from "node:os";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -829,7 +834,59 @@ export function redact(text) {
   }).join("\n");
 }
 
-function execute(argv, cwd, timeoutSec) {
+/** Every process with its parent, group and session, and how to read its resident memory in bytes. */
+async function processes() {
+  if (process.platform === "linux") {
+    const ids = (await readdir("/proc")).filter((n) => /^\d+$/.test(n));
+    const found = await Promise.all(ids.map(async (id) => {
+      try {
+        const stat = await readFile(`/proc/${id}/stat`, "utf8"), [, parent, group, session] = stat.slice(stat.lastIndexOf(")") + 2).split(" "); // the name can hold spaces
+        const bytes = async () => Number((await readFile(`/proc/${id}/status`, "utf8").catch(() => "")).match(/^VmRSS:\s+(\d+) kB/m)?.[1] ?? 0) * 1024;
+        return { pid: +id, parent: +parent, group: +group, session: +session, bytes };
+      } catch { return null; } // it ended meanwhile
+    }));
+    return found.filter(Boolean);
+  }
+  const out = await new Promise((done) => {
+    let text = "";
+    const ps = spawn("ps", ["-A", "-o", "pid=,ppid=,pgid=,rss="], { stdio: ["ignore", "pipe", "ignore"] });
+    ps.stdout.on("data", (d) => { text += d; });
+    ps.on("error", () => done(""));
+    ps.on("close", () => done(text));
+  });
+  return out.split("\n").map((l) => l.trim().split(/\s+/).map(Number)).filter((f) => f.length === 4).map(([pid, parent, group, kb]) => ({ pid, parent, group, bytes: () => kb * 1024 }));
+}
+
+/** The most memory that the running commands and all their children held at one time. A command leads its own group;
+ * a child that left the group is found through its parent. */
+function memoryWatch() {
+  const roots = new Set();
+  let peak = 0, timer, busy = null;
+  const measure = async () => {
+    const all = await processes(), ours = new Set(all.filter((p) => [p.pid, p.group, p.session].some((id) => roots.has(id))));
+    const ids = new Set([...ours].map((p) => p.pid));
+    for (const p of ours) for (const child of all) if (child.parent === p.pid && !ids.has(child.pid)) { ids.add(child.pid); ours.add(child); } // a set also visits what is added
+    peak = Math.max(peak, (await Promise.all([...ours].map((p) => p.bytes()))).reduce((sum, b) => sum + b, 0));
+  };
+  const sample = () => (busy ??= measure().catch(() => {}).finally(() => { busy = null; }));
+  return {
+    add(pid) {
+      roots.add(pid);
+      timer ??= setInterval(sample, 250).unref();
+      setTimeout(sample, 20).unref();
+    },
+    remove(pid) {
+      roots.delete(pid);
+      if (!roots.size) { clearInterval(timer); timer = undefined; }
+    },
+    async peakMb() { await busy; return peak ? Math.ceil(peak / 1048576) : null; },
+  };
+}
+
+// The exit code a shell gives for a command that a signal ended (128 + its number).
+const WRAPPED = { 137: "SIGKILL", 143: "SIGTERM" };
+
+function execute(argv, cwd, timeoutSec, memory) {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT; // a nested "node --test" must print its own summary
   return new Promise((done) => {
@@ -837,6 +894,7 @@ function execute(argv, cwd, timeoutSec) {
     const forward = (signal) => { interrupted = true; stop(signal); setTimeout(() => stop("SIGKILL"), 2000).unref(); };
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, forward);
     const child = spawn(argv[0], argv.slice(1), { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    if (child.pid) memory.add(child.pid);
     const count = counter(), partial = ["", ""];
     let tail = "", late = false, interrupted = false, finished = false, grace;
     const add = (d) => { tail = (tail + d).slice(-KEEP); };
@@ -848,23 +906,25 @@ function execute(argv, cwd, timeoutSec) {
     }));
     const stop = (signal) => { try { process.kill(-child.pid, signal); } catch {} };
     const close = () => { child.stdout.destroy(); child.stderr.destroy(); };
-    const end = (exit, missing) => {
+    const end = (exit, missing, signal) => {
       if (finished) return;
       finished = true; clearTimeout(timer); clearTimeout(grace);
       for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, forward);
+      memory.remove(child.pid);
       partial.forEach(count.feed);
-      done({ exit, tail, late, interrupted, missing, tests: count.result() });
+      done({ exit, tail, late, interrupted, missing, signal: late || interrupted ? null : signal, tests: count.result() });
     };
     const timer = setTimeout(() => {
       late = true; stop("SIGTERM");
       setTimeout(() => { stop("SIGKILL"); close(); end(1); }, 3000).unref();
     }, timeoutSec * 1000);
     child.on("error", (e) => { add(e.message); end(127, e.code === "ENOENT"); });
-    child.on("exit", (code) => {
+    const ended = (code, signal) => end(code ?? 1, code === 126 || code === 127, signal ?? WRAPPED[code]);
+    child.on("exit", (code, signal) => {
       stop("SIGKILL"); // nothing left behind may keep writing
-      grace = setTimeout(() => { close(); end(code ?? 1, code === 126 || code === 127); }, 500); // a child that left the group holds the output
+      grace = setTimeout(() => { close(); ended(code, signal); }, 500); // a child that left the group holds the output
     });
-    child.on("close", (code) => end(code ?? 1, code === 126 || code === 127));
+    child.on("close", ended);
   });
 }
 
@@ -873,7 +933,7 @@ export const sideBySide = (processors = cpus().length) => Math.max(1, Math.min(4
 
 /** Runs the commands in order, neighbours with "parallel" together. After a failure nothing new starts; what runs ends.
  * A signal reaches every running command (see execute), and an interrupted command is a failure. */
-async function runAll(commands, one) {
+async function runAll(commands, one, goOn = false) {
   const done = [];
   let stop = false;
   for (let from = 0, to; from < commands.length && !stop; from = to) {
@@ -883,7 +943,7 @@ async function runAll(commands, one) {
       while (!stop && next < to) {
         const i = next++;
         try { done[i] = await one(commands[i]); } catch (e) { stop = true; throw e; }
-        if (done[i].why) stop = true;
+        if (done[i].why && (!goOn || done[i].why === "interrupted")) stop = true;
       }
     };
     const broken = (await Promise.allSettled(Array.from({ length: Math.min(sideBySide(), to - from) }, worker))).find((w) => w.reason);
@@ -921,7 +981,7 @@ function packaged(root) {
     ...(claude ? [".claude-plugin/plugin.json", ...(has(".mcp.json") ? [".mcp.json"] : [])] : []),
     ...(has("templates/git-docs/.allye-templates") || text("templates/git-docs/CLAUDE.md").startsWith("@AGENTS.md") ? ["templates/git-docs"] : []),
     ...(allyeTable() ? ["crew"] : []),
-    ...["install/crew-models.mjs", "packages/allye-pi/src/index.ts", ...(named("package.json") === "allye-opencode" ? ["dist"] : [])].filter(has),
+    ...["install/crew-models.mjs", "install/tracks.mjs", "install/running.mjs", "packages/allye-pi/src/index.ts", ...(named("package.json") === "allye-opencode" ? ["dist"] : [])].filter(has),
   ];
 }
 
@@ -1019,7 +1079,8 @@ export async function run(plan, previous) {
   const id = identity(p, before.head, before.tree);
   if (plan.pluginHash && plan.pluginHash !== id.plugin.hash) problems.push("the plugin copy changed since the mission started");
   if (!isAncestor(repo, base, "HEAD")) problems.push("the base commit is not an ancestor of HEAD");
-  if (!changed.length) problems.push("nothing changed since the base");
+  const measure = plan.measure === true;
+  if (!changed.length && !measure) problems.push("nothing changed since the base");
   for (const c of changed) {
     if (c.path.includes("\ufffd")) problems.push(`file name is not valid UTF-8: ${show(c.path)}`);
     if (matches(c.path, p.forbidden, true)) problems.push(`forbidden path changed: ${show(c.path)}`);
@@ -1037,14 +1098,15 @@ export async function run(plan, previous) {
   const at = view(repo, base, before.tree);
   at.files(); // read now: what cannot be read must stop the check before the commands, not after
   const results = [], ciPending = [], testDrop = [];
+  const memory = memoryWatch();
   const one = async ({ def, argv, real }) => {
-    const started = Date.now(), r = await execute(argv, real, def.timeoutSec), { tests } = r;
+    const started = Date.now(), r = await execute(argv, real, def.timeoutSec, memory), { tests } = r;
     const skippedAll = r.exit === 0 && tests && !tests.passed && !tests.failed;
     const pending = def.ciOnly && !r.late && !r.interrupted && !tests?.failed && (r.missing || skippedAll);
-    const why = pending ? null : r.interrupted ? "interrupted" : r.late ? "timed out" : r.exit !== 0 ? `exit ${r.exit}` : def.tests && !tests ? `no test summary found (supported: ${SUMMARIES})` : tests?.failed ? "failed tests" : def.tests && !tests.passed ? "no test ran" : null;
-    return { run: def.run, cwd: def.cwd, exit: r.exit, seconds: Math.round((Date.now() - started) / 1000), tests, result: why ? "failed" : pending ? "ci-pending" : "passed", ...(why && { why, tail: redact(r.tail).split("\n").slice(-40).join("\n") }) };
+    const why = pending ? null : r.interrupted ? "interrupted" : r.late ? "timed out" : r.signal ? `ended by ${r.signal}` : r.exit !== 0 ? `exit ${r.exit}` : def.tests && !tests ? `no test summary found (supported: ${SUMMARIES})` : tests?.failed ? "failed tests" : def.tests && !tests.passed ? "no test ran" : null;
+    return { run: def.run, cwd: def.cwd, exit: r.exit, ...(r.signal && { signal: r.signal }), seconds: Math.round((Date.now() - started) / 1000), tests, result: why ? "failed" : pending ? "ci-pending" : "passed", ...(why && { why, tail: redact(r.tail).split("\n").slice(-40).join("\n") }) };
   };
-  if (!problems.length) for (const r of await runAll(p.commands, one)) {
+  if (!problems.length) for (const r of await runAll(measure ? p.commands.filter((c) => !c.def.ciOnly) : p.commands, one, measure)) {
     if (r.why) problems.push(`${show(r.run)}: ${r.why}`);
     if (r.result === "ci-pending") ciPending.push(r.run);
     const old = previous?.results?.find((o) => o.run === r.run && o.cwd === r.cwd)?.tests;
@@ -1054,6 +1116,8 @@ export async function run(plan, previous) {
     }
     results.push(r);
   }
+  if (measure) problems.push('only a measurement ("measure": true): it never counts as a check');
+  const peakMb = await memory.peakMb();
   const after = point(repo);
   const moved = [...(after.head === before.head ? [] : ["HEAD"]), ...changes(repo, before.tree, after.tree).map((c) => c.path), ...dirtyModules(repo, after.tree)];
   if (moved.length) problems.push(`the code changed while the check was running: ${[...new Set(moved)].slice(0, 20).map(show).join(", ")}`);
@@ -1070,7 +1134,7 @@ export async function run(plan, previous) {
   const receipt = {
     version: 1, status: problems.length ? "blocked" : ciPending.length ? "ci-pending" : "passed", ...id, checkedAt: before.head,
     changed: paths, readFirst, instructionsChanged: paths.filter((f) => needsBase(at, f)), ignored: ignoredSince(repo, plan.started),
-    results, ciPending, testDrop, problems,
+    results, ciPending, testDrop, problems, peakMb, // not part of the key: it differs from run to run
   };
   return { ...receipt, key: keyOf(receipt) };
 }
@@ -1301,6 +1365,7 @@ const MODES = {
     console.log(`bridge-check: ${r.status} at ${r.commit.slice(0, 12)} tree ${r.tree.slice(0, 12)}, ${r.changed.length} files`);
     console.log(`  plugin copy ${r.plugin.hash} commit ${r.plugin.commit ?? "unknown"}`);
     for (const c of r.results) console.log(`  ${{ passed: "ok", failed: "FAIL", "ci-pending": "PENDING CI (not passed)" }[c.result]} ${show(c.run)} (${c.seconds}s${c.tests ? `, ${c.tests.passed} passed, ${c.tests.failed} failed, ${c.tests.skipped} skipped` : ""})`);
+    if (r.peakMb !== null) console.log(`  peak memory of the commands: ${r.peakMb} MB`);
     for (const p of r.problems) console.log(`  problem: ${p}`);
     for (const d of r.testDrop) console.log(`  fewer tests ran: ${show(d.run)}: ${d.before} before, ${d.now} now`);
     for (const [label, files] of [["the Reviewer reads these before the receipt counts", r.readFirst], ["instructions for agents changed", r.instructionsChanged], ["ignored files created or modified since the start", r.ignored]]) {
@@ -1356,6 +1421,11 @@ const MODES = {
     console.log(`  base ${r.base}\n  commit ${r.commit}\n  tree ${r.tree}`);
     for (const b of r.blocks) console.log(`  block: ${b.label}, ${b.size} bytes, sha256 ${b.sha256}${b.name === undefined ? "" : `: ${quoted(b.name)}`}`);
     for (const f of r.facts) console.log(`  ${f.slice(2)}`);
+    return 0;
+  },
+  tree(o) {
+    need(o, "repo");
+    print(point(open(o.repo)));
     return 0;
   },
   hash(o) {
