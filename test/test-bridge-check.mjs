@@ -477,6 +477,87 @@ test("the mission folder never counts as a change of the check", async (t) => {
   const x = await run(plan(r)); assert.equal(x.status, "passed", x.problems.join()); assert.deepEqual(x.changed, ["src/a.js"]);
 });
 
+// --- memory, signals, measurement and tree (ALY-328.2) ----------------------
+
+// Holds memory in every page for a while; "own" holds it in a child with its own session.
+const HOLD = `const [mb, ms, own] = process.argv.slice(2);
+if (own) require("child_process").spawn(process.execPath, [__filename, mb, ms], { stdio: "inherit", detached: true });
+else { const held = Buffer.alloc(+mb * 1048576, 1); setTimeout(() => console.log(held.length ? "" : "-"), +ms); }`;
+const holding = (t) => { const r = repo(t, { "src/hold.js": HOLD }); r.put("src/a.js", "2\n"); return r; };
+const peak = async (r, commands) => { const x = await run(plan(r, { commands })); assert.equal(x.status, "passed", x.problems.join()); return x.peakMb; };
+
+test("peak memory: what the commands and their children held together", async (t) => {
+  const r = holding(t), one = await peak(r, [{ run: "node src/hold.js 200 1200" }]);
+  assert.ok(one >= 200 && one < 600, String(one));
+  const own = await peak(r, [{ run: "node src/hold.js 200 1500 own" }]);
+  assert.ok(own >= 200, `a child in its own session: ${own}`);
+});
+
+test("peak memory: commands side by side count together", { skip: ALONE }, async (t) => {
+  const r = holding(t), both = await peak(r, [1, 2].map((i) => ({ run: `node src/hold.js 200 ${1500 + i}`, parallel: true })));
+  assert.ok(both >= 400, String(both));
+});
+
+test("peak memory is no part of what makes a receipt valid again", async (t) => {
+  const { file, p } = await passed(t), receipt = JSON.parse(readFileSync(file));
+  assert.ok(receipt.peakMb === null || Number.isInteger(receipt.peakMb)); assert.ok("peakMb" in receipt);
+  writeFileSync(file, JSON.stringify({ ...receipt, peakMb: 999999 }));
+  assert.deepEqual(reuse(JSON.parse(readFileSync(p)), file, createHash("sha256").update(readFileSync(file)).digest("hex")), { ok: true });
+});
+
+test("a command ended by a signal names it, also through a wrapper's exit code", async (t) => {
+  const r = repo(t, { "src/kill.js": "process.kill(process.pid, process.argv[2])", "src/code.js": "process.exit(+process.argv[2])", "src/h.js": "setInterval(()=>{},1000)" }); r.put("src/a.js", "2\n");
+  for (const [command, signal] of [["node src/kill.js SIGKILL", "SIGKILL"], ["node src/code.js 137", "SIGKILL"], ["node src/code.js 143", "SIGTERM"]]) {
+    const x = await run(plan(r, { commands: [{ run: command }] }));
+    assert.deepEqual([x.status, x.results[0].signal], ["blocked", signal], command);
+    assert.equal(x.results[0].why, `ended by ${signal}`); assert.match(x.problems[0], new RegExp(`ended by ${signal}`));
+  }
+  const plain = await run(plan(r, { commands: [{ run: "node src/code.js 3" }] }));
+  assert.ok(!("signal" in plain.results[0]));
+  const late = await run(plan(r, { commands: [{ run: "node src/h.js", timeoutSec: 1 }] })); // our own signal says nothing about memory
+  assert.deepEqual([late.results[0].why, late.results[0].signal], ["timed out", undefined]);
+});
+
+test("measure: runs with nothing changed, goes on after a failure, skips CI commands, and never counts", async (t) => {
+  const r = repo(t), commands = [{ run: "node bad.js" }, { run: "node none.js", ciOnly: true }, { run: "node ok.js", tests: true }];
+  const normal = await run(plan(r, { commands }));
+  assert.deepEqual([normal.status, normal.results.length, normal.problems], ["blocked", 0, ["nothing changed since the base"]]);
+  const x = await run(plan(r, { commands, measure: true }));
+  assert.deepEqual([x.status, x.results.map((c) => c.run), x.ciPending], ["blocked", ["node bad.js", "node ok.js"], []]);
+  assert.match(x.problems.join("; "), /only a measurement/); assert.ok(!x.problems.join().includes("nothing changed"));
+  r.put("src/a.js", "2\n");
+  const out = temp(t), p = join(out, "p.json"), rc = join(out, "r.json");
+  const good = plan(r, { measure: true });
+  writeFileSync(p, JSON.stringify(good));
+  const first = cli("run", "--plan", p, "--receipt", rc), sha = first.stdout.match(/receipt sha256 (\w{64})/)[1];
+  assert.equal(first.status, 1); assert.match(first.stdout, /only a measurement/);
+  assert.equal(confirm(rc, sha, r.dir).ok, false);
+  assert.equal(reuse(JSON.parse(readFileSync(p)), rc, sha).ok, false);
+  assert.equal((await run(plan(r, { measure: "yes" }))).status, "passed", "only true is the flag");
+});
+
+test("measure: what is forbidden still stops the commands", async (t) => {
+  const r = repo(t); r.put("other.js", "x");
+  assert.equal((await run(plan(r, { measure: true }))).results.length, 0);
+});
+
+test("tree: the point that run records, as JSON", async (t) => {
+  const r = repo(t); r.put("src/a.js", "2\n"); r.put("src/new.js", "3\n");
+  const x = await run(plan(r)), shown = cli("tree", "--repo", r.dir);
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.deepEqual(JSON.parse(shown.stdout), { head: x.commit, tree: x.tree });
+  assert.equal(cli("tree").status, 2);
+});
+
+test("the plugin hash covers the scripts of the tracks", (t) => {
+  const copy = temp(t); mkdirSync(join(copy, "install")); cpSync(SCRIPT, join(copy, "install/bridge-check.mjs")); mkdirSync(join(copy, "skills/bridge"), { recursive: true });
+  const hash = () => spawnSync(process.execPath, [join(copy, "install/bridge-check.mjs"), "hash", "--plugin"], { encoding: "utf8" }).stdout.match(/sha256 (\w{64})/)[1];
+  let before = hash();
+  for (const name of ["install/tracks.mjs", "install/running.mjs"]) for (const text of ["1", "2"]) {
+    writeFileSync(join(copy, name), text); const now = hash(); assert.notEqual(now, before, `${name} ${text}`); before = now;
+  }
+});
+
 // --- counts and command line ------------------------------------------------
 
 test("counts: node:test, TAP and spec", () => {

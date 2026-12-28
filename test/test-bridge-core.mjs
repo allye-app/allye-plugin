@@ -38,6 +38,7 @@ const rules = [
   ["Approvals", "no official command: blocked", "never an improvised script or `curl | sh`"],
   ["Approvals", "BR-03: pages only by the same yes, after the lane's gates", "only those the push proposal lists, by the same yes, after the lane's gates. A refusal publishes nothing."],
   ["Approvals", "ALY-28: the one merge without a request", "The one exception: merging the fetched base into the mission branch (flow §4 step 8), never into another branch, never by rebase or force-push."],
+  ["Approvals", "ALY-328 D-05: exactly two more exceptions, only with the track rules", "Two more only while `tracks.md` applies: make this mission's track copies, and merge its checked local track commits into its branch."],
   ["Approvals", "ALY-28: the local gate, not the server's status, says complete", "The spec may be `done` on the server before a push. `MISSION_COMPLETE` (`CI_PENDING` while CI-only proof is open) is the local gate"],
   ["Approvals", "no blind retry", "No blind retry, delete or rollback; the one exception is the single retry of a memory save (`memory.md` §4)."],
   ["Output", "ALY-28: statuses and gates", "status: complete|awaiting-approval|published|pending-ci|blocked|failed", "gates: { shield: SHIELD_CLEAR|null, watcher: WATCHER_APPROVED|null, mothership: MISSION_COMPLETE|CI_PENDING|null }"],

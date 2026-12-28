@@ -1,3 +1,21 @@
+# [3.2.0](https://github.com/allye-app/allye-plugin/compare/v3.1.0...v3.2.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **bridge:** corrections of the final review: no task built twice, no ignored file or amended commit lost in an undo (ALY-328) ([a27487b](https://github.com/allye-app/allye-plugin/commit/a27487b95036b778013d276836a7c9dc5dbf60bf))
+* **tracks:** one Engineer when the table of harnesses cannot be read (ALY-328.2) ([08503a7](https://github.com/allye-app/allye-plugin/commit/08503a7785f63e7e53cde102233d33808d3a31ea))
+* **tracks:** undo works in one call after a check changed a file, and a resume has a rule for each stop (ALY-328.4) ([07312b1](https://github.com/allye-app/allye-plugin/commit/07312b1829c80251fc8065ebf709be746915523d))
+
+
+### Features
+
+* **bridge:** plans record every order as a dependency and name the tasks that run alone (ALY-328.3) ([c794bbe](https://github.com/allye-app/allye-plugin/commit/c794bbe78e41d1c09b3283d9648945655e696ec0))
+* **bridge:** several Engineers build independent tracks of one spec, in every harness (ALY-328.4) ([9e43ebe](https://github.com/allye-app/allye-plugin/commit/9e43ebe1921f3bddb64b738f1d2d1cf9a8443ddf))
+* **install:** every harness gets the track rules and scripts (ALY-328.5) ([df19c62](https://github.com/allye-app/allye-plugin/commit/df19c625b3a003d1a48121fcfa20c1f650f9b0a3))
+* **running:** one claim owns any number of track copies, each recorded before it is made (ALY-328.8) ([df772d8](https://github.com/allye-app/allye-plugin/commit/df772d872f9d4b5a94f0ec42db37817bc5491335))
+* **tracks:** compute what is built at the same time, and merge or undo one track (ALY-328.2) ([0561a1d](https://github.com/allye-app/allye-plugin/commit/0561a1d01013d2fdc9b0965c07b1e1ffc22ebe92))
+
 # [3.1.0](https://github.com/allye-app/allye-plugin/compare/v3.0.1...v3.1.0) (2026-12-28)
 
 

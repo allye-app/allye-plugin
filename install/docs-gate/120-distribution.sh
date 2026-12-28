@@ -2,6 +2,7 @@
 # ALY-46.11: distribution of the git docs templates and the docs-check script; ALY-313.6 (AC-24):
 # also bridge-check.mjs. ALY-314.3: also the model tables and resolver. ALY-326 (AC-13): every file
 # of the one Bridge skill, and the Codex step that moves the crew skills of earlier releases away.
+# ALY-328.5 (AC-11): also tracks.md, tracks.mjs and running.mjs.
 # Present path: the allye-pi tarball (root package.json `files`) ships
 # templates/git-docs/*.md and install/docs-check.mjs, so `<plugin>` (two levels above
 # skills/bridge) holds them on Pi/OMP; the allye-opencode prepare.ts copies both into the
@@ -20,11 +21,11 @@ trap 'rm -rf "$TMP"' EXIT
 # 1. allye-pi tarball (root): every template and the script are packed.
 if packed=$(cd "$ROOT" && npm pack --dry-run --json --offline --ignore-scripts 2>/dev/null); then
   files=$(node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const f of p[0].files)console.log(f.path)' <<<"$packed")
-  want=(install/docs-check.mjs install/bridge-check.mjs install/crew-models.mjs crew/models.json crew/harnesses.json docs/bridge-models.md)
+  want=(install/docs-check.mjs install/bridge-check.mjs install/crew-models.mjs install/tracks.mjs install/running.mjs crew/models.json crew/harnesses.json docs/bridge-models.md)
   while IFS= read -r t; do want+=("${t#"$ROOT"/}"); done < <(find "$ROOT/skills/bridge" -type f)
   for t in "$ROOT"/templates/git-docs/*.md; do want+=("templates/git-docs/$(basename "$t")"); done
   [ "$(ls "$ROOT"/templates/git-docs/*.md | wc -l)" -ge 4 ] || fail "templates/git-docs: expected at least 4 templates"
-  for f in SKILL.md flow.md roles/planner.md roles/builder.md roles/reviewer.md roles/security.md roles/navigator.md roles/scout.md; do want+=("skills/bridge/$f"); done
+  for f in SKILL.md flow.md roles/planner.md roles/builder.md roles/reviewer.md roles/security.md roles/navigator.md roles/scout.md references/tracks.md; do want+=("skills/bridge/$f"); done
   for f in "${want[@]}"; do
     grep -Fxq -- "$f" <<<"$files" || fail "allye-pi tarball: missing $f"
   done
@@ -41,6 +42,9 @@ has_line "$PREP" 'cpSync(join(root, "templates", "git-docs"), join(pkg, "templat
 has_line "$PREP" 'cpSync(join(root, "install", "docs-check.mjs"), join(pkg, "install", "docs-check.mjs"))'
 has_line "$PREP" 'cpSync(join(root, "install", "bridge-check.mjs"), join(pkg, "install", "bridge-check.mjs"))'
 has_line "$PREP" 'cpSync(join(root, "install", "crew-models.mjs"), join(pkg, "install", "crew-models.mjs"))'
+has_line "$PREP" 'cpSync(join(root, "install", "tracks.mjs"), join(pkg, "install", "tracks.mjs"))'
+has_line "$PREP" 'cpSync(join(root, "install", "running.mjs"), join(pkg, "install", "running.mjs"))'
+has_line "$PREP" 'cpSync(join(root, "skills", "bridge"), join(skillsOut, "bridge"), { recursive: true })'
 has_line "$PREP" 'cpSync(join(root, "crew"), join(pkg, "crew"), { recursive: true })'
 has_line "$PREP" 'for (const dir of ["templates", "install"]) rmSync(join(pkg, dir), { recursive: true, force: true })'
 pkgfiles=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).files.join("\n"))' "$ROOT/packages/allye-opencode/package.json")
@@ -83,10 +87,11 @@ has_line "$DOC" '    { cp -R "$SRC/templates/git-docs" "$HOME/.codex/templates/"
 has_line "$DOC" '  if [ -L "$C" ] || { [ -e "$C" ] && ! grep -Fxq "// docs-check: deterministic checks for a repository'"'"'s git docs (no dependencies)." "$C"; }; then'
 has_line "$DOC" '    echo "Skipped $C: not Allye'"'"'s docs-check script. Ask the user before replacing it."'
 has_line "$DOC" '    cp "$SRC/install/docs-check.mjs" "$C" || { echo "Copy of docs-check.mjs failed after the backups above; restore from it." >&2; allye_clean; return 1; }'
-has_line "$DOC" 'Replace an existing `~/.codex/skills/bridge*` skill, `~/.codex/templates/git-docs`, `~/.codex/crew`, `~/.codex/install/docs-check.mjs`, `~/.codex/install/bridge-check.mjs` and `~/.codex/install/crew-models.mjs` only when they are Allye'"'"'s copies; otherwise ask the user. The script below checks them (an Allye skill is a directory whose `SKILL.md` has the line `name: <directory name>`; Allye'"'"'s templates directory holds the `.allye-templates` marker this step writes and its `CLAUDE.md` starts with `@AGENTS.md`; each of Allye'"'"'s scripts carries its own header line; Allye'"'"'s `crew/models.json` holds `"plugin": "allye"`, and the tables and their resolver are replaced together or not at all; a symbolic link is never Allye'"'"'s copy) and skips a foreign copy with a message.'
+has_line "$DOC" 'Replace an existing `~/.codex/skills/bridge*` skill, `~/.codex/templates/git-docs`, `~/.codex/crew`, `~/.codex/install/docs-check.mjs`, `~/.codex/install/bridge-check.mjs`, `~/.codex/install/crew-models.mjs`, `~/.codex/install/tracks.mjs` and `~/.codex/install/running.mjs` only when they are Allye'"'"'s copies; otherwise ask the user. The script below checks them (an Allye skill is a directory whose `SKILL.md` has the line `name: <directory name>`; Allye'"'"'s templates directory holds the `.allye-templates` marker this step writes and its `CLAUDE.md` starts with `@AGENTS.md`; each of Allye'"'"'s scripts carries its own header line; Allye'"'"'s `crew/models.json` holds `"plugin": "allye"`, and the tables and their resolver are replaced together or not at all, and so are `tracks.mjs` and `running.mjs`; a symbolic link is never Allye'"'"'s copy) and skips a foreign copy with a message.'
 has_line "$DOC" 'Without Node.js or `~/.codex/install/bridge-check.mjs`, Bridge refuses and changes nothing: there is no other flow.'
 has_line "$DOC" '  elif [ -L "$K" ] || { [ -e "$K" ] && ! grep -Fxq "// bridge-check: the check script of the lean Bridge flow. It proves scope and execution without an AI." "$K"; }; then'
-has_line docs/update-codex.md 'Repeat Step 2 of [install-codex.md](install-codex.md): download the release archive of that version and replace `~/.codex/skills/bridge*` with the `skills/bridge*` directories it contains. The git docs templates and the scripts docs-check and bridge-check are updated the same way, as are the model tables in `~/.codex/crew` with their resolver crew-models; a copy that is not Allye'"'"'s (a foreign skill, templates, tables or script, or any symbolic link) is skipped with a message and left alone. Existing copies are backed up under `~/.allye/backups/codex/` first (a failed backup stops the step before anything is replaced); report the paths.'
+has_line docs/update-codex.md 'Repeat Step 2 of [install-codex.md](install-codex.md): download the release archive of that version and replace `~/.codex/skills/bridge*` with the `skills/bridge*` directories it contains. The git docs templates and the scripts docs-check, bridge-check, tracks and running are updated the same way (tracks and running as a pair), as are the model tables in `~/.codex/crew` with their resolver crew-models; a copy that is not Allye'"'"'s (a foreign skill, templates, tables or script, or any symbolic link) is skipped with a message and left alone. Existing copies are backed up under `~/.allye/backups/codex/` first (a failed backup stops the step before anything is replaced); report the paths.'
+has_line "$DOC" 'Without `~/.codex/install/tracks.mjs` and `~/.codex/install/running.mjs`, one Engineer builds all tasks.'
 has_line "$DOC" 'Without `~/.codex/templates/git-docs` and `~/.codex/install/docs-check.mjs`, Bridge reports docs-check as `unresolved` and never improvises a substitute.'
 deny "$DOC" 'refs/heads/|/main/|allye-plugin-main|/tmp/allye|raw\.githubusercontent'
 has_line "$DOC" '  links=$(LC_ALL=C grep -a '"'"'^[lh]'"'"' "$ALLYE_TMP/types" | LC_ALL=C grep -a -Ev "^l[^/>]*(/[^/>]*)? $P/hooks/test/shims/[A-Za-z0-9_]+ -> _wrap\.sh$" || :)'
@@ -116,6 +121,10 @@ grep -Fxq "// bridge-check: the check script of the lean Bridge flow. It proves 
   fail "install/bridge-check.mjs: header line changed (the Codex guide's ownership check)"
 grep -Fxq "// crew-models: one model and effort per Bridge role, from the models the user already has." "$ROOT/install/crew-models.mjs" ||
   fail "install/crew-models.mjs: header line changed (the Codex guide's ownership check)"
+grep -Fxq "// tracks: which tasks of one spec are built at the same time, and the merge of one finished track." "$ROOT/install/tracks.mjs" ||
+  fail "install/tracks.mjs: header line changed (the Codex guide's ownership check)"
+grep -Fxq "// running: places of the specs that run at the same time in one workspace, the track copies of each of them, and the" "$ROOT/install/running.mjs" ||
+  fail "install/running.mjs: header line changed (the Codex guide's ownership check)"
 grep -Fq '"plugin": "allye"' "$ROOT/crew/models.json" || fail "crew/models.json: the Allye marker changed (the Codex guide's ownership check)"
 
 # doc_block <heading prefix>: the first bash block under that heading of the guide.
@@ -152,7 +161,7 @@ VER=9.9.9
 FX="$TMP/fx/allye-plugin-$VER"
 mkdir -p "$FX/skills" "$FX/install" "$FX/manifests/codex" "$FX/templates"
 cp -R "$ROOT"/skills/bridge* "$FX/skills/"
-cp "$ROOT/install/docs-check.mjs" "$ROOT/install/bridge-check.mjs" "$ROOT/install/crew-models.mjs" "$FX/install/"
+cp "$ROOT/install/docs-check.mjs" "$ROOT/install/bridge-check.mjs" "$ROOT/install/crew-models.mjs" "$ROOT/install/tracks.mjs" "$ROOT/install/running.mjs" "$FX/install/"
 cp -R "$ROOT/crew" "$FX/"
 cp "$ROOT/manifests/codex/AGENTS.md" "$FX/manifests/codex/"
 cp -R "$ROOT/templates/git-docs" "$FX/templates/"
@@ -316,6 +325,58 @@ tar -czf "$TMP/fxm.tar.gz" -C "$TMP/fxm" "allye-plugin-$VER"
 out=$(codex_run "$TMP/m4" "$TMP/step2.sh" FAKE_TARBALL="$TMP/fxm.tar.gz") || fail "codex step (release without tables): exit $?"
 [ "$out" = "v$VER has no model tables: Bridge keeps the current model for every role." ] || fail "codex step (release without tables): got: $out"
 [ -f "$TMP/m4/.codex/install/bridge-check.mjs" ] && [ ! -e "$TMP/m4/.codex/crew" ] || fail "codex step (release without tables): the rest is not installed"
+# tracks.mjs and running.mjs (tracks imports running): installed as a pair and runnable, backed up on a
+# rerun; a foreign or linked copy of either keeps both; a failed backup of either changes nothing; an
+# older release without them installs the rest and says so.
+TM=.codex/install/tracks.mjs
+RM=.codex/install/running.mjs
+for f in tracks running; do
+  cmp -s "$TMP/h1/.codex/install/$f.mjs" "$ROOT/install/$f.mjs" || fail "codex step: $f.mjs not installed"
+  [ -f "$TMP/h1/$BKD/$f.mjs.allye.backup.$S" ] || fail "codex step: $f.mjs not backed up"
+done
+cmp -s "$TMP/h1/.codex/skills/bridge/references/tracks.md" "$ROOT/skills/bridge/references/tracks.md" || fail "codex step: tracks.md not installed"
+node "$TMP/h1/$TM" form >/dev/null || fail "codex step: the installed tracks.mjs does not run"
+node "$TMP/h1/$RM" list --dir "$TMP/h1repo/running" >/dev/null || fail "codex step: the installed running.mjs does not run"
+for f in tracks running; do
+  mkdir -p "$TMP/p-$f/.codex/install" "$TMP/l-$f/.codex/install" "$TMP/l-$f/elsewhere"
+  echo mine >"$TMP/p-$f/.codex/install/$f.mjs"
+  cp "$ROOT/install/$f.mjs" "$TMP/l-$f/elsewhere/"
+  ln -s "../../elsewhere/$f.mjs" "$TMP/l-$f/.codex/install/$f.mjs"
+  other=running
+  [ "$f" = tracks ] || other=tracks
+  for k in "p-$f" "l-$f"; do
+    out=$(codex_run "$TMP/$k" "$TMP/step2.sh") || fail "codex step (pair $k): exit $?"
+    [ "$out" = "Skipped $TMP/$k/$TM and $TMP/$k/$RM: not Allye's tracks and running scripts. Ask the user before replacing them." ] || fail "codex step (pair $k): got: $out"
+    [ ! -e "$TMP/$k/.codex/install/$other.mjs" ] || fail "codex step (pair $k): the other script was installed alone"
+    [ -f "$TMP/$k/.codex/install/bridge-check.mjs" ] || fail "codex step (pair $k): the rest is not installed"
+  done
+  [ "$(cat "$TMP/p-$f/.codex/install/$f.mjs")" = mine ] || fail "codex step (foreign $f): overwritten"
+  [ -L "$TMP/l-$f/.codex/install/$f.mjs" ] && cmp -s "$TMP/l-$f/elsewhere/$f.mjs" "$ROOT/install/$f.mjs" || fail "codex step (linked $f): changed"
+  # Over an installed pair: one foreign member keeps the other as it is.
+  mkdir -p "$TMP/q-$f"
+  codex_run "$TMP/q-$f" "$TMP/step2.sh" >/dev/null || fail "codex step (seed q-$f): exit $?"
+  echo mine >"$TMP/q-$f/.codex/install/$f.mjs"
+  echo "// keep" >>"$TMP/q-$f/.codex/install/$other.mjs"
+  codex_run "$TMP/q-$f" "$TMP/step2.sh" >/dev/null || fail "codex step (pair q-$f): exit $?"
+  [ "$(cat "$TMP/q-$f/.codex/install/$f.mjs")" = mine ] && [ "$(tail -n 1 "$TMP/q-$f/.codex/install/$other.mjs")" = "// keep" ] || fail "codex step (pair q-$f): replaced"
+  mkdir -p "$TMP/$f-bin" "$TMP/b-$f"
+  sed "s/docs-check/$f/" "$BIN2/cp" >"$TMP/$f-bin/cp"
+  chmod +x "$TMP/$f-bin/cp"
+  seed_pair="$TMP/b-$f"
+  codex_run "$seed_pair" "$TMP/step2.sh" >/dev/null || fail "codex step (seed b-$f): exit $?"
+  echo "// keep" >>"$seed_pair/$TM"
+  before=$(sha_of "$seed_pair/.codex")
+  code=0; out=$(codex_run "$seed_pair" "$TMP/step2.sh" PATH="$TMP/$f-bin:$BIN:$PATH") || code=$?
+  [ "$code" -ne 0 ] || fail "codex step ($f backup fails): not aborted"
+  [ "$(sha_of "$seed_pair/.codex")" = "$before" ] || fail "codex step ($f backup fails): ~/.codex changed"
+done
+cp -R "$TMP/fx" "$TMP/fxp"
+rm "$TMP/fxp/allye-plugin-$VER/install/tracks.mjs" "$TMP/fxp/allye-plugin-$VER/install/running.mjs"
+tar -czf "$TMP/fxp.tar.gz" -C "$TMP/fxp" "allye-plugin-$VER"
+mkdir -p "$TMP/p4"
+out=$(codex_run "$TMP/p4" "$TMP/step2.sh" FAKE_TARBALL="$TMP/fxp.tar.gz") || fail "codex step (release without tracks): exit $?"
+[ "$out" = "v$VER has no parallel build scripts: one Engineer builds all tasks." ] || fail "codex step (release without tracks): got: $out"
+[ -f "$TMP/p4/.codex/install/bridge-check.mjs" ] && [ ! -e "$TMP/p4/$TM" ] && [ ! -e "$TMP/p4/$RM" ] || fail "codex step (release without tracks): wrong files"
 # A copy that looks like Allye's (@AGENTS.md) but has no marker is foreign: kept.
 mkdir -p "$TMP/h3/.codex/templates"
 cp -R "$ROOT/templates/git-docs" "$TMP/h3/.codex/templates/"

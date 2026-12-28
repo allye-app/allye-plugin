@@ -537,6 +537,17 @@ if (toolProblems("`openbot.create_bot` {name}").length !== 1 || toolProblems('`o
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+// --- Claude Code: the plugin is the repository itself (ALY-328 [AC-11]) -----------------------------
+{
+  const json = (f) => JSON.parse(readFileSync(join(root, f), "utf8"));
+  const [entry] = json(".claude-plugin/marketplace.json").plugins;
+  if (entry.source.url !== "https://github.com/allye-app/allye-plugin.git" || Object.keys(entry.source).sort().join() !== "source,url") fail("marketplace.json: the plugin is not the whole repository");
+  for (const [f, manifest] of [["marketplace.json", entry], ["plugin.json", json(".claude-plugin/plugin.json")]]) for (const key of ["files", "exclude", "strict", "skills"]) if (key in manifest) fail(`${f}: "${key}" can leave parts of the plugin out`);
+  const shipped = ["skills/bridge/references/tracks.md", "install/tracks.mjs", "install/running.mjs"];
+  for (const f of shipped) if (!existsSync(join(root, f))) fail(`${f}: missing from the plugin`);
+  if (spawnSync("git", ["-C", root, "check-ignore", "--no-index", ...shipped]).status !== 1) fail("the parallel rules or scripts are ignored by git");
+}
+
 if (errors.length) {
   console.error(`Install guide checks failed (${errors.length}):`);
   for (const e of errors) console.error(`- ${e}`);
