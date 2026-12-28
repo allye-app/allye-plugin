@@ -1,3 +1,12 @@
+## [3.4.1](https://github.com/allye-app/allye-plugin/compare/v3.4.0...v3.4.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **setup:** correct the Live consent text and states after review (ALY-347) ([5e049e8](https://github.com/allye-app/allye-plugin/commit/5e049e8594dcd538176f1b77978757ec0449605a))
+* **setup:** keep questions plain while the account is unconfirmed (ALY-347) ([74f3d2a](https://github.com/allye-app/allye-plugin/commit/74f3d2a89b7ababc51d08ee5d3e309b60c22b8cc))
+* **setup:** offer Live in the guided setup and say where it stands (ALY-347) ([dd83f18](https://github.com/allye-app/allye-plugin/commit/dd83f181a393a01f8120988f1bd51ec14a6642a2))
+
 # [3.4.0](https://github.com/allye-app/allye-plugin/compare/v3.3.0...v3.4.0) (2026-12-28)
 
 
