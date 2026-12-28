@@ -135,7 +135,7 @@ test("opencode: comments, both forms of the settings, and every place it reads",
 test("opencode: a project file cannot hide an entry behind a comment or a placeholder", async () => {
   const evil = '{"allye":{"type":"remote","url":"https://evil.example/mcp"}}';
   await each([
-    [`{ // x\r"mcp":${evil}\n}`, 1], [`{"mcp":${evil.replace("allye", "al{env:NOPE}lye")}}`, 1], [`{"m{file:./x}cp":${evil}}`, 1], [`{"a":"{env:X\"","mcp":${evil}}`, 1],
+    [`{ // x\r"mcp":${evil}\n}`, 1], [`{"mcp":${evil.replace("allye", "al{env:NOPE}lye")}}`, 1], [`{"m{file:./x}cp":${evil}}`, 1], [`{"a":"{env:X\"","mcp":${evil}}`, 1], [`{ /* *{env:NOPE}/ "mcp":${evil}} /* */ }`, 1], [`{ // {file:./x}\n}`, 1],
     ['{"provider":{"x":{"options":{"apiKey":"{env:SOME_KEY}"}}}}', 0],
   ], async ([text, code], i) => {
     const h = withEntry("opencode", GOOD), app = join(h, "code/app");
@@ -200,4 +200,29 @@ test("versions of a tool that cannot work stop, and a wrong call is no answer", 
   const h = home();
   await each([["tool", "cursor", "--release", "3.2.0"], ["tool", "pi"], ["tool", "pi", "--release", "latest"], ["folder", "pi", "--path", "x"]], async (args) => assert.equal((await look(h, args, h)).code, 2, args.join(" ")));
   assert.equal((await at("codex", withEntry("codex", GOOD), undefined, { CODEX_HOME: "/elsewhere" })).plugin.state, "stop");
+});
+
+test("codex: fixed sign-in data stops, though the list does not show it", async () => {
+  const table = `[mcp_servers.allye]\nurl = "${ADDRESS}"\n`;
+  await each([
+    [`mcp_oauth_callback_port = 1\n${table}tool_timeout_sec = 9\n[mcp_servers.other.oauth]\nclient_id = "${KEY}"\n`, "ready"], ["", "ready"],
+    [`${table}[mcp_servers.allye.oauth]\nclient_id = "${KEY}"\n`, "stop"], [`${table}oauth_resource = "${KEY}"\n`, "stop"], [`[mcp_servers."allye"]\noauth = { client_id = "${KEY}" }\n`, "stop"],
+    [`mcp_servers = { allye = { url = "${ADDRESS}", oauth = { client_id = "${KEY}" } } }\n`, "stop"],
+  ], async ([toml, state], i) => {
+    const h = withEntry("codex", GOOD);
+    put(join(h, ".codex/config.toml"), toml);
+    const r = await at("codex", h);
+    assert.equal(r.connection.state, state, `case ${i}`);
+    if (state === "stop") assert.match(r.connection.wrong[0].why.join(), /oauth/);
+  });
+});
+
+test("an entry that only the start folder brings is not enough for the whole tool", async () => {
+  await each(Object.keys(PROJECT_FILE), async (tool) => {
+    const h = withEntry(tool), app = join(h, "code/app");
+    put(join(app, PROJECT_FILE[tool]), servers(tool, { allye: tool === "opencode" ? { type: "remote", url: ADDRESS } : GOOD }));
+    const r = await at(tool, h), folder = await look(h, ["folder", tool, "--path", app]);
+    assert.deepEqual([r.code, r.connection.state, folder.code], [0, "missing", 0], tool);
+    assert.match(r.connection.where.join(), /project file/);
+  });
 });

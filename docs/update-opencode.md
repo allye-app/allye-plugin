@@ -66,7 +66,7 @@ if [ -L "$CFG" ] && [ ! -e "$CFG" ]; then echo "opencode.json is a dangling syml
 CFG=$(readlink -f "$CFG") || { echo "could not resolve opencode.json; left unchanged" >&2; exit 1; }
 [ -f "$CFG" ] || { echo "opencode.json is not a regular file; left unchanged" >&2; exit 1; }
 jq -e . "$CFG" >/dev/null || { echo "opencode.json is not valid JSON; left unchanged" >&2; exit 1; }
-CUR=$(jq -r 'try ([(.plugin // [])[] | (if type == "array" then .[0] else . end) | select(type == "string" and startswith("allye-opencode@"))] | first // "" | ltrimstr("allye-opencode@")) catch ""' "$CFG")
+CUR=$(jq -r 'try ([(.plugin // [])[] | (if type == "array" then .[0] else . end) | select(type == "string" and test("^allye-opencode@[0-9]+\\.[0-9]+\\.[0-9]+$")) | ltrimstr("allye-opencode@")] | sort_by(split(".") | map(tonumber)) | last // "") catch ""' "$CFG")
 if [[ "$CUR" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$CUR" != "$VERSION" ] && [ "${ALLYE_ALLOW_DOWNGRADE:-}" != 1 ]; then
   LOW=$(printf '%s\n%s\n' "$CUR" "$VERSION" | sort -V | head -n 1)
   if [ "$LOW" != "$CUR" ]; then

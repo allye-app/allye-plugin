@@ -34,7 +34,7 @@ test("each rule of the spec stands in its section", () => {
     "What each tool needs": ["set `RAW` to the version of `<P>`", "**OpenCode 2:**", "nothing has changed", "**Pi older than 0.99**", "**Windows without WSL, or a cloud version of a tool:** not supported", "`CODEX_HOME`", "never take another source"],
     "Step 1": ["`<P>/docs/setup-tools.md` is missing: this release is too old", "**change nothing and do not sign in.**", "Only the user removes it"],
     "Step 2": ["Nothing missing and nothing old: ask nothing", "ask **one** question that names each thing on its own line", "**every conversation of this tool on this computer**", "hooks that run at the start of a session and around tool calls", "whose default branch the marketplace follows", "The yes covers exactly the things shown.", "A no: stop; nothing has changed."],
-    "Step 3": ["**Only for a new item, never for one that was there before**", "call it \"not verified\", never the release", "**Run `look tool` first, also after a restart and in every later run**", "Never go around it, and never set `ALLYE_REPLACE` in this setup.", "**paste the same sentence there**", "End your turn.", "`claude plugin marketplace update allye-marketplace`, then `claude plugin update"],
+    "Step 3": ["**Only for a new item, never for one that was there before**", "call it \"not verified\", never the release", "**Run `look tool` first, also after a restart and in every later run**", "**Add the connection only when the last `look` said `missing`,**", "An entry that is there: only `codex mcp login allye`", "Never go around it, and never set `ALLYE_REPLACE` in this setup.", "**paste the same sentence there**", "End your turn.", "`claude plugin marketplace update allye-marketplace`, then `claude plugin update"],
     "Step 4": ["`projects.project_resolve` with the address that `setup match` printed", "`.allye` or the file is a link: stop for that folder.", "never change it without a yes to exactly that", "the user picks one for that folder", "**Never change the main model of the tool:**", "`look folder <tool> --path <folder>`", "It is advice", "**Recommend a project whose code is on this computer:**"],
     "Step 5": ["**It creates or changes nothing: ask no question,**", "each clone on its own line, each link file with its content", "it is not committed"],
     "Step 6": ["names the chosen key. Only then say \"ready\".", "finds `node`", "add it only after a yes", "**one spec per conversation, and one spec at a time in a code folder.**", "what was not checked"],
@@ -160,6 +160,9 @@ test("OpenCode: nothing of the user is lost without a yes, and the question show
   assert.equal(readFileSync(file, "utf8"), before);
   assert.equal(openCode("update", h, { ALLYE_REPLACE: "1" }).code, 1);
   assert.equal(openCode("update", h, { ALLYE_REPLACE: lost(r) }).code, 0);
+  put(file, { plugin: ["allye-opencode@1.0.0", "allye-opencode@9.0.0"] });
+  const newer = openCode("update", h);
+  assert.ok(newer.code === 1 && newer.all.includes("allye-opencode@9.0.0 is newer"), newer.all);
 });
 
 test("OpenCode 2 and two settings files are refused before any change", () => {
@@ -235,11 +238,14 @@ test("Codex: an entry named allye is replaced only after a yes, and the look sho
     assert.ok(!r.all.includes(KEY), r.all);
     return r.out.split("\n");
   };
-  const url = (u) => ({ type: "streamable_http", url: u });
+  assert.deepEqual(see(`Error: bad line "No MCP server named 'allye' found." ${KEY}`), ["cannot tell"]);
+  const url = (u, more) => ({ type: "streamable_http", url: u, http_headers: null, ...more });
   assert.deepEqual(see("Error: No MCP server named 'allye' found."), ["none"]);
   assert.deepEqual(see(`Error: broken ${KEY}`), ["cannot tell"]);
   assert.deepEqual(see(url(ADDRESS), `[mcp_servers.allye]\nurl = "${ADDRESS}"\n[mcp_servers.other]\nbearer_token_env_var = "X"\n`), ["address: right"]);
   assert.deepEqual(see(url(`https://old.example/${KEY}?k=${KEY}`), `[mcp_servers."allye"]\nurl = "https://old.example"\nhttp_headers = { K = "${KEY}" }\n[mcp_servers.allye.oauth]\nclient_id = "${KEY}"\n[mcp_servers.allyeold]\nx = 1\n`), ["address: another one, host old.example", "setting: http_headers", "setting: oauth"]);
-  assert.deepEqual(see(url(`https://me:${KEY}@old.example/mcp`), `mcp_servers.allye = { url = "x" }\n`), ["address: another one, with sign-in data in it", "settings: not in the usual form, cannot be read"]);
+  assert.deepEqual(see(url(`https://me:${KEY}@old.example/mcp`), `mcp_servers.allye = { url = "x" }\n`), ["address: another one, in an unusual form", "settings: not in the usual form, cannot be read"]);
+  assert.deepEqual(see(url(ADDRESS, { http_headers: { K: KEY } }), `[mcp_servers.allye]\n"http_headers" = { K = "${KEY}" }\nargs = [\n["x"],\n]\n${KEY.replaceAll("-", "_")} = 1\n`), ["address: right", "setting: http_headers", "setting: one more"]);
+  for (const odd of [KEY, `https:\\\\${KEY}`, `https://old.example\n${KEY}`, `https://old.example/\u001b[31m`]) assert.equal(see(url(odd))[0], "address: another one, in an unusual form", odd);
   assert.equal(see({ type: "stdio", command: KEY })[0], "address: none, it starts a program or cannot be read");
 });

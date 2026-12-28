@@ -23,12 +23,18 @@ Tell the user the version. If no valid version resolves, stop here: nothing has 
 First look whether an entry named `allye` is there. `codex mcp add` replaces an entry of that name without asking, and the plain output of `codex mcp get` can hold keys, so run this block, which shows only the host and the names of settings:
 
 ```bash
-if ENTRY=$(codex mcp get allye --json 2>&1); then
-  printf '%s' "$ENTRY" | jq -r '(.transport.url? // "") as $u | if $u == "https://mcp.allye.app/mcp" then "address: right" elif $u == "" then "address: none, it starts a program or cannot be read" elif ($u | contains("@")) then "address: another one, with sign-in data in it" else "address: another one, host " + ($u | sub("^[A-Za-z]+://"; "") | sub("[/?#].*$"; "")) end' 2>/dev/null || echo "address: cannot be read"
-  awk '/^[ \t]*\[/ { t = $0; gsub(/[ \t"\047]/, "", t); on = t ~ /^\[mcp_servers\.allye[].]/; if (t ~ /^\[mcp_servers\.allye\./) { sub(/^\[mcp_servers\.allye\./, "", t); sub(/[].].*$/, "", t); print "setting: " t; on = 0 }; next }
-    on && match($0, /^[ \t]*[A-Za-z_]+[ \t]*[.=]/) { k = substr($0, RSTART, RLENGTH); gsub(/[ \t.=]/, "", k); if (k != "url") print "setting: " k; seen = 1 }
-    END { if (!seen) print "settings: not in the usual form, cannot be read" }' "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || echo "settings: cannot be read"
-elif [[ "$ENTRY" == *"No MCP server named"* ]]; then echo "none"
+if ENTRY=$(codex mcp get allye --json 2>/dev/null); then
+  { printf '%s' "$ENTRY" | jq -r '(.transport.url? // "") as $u
+    | (if $u == "https://mcp.allye.app/mcp" then "address: right" elif $u == "" then "address: none, it starts a program or cannot be read"
+       elif ($u | test("\\Ahttps?://[A-Za-z0-9.-]+(:[0-9]+)?([/?#]|\\z)")) and ($u | test("[@\\\\[:cntrl:]]") | not) then "address: another one, host " + ($u | capture("\\Ahttps?://(?<h>[A-Za-z0-9.-]+)").h)
+       else "address: another one, in an unusual form" end),
+      (.transport | to_entries[] | select(.value != null and (.key | test("\\A(http_headers|env_http_headers|bearer_token_env_var)\\z"))) | "setting: " + .key)' 2>/dev/null || echo "address: cannot be read"
+    awk 'function show(k) { print "setting: " (k ~ /^(http_headers|env_http_headers|bearer_token_env_var|oauth|oauth_resource|scopes|enabled|enabled_tools|disabled_tools|startup_timeout_sec|tool_timeout_sec|tools)$/ ? k : "one more") }
+      /^[ \t]*\[[^][]+\][ \t\r]*(#.*)?$/ { t = $0; gsub(/[] \t\r"\047[]/, "", t); sub(/#.*/, "", t); on = t == "mcp_servers.allye"; if (on) seen = 1; if (sub(/^mcp_servers\.allye\./, "", t)) { sub(/\..*/, "", t); show(t) }; next }
+      on && match($0, /^[ \t]*["\047]?[A-Za-z_]+["\047]?[ \t]*[.=]/) { k = substr($0, RSTART, RLENGTH); gsub(/[ \t.="\047]/, "", k); if (k != "url") show(k) }
+      END { if (!seen) print "settings: not in the usual form, cannot be read" }' "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || echo "settings: cannot be read"
+  } | sort -u
+elif codex mcp get allye --json 2>&1 | grep -Fxq "Error: No MCP server named 'allye' found."; then echo "none"
 else echo "cannot tell"; fi
 unset ENTRY
 ```

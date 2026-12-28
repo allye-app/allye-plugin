@@ -32,6 +32,8 @@ function json(file, openCode) {
   try {
     let text = readFileSync(file, "utf8");
     if (openCode && /\{(?:env|file):[^}]*["\r\n]/i.test(text)) return null;
+    // A placeholder in a comment can end that comment before OpenCode reads the rest.
+    if (openCode && [...text.matchAll(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g)].some(([m]) => m[0] === "/" && PLACE.test(m))) return null;
     if (openCode) for (const re of [/("(?:\\.|[^"\\])*")|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, /("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g]) text = text.replace(re, (_, string) => string ?? "");
     const j = JSON.parse(text);
     return openCode && hidden(j) ? null : j;
@@ -83,6 +85,21 @@ const claudeFile = () => join(env.CLAUDE_CONFIG_DIR || HOME, ".claude.json");
 const openCodeDir = () => join(isAbsolute(env.XDG_CONFIG_HOME ?? "") ? env.XDG_CONFIG_HOME : join(HOME, ".config"), "opencode");
 const piDir = () => env.PI_CODING_AGENT_DIR || join(HOME, ".pi/agent");
 
+/** Has the user's Codex entry fixed sign-in data? Its list does not say. Not in the usual form: any such word counts. */
+function codexSignIn() {
+  const file = join(HOME, ".codex/config.toml");
+  if (!stat(file)) return false;
+  let text;
+  try { text = readFileSync(file, "utf8"); } catch { return true; }
+  let inside = false, usual = false, found = false;
+  for (const line of text.split(/\r?\n/)) {
+    const table = /^\s*\[([^[\]]+)\]\s*(#.*)?$/.exec(line)?.[1].replace(/[\s"']/g, "");
+    if (table !== undefined) { inside = /^mcp_servers\.allye(\.|$)/.test(table); usual ||= inside; found ||= inside && /^mcp_servers\.allye\.oauth/.test(table); }
+    else if (inside && /^\s*["']?oauth/.test(line)) found = true;
+  }
+  return found || (!usual && /oauth|client_id|client_secret/i.test(text));
+}
+
 /** Every entry named allye that the tool would read here, as [where, entry]. */
 function entries(tool, folder, withUser) {
   const found = [], dirs = above(folder);
@@ -100,7 +117,7 @@ function entries(tool, folder, withUser) {
     if (withUser) add("your settings", claudeFile(), servers);
   }
   if (tool === "opencode") {
-    for (const d of dirs) for (const f of ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]) if (join(d, f) !== join(openCodeDir(), f)) add(`project file ${f}`, join(d, f), openCode);
+    for (const d of dirs) for (const f of ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]) if (join(d, f) !== join(openCodeDir(), f)) add(d === HOME && f.startsWith(".") ? `your ${f}` : `project file ${f}`, join(d, f), openCode);
     if (withUser) for (const f of ["opencode.json", "opencode.jsonc"]) add(`your ${f}`, join(openCodeDir(), f), openCode);
     if (withUser) for (const f of ["opencode.json", "opencode.jsonc"]) if (!dirs.includes(HOME)) add(`your .opencode/${f}`, join(HOME, ".opencode", f), openCode);
     if (withUser && (env.OPENCODE_CONFIG_CONTENT || env.OPENCODE_CONFIG_DIR)) found.push(["OPENCODE_CONFIG_CONTENT or OPENCODE_CONFIG_DIR", UNREADABLE]);
@@ -124,7 +141,7 @@ function entries(tool, folder, withUser) {
       if (!Array.isArray(all)) found.push(["your settings", UNREADABLE]);
       else for (const x of all.filter((s) => own(s, "name") === "allye")) {
         const t = Object.fromEntries(Object.entries(own(x, "transport") ?? {}).filter(([, v]) => v !== null)); // Codex lists unused fields as null
-        found.push(["your settings", { ...t, enabled: x.enabled }]);
+        found.push(["your settings", { ...t, enabled: x.enabled, ...(codexSignIn() && { oauth: true }) }]);
       }
     }
   }
@@ -133,7 +150,8 @@ function entries(tool, folder, withUser) {
 function connection(tool, folder, withUser) {
   const all = entries(tool, folder, withUser).map(([where, c]) => ({ where, why: judge(tool, c) })), wrong = all.filter((e) => e.why.length);
   if (wrong.length) return { state: "stop", wrong };
-  return { state: all.length ? "ready" : "missing", ...(all.length && { where: [...new Set(all.map((e) => e.where))] }) };
+  // Asked for the whole tool, an entry that only this folder brings is not enough: the next folder has none.
+  return { state: all.some((e) => !withUser || !/^(project file|local settings)/.test(e.where)) ? "ready" : "missing", ...(all.length && { where: [...new Set(all.map((e) => e.where))] }) };
 }
 
 // --- plugin ------------------------------------------------------------------------------
