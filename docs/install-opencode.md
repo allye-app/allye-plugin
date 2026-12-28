@@ -36,20 +36,26 @@ Merge the Allye entries into the user's OpenCode config and pin the plugin to `a
 
 Safety rules the block implements:
 
-- If only `opencode.jsonc` exists (no `opencode.json`), it stops and reports; it never creates `opencode.json` next to it.
+- OpenCode 2 is refused, because a plugin for version 1 does not run there. Say that the Allye plugin for OpenCode 2 does not exist yet.
+- If `opencode.jsonc` exists, alone or beside `opencode.json`, it stops and reports; it never creates `opencode.json` next to it.
 - The config is validated first: invalid JSON leaves the file byte-for-byte unchanged, nothing is backed up, and you report the parse error to the user.
 - The config directory is `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is an absolute path other than `/`; an empty, relative or all-slash value counts as unset (trailing slashes are stripped first) and falls back to `~/.config/opencode`.
 - A symlinked config is resolved (`readlink -f` needs GNU coreutils or macOS 12.3+), and the file mode is preserved. A dangling symlink at `opencode.json` stops the run.
 - A `plugin` value that is not an array makes the transform fail, and the config is left unchanged.
 - Close OpenCode before running this (a running OpenCode may rewrite the file). A shell killed mid-run can leave a `.opencode.json.XXXXXX` temp file (mode 600) in the config directory; delete it. An existing config is copied first (private, mode 600) to `~/.allye/backups/opencode/opencode.json.allye.backup.<UTC ts>`, and the new content is transformed from that copy into a temporary file in the same directory. If the copy fails, or the config changed since the copy, the config is left unchanged. The path is reported only after the config was replaced; on a failure after the backup, the message names the kept backup. A new config (none existed) is created private (mode 600). Backups accumulate in `~/.allye/backups/opencode/`; tell the user where they are so they can prune them.
 - The pin replaces the existing `allye-opencode` entry in place (same position; appended only when absent). jq rewrites the file, so its formatting is normalised and large numbers or duplicate keys may be normalised too; the backup has the original bytes. Only the file mode is preserved, not ownership or group.
-- This guide does not check for a downgrade: if the config pins a newer `allye-opencode@<version>`, it is replaced by the resolved version.
+- **It asks before something of the user is lost.** An `allye` entry with another address, switched off or with other fields, an `allye-mcp` entry with an address or fields that are not Allye's, a newer `allye-opencode@<version>` or one from another source: the block names what would be lost, without values, and changes nothing. Show this to the user. Only after a yes to exactly that, set `ALLYE_REPLACE` to the shown text and run the block again; it fits no other loss.
 - The legacy `allye-mcp` MCP entry is dropped from the config; `opencode mcp logout allye-mcp` (which clears only that obsolete registration) runs only after the config was replaced, and a logout failure is reported to the user and is not fatal.
-- An existing `allye` MCP entry is replaced with the Allye default (type, url, enabled); a differing previous entry is replaced and is recoverable from the backup.
+- The `allye` MCP entry ends as the Allye default (type, url, enabled). A differing one is replaced only after that yes and is recoverable from the backup.
 
 ```bash
 : "${VERSION:?run the version step first}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
+OCV=$(opencode --version 2>/dev/null || :)
+if [[ "$OCV" =~ (^|[^0-9.])([0-9]+)\.[0-9]+ ]] && [ "${BASH_REMATCH[2]}" -ge 2 ]; then
+  echo "This is OpenCode ${BASH_REMATCH[2]}. The Allye plugin runs only in OpenCode 1; nothing was changed." >&2
+  exit 1
+fi
 X="${XDG_CONFIG_HOME:-}"
 case "$X" in /*) ;; *) X="" ;; esac
 while [ "${X%/}" != "$X" ]; do X="${X%/}"; done
@@ -58,6 +64,10 @@ DIR="$X/opencode"
 CFG="$DIR/opencode.json"
 if [ ! -e "$CFG" ] && [ -e "$DIR/opencode.jsonc" ]; then
   echo "Found opencode.jsonc but no opencode.json: not creating a second config. Report this to the user and stop; a jsonc config must be migrated or edited by hand." >&2
+  exit 1
+fi
+if [ -e "$CFG" ] && [ -e "$DIR/opencode.jsonc" ]; then
+  echo "Found opencode.json and opencode.jsonc. OpenCode reads both and opencode.jsonc wins: nothing was changed. Report this to the user; one of the two must go first." >&2
   exit 1
 fi
 if [ -L "$CFG" ] && [ ! -e "$CFG" ]; then echo "opencode.json is a dangling symlink; left unchanged" >&2; exit 1; fi
@@ -70,6 +80,26 @@ B=""
 SEED=""
 if [ -f "$CFG" ]; then
   jq -e . "$CFG" >/dev/null || { echo "opencode.json is not valid JSON; left unchanged" >&2; exit 1; }
+  # What would be lost, without any value of the file: only the user may agree to it.
+  LOST=$(jq -r --arg v "$VERSION" '
+    def nums: split(".") | map(tonumber);
+    def entry(k): if (.mcp | type) == "object" then .mcp[k] else null end;
+    [ (entry("allye") | select(. != null) | if type != "object" then "the entry allye is no object" else
+        (if .url != "https://mcp.allye.app/mcp" then "the entry allye has another address" else empty end),
+        (if has("enabled") and .enabled != true then "the entry allye is switched off" else empty end),
+        ((keys - ["type", "url", "enabled"]) | select(length > 0) | "the entry allye has other fields: " + (map(if IN("headers", "oauth", "timeout", "command", "environment") then . else "one more" end) | unique | join(", "))) end),
+      (entry("allye-mcp") | select(. != null) | if (type == "object" and ((keys - ["type", "url", "enabled", "oauth"]) == []) and ((.url // "") | tostring | test("^https://([a-z0-9-]+\\.)*(allye|devshire)\\.app(/[^?#]*)?$"))) then empty else "the entry allye-mcp has another address or other fields and would be removed" end),
+      ([.plugin[]? | if type == "array" then .[0] else . end | select(type == "string" and startswith("allye-opencode")) | select(. != "allye-opencode")
+        | (capture("^allye-opencode@(?<n>[0-9]+\\.[0-9]+\\.[0-9]+)$").n // "other")] as $p
+        | ($p | map(select(. != "other" and nums > ($v | nums))) | first // empty | "the plugin is newer: " + .),
+          (if ($p | index("other")) then "an allye-opencode entry from another source or without a plain version" else empty end)),
+      (if ([.plugin[]? | select(type == "array" and (.[0] | type == "string" and startswith("allye-opencode")) and length > 1)] | length) > 1 then "the options of a second allye-opencode entry" else empty end)
+    ] | join("; ")' "$CFG") || { echo "opencode.json has an unexpected shape; left unchanged" >&2; exit 1; }
+  if [ -n "$LOST" ] && [ "${ALLYE_REPLACE:-}" != "$LOST" ]; then
+    echo "Nothing was changed, for this would be lost: $LOST" >&2
+    echo "Show it to the user; only after a yes to exactly this, set ALLYE_REPLACE to that text, word for word, and run this block again." >&2
+    exit 1
+  fi
   BD="$HOME/.allye/backups/opencode"
   ( umask 077; mkdir -p "$BD" )
   chmod 700 "$BD"

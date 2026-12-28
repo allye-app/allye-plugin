@@ -51,8 +51,8 @@ Bridge recommends a model for each role within your current company and route. I
 | OpenBot | OpenBot connection | skill `allye-commander` | instructions of each Commander bot | [set up](docs/install-openbot.md) |
 
 Every harness uses one server named `allye`. Tenant selection happens during OAuth consent; the harness owns client registration, token storage and refresh.
-
-**OpenBot:** paste into the chat of any bot: "Set up Allye for my projects: read docs/install-openbot.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step." The bot needs at most three answers from you (what is missing at the start, which projects, one final list) and your Allye sign-in, and creates no bot, skill or section and clones nothing before your yes to the list. You get one **Commander** bot per project; each spec gets its own thread, its own copy of the code and temporary helpers, so two specs can run at the same time. Your other bots stay as they are. Paste it again into the same bot to add a project, update or go on after a stop.
+- **Guided setup, for Claude Code, Codex, OpenCode, Pi and OMP:** paste into a conversation of the tool, with its name in the place of `<tool>`: "Set up Allye for my projects in <tool>: read docs/setup-tools.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step." It checks what is missing, connects Allye, asks which projects, links each code folder and checks the result. You answer at most three questions and sign in once; it only adds, and nothing is created before your yes. After it, a conversation opened in the code folder of a project is its **Commander**: one spec at a time per folder. OpenCode 2 is not supported yet, nor is Windows without WSL. What was seen working in which tool, and what was not: [observed](docs/spikes/tool-setup.md). Steps: [docs/setup-tools.md](docs/setup-tools.md).
+- **OpenBot:** paste into the chat of any bot: "Set up Allye for my projects: read docs/install-openbot.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step." The bot needs at most three answers from you (what is missing at the start, which projects, one final list) and your Allye sign-in, and creates no bot, skill or section and clones nothing before your yes to the list. You get one **Commander** bot per project; each spec gets its own thread, its own copy of the code and temporary helpers, so two specs can run at the same time. Your other bots stay as they are. Paste it again into the same bot to add a project, update or go on after a stop.
 
 ### Claude Code
 
@@ -130,8 +130,8 @@ hooks/                      Claude Code hooks (bootstrap, pinned preferences, Li
 .claude-plugin/, .mcp.json  Claude Code plugin and marketplace manifests
 manifests/                  Codex copy of the bootstrap (codex/AGENTS.md, synced), a sample OpenCode config (opencode/) and the Commander skill entry and instructions (openbot/)
 packages/                   allye-opencode (OpenCode plugin) and allye-pi (Pi/OMP extension, root package.json), both on npm
-install.sh, install/        organization skills installer and its tests; the Bridge scripts (their model tables are in crew/), the setup helper (setup.mjs), the helper for specs and code copies at the same time (running.mjs) and the one that works out which tasks are built together (tracks.mjs)
-docs/                       per-harness install and update guides, the shared project setup steps, models per role, organization skills details
+install.sh, install/        organization skills installer and its tests; the Bridge scripts (their model tables are in crew/), the setup helper (setup.mjs), the one that looks at a tool before its setup (setup-look.mjs), the helper for specs and code copies at the same time (running.mjs) and the one that works out which tasks are built together (tracks.mjs)
+docs/                       per-harness install and update guides, the guided setup for the five tools (setup-tools.md), the shared project setup steps, models per role, organization skills details
 ```
 
 ## Development

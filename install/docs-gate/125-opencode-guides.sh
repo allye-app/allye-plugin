@@ -105,7 +105,7 @@ newhome() { local h; h=$(mktemp -d "$TMP/home.XXXXXX"); mkdir -p "$h/.config/ope
 sum() { cksum <"$1"; }
 backups() { find "$1/.allye/backups/opencode" -type f -name 'opencode.json.allye.backup.*' 2>/dev/null | wc -l | tr -d ' '; }
 
-MIXED='{"$schema":"https://opencode.ai/config.json","theme":"system","mcp":{"x":{"type":"local","command":["x"]},"allye-mcp":{"type":"remote","url":"https://old"}},"plugin":["foo","allye-opencode","baz","allye-opencode@1.0.0",["allye-opencode@2.0.0",{"a":1}],"bar"]}'
+MIXED='{"$schema":"https://opencode.ai/config.json","theme":"system","mcp":{"x":{"type":"local","command":["x"]},"allye-mcp":{"type":"remote","url":"https://allye-mcp.devshire.app/mcp"}},"plugin":["foo","allye-opencode","baz","allye-opencode@1.0.0",["allye-opencode@2.0.0",{"a":1}],"bar"]}'
 
 for G in install update; do
   # Version step: valid forms, refusal of junk, npm existence.

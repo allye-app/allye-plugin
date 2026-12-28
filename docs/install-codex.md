@@ -20,14 +20,29 @@ Tell the user the version. If no valid version resolves, stop here: nothing has 
 
 ## Step 1: Configure the MCP server
 
-Add one server named `allye` through Codex's native MCP command:
+First look whether an entry named `allye` is there. `codex mcp add` replaces an entry of that name without asking, and the plain output of `codex mcp get` can hold keys, so run this block, which shows only the host and the names of settings:
 
 ```bash
-codex mcp add allye --url https://mcp.allye.app/mcp
-codex mcp get allye
+if ENTRY=$(codex mcp get allye --json 2>/dev/null); then
+  { printf '%s' "$ENTRY" | jq -r '(.transport.url? // "") as $u
+    | (if $u == "https://mcp.allye.app/mcp" then "address: right" elif $u == "" then "address: none, it starts a program or cannot be read"
+       elif ($u | test("\\Ahttps?://[A-Za-z0-9.-]+(:[0-9]+)?([/?#]|\\z)")) and ($u | test("[@\\\\[:cntrl:]]") | not) then "address: another one, host " + ($u | capture("\\Ahttps?://(?<h>[A-Za-z0-9.-]+)").h)
+       else "address: another one, in an unusual form" end),
+      (.transport | to_entries[] | select(.value != null and (.key | test("\\A(http_headers|env_http_headers|bearer_token_env_var)\\z"))) | "setting: " + .key)' 2>/dev/null || echo "address: cannot be read"
+    awk 'function show(k) { print "setting: " (k ~ /^(http_headers|env_http_headers|bearer_token_env_var|oauth|oauth_resource|scopes|enabled|enabled_tools|disabled_tools|startup_timeout_sec|tool_timeout_sec|tools)$/ ? k : "one more") }
+      /^[ \t]*\[[^][]+\][ \t\r]*(#.*)?$/ { t = $0; gsub(/[] \t\r"\047[]/, "", t); sub(/#.*/, "", t); on = t == "mcp_servers.allye"; if (on) seen = 1; if (sub(/^mcp_servers\.allye\./, "", t)) { sub(/\..*/, "", t); show(t) }; next }
+      on && match($0, /^[ \t]*["\047]?[A-Za-z_]+["\047]?[ \t]*[.=]/) { k = substr($0, RSTART, RLENGTH); gsub(/[ \t.="\047]/, "", k); if (k != "url") show(k) }
+      END { if (!seen) print "settings: not in the usual form, cannot be read" }' "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || echo "settings: cannot be read"
+  } | sort -u
+elif codex mcp get allye --json 2>&1 | grep -Fxq "Error: No MCP server named 'allye' found."; then echo "none"
+else echo "cannot tell"; fi
+unset ENTRY
 ```
 
-If `allye` already exists with a different URL, fixed headers or fixed OAuth client metadata, replace that entry alone:
+- `none`: add it with `codex mcp add allye --url https://mcp.allye.app/mcp`.
+- `address: right`, and no setting named `http_headers`, `env_http_headers`, `bearer_token_env_var` or one that starts with `oauth`: keep it as it is.
+- `cannot tell`: stop; nothing has changed. Tell the user.
+- Everything else, also something that cannot be read: it may be the user's own. Say the host and the names of the settings, never a value, and that a replacement signs this entry out and drops all its settings. Ask whether to replace exactly this entry. **Only after a yes to exactly that** run the block below. A no: stop; nothing has changed.
 
 ```bash
 codex mcp logout allye

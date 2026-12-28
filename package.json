@@ -57,7 +57,7 @@
     "test:hooks": "bash hooks/test-allye-hooks.sh && bash hooks/test-session-preferences.sh && bash hooks/test-live-report.sh && npm run test:hooks-config",
     "test:bootstrap": "bash test/test-bootstrap.sh && bash hooks/test-session-start.sh",
     "test:agents": "node test/test-agents.mjs && node --test --test-concurrency=4 \"test/test-crew-*.mjs\"",
-    "test:guides": "node test/test-install-guides.mjs",
+    "test:guides": "node test/test-install-guides.mjs && node --test test/test-setup-tools.mjs test/test-setup-look.mjs",
     "test:openbot": "node --test test/test-running.mjs test/test-setup.mjs test/test-openbot-package.mjs",
     "test:docs-gate": "bash install/test-docs-gate.sh",
     "test:lean": "node --test \"test/test-bridge-*.mjs\" test/test-symlinked-scripts.mjs test/test-tracks.mjs test/test-parallel-join.mjs",

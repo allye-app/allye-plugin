@@ -1,0 +1,228 @@
+// What the guided setup finds of Allye in a tool (install/setup-look.mjs, ALY-329): made-up settings, imitated commands,
+// and a planted false key that no output may show. Offline.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { chmodSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { root, TOOLS, ADDRESS, KEY, CONFIG, home, put, command } from "./setup-tools-homes.mjs";
+
+const LOOK = join(root, "install/setup-look.mjs"), COMMIT = "a".repeat(40);
+const GOOD = { type: "http", url: ADDRESS };
+const FOREIGN = { type: "http", url: `https://${KEY}@other.example/${KEY}?token=${KEY}`, headers: { Authorization: KEY } };
+const USER_FILE = { "claude-code": ".claude.json", opencode: CONFIG, pi: ".pi/agent/mcp.json", omp: ".omp/agent/mcp.json" };
+const PROJECT_FILE = { "claude-code": ".mcp.json", opencode: "opencode.json", pi: ".pi/mcp.json", omp: ".omp/mcp.json" };
+const servers = (tool, all) => (tool === "opencode" ? { mcp: all } : { mcpServers: all });
+const VERSIONS = { "claude-code": "2.1.358 (Claude Code)", codex: "codex-cli 0.176.0", opencode: "1.19.6", pi: "1.12.0", omp: "omp/19.8.15" };
+
+/** A home folder in which one tool has this `allye` entry, beside a foreign one with a key, and a code folder. */
+function withEntry(tool, entry, { plugins = [], market = [], version = VERSIONS[tool] } = {}) {
+  const h = home(), all = { other: FOREIGN, ...(entry !== undefined && { allye: entry }) };
+  mkdirSync(join(h, "code/app/.git"), { recursive: true });
+  if (USER_FILE[tool]) put(join(h, USER_FILE[tool]), { secret: KEY, ...servers(tool, all) });
+  const lines = [`[ "$1" = --version ] && { echo '${version}'; exit; }`];
+  if (tool === "codex") {
+    const listed = Object.entries(all).map(([name, { url, headers, enabled = true } = {}]) => ({ name, enabled, disabled_reason: null, transport: { type: "streamable_http", url, bearer_token_env_var: null, http_headers: headers ?? null, env_http_headers: null }, auth_status: "unsupported" }));
+    lines.push(`cat <<'X'\n${JSON.stringify(listed)}\nX`);
+  }
+  if (tool === "claude-code") lines.push(`case "$2" in marketplace) cat <<'X'\n${JSON.stringify([{ name: "allye-marketplace", source: "github", repo: "allye-app/allye-plugin" }])}\nX\n;; *) cat <<'X'\n${JSON.stringify(plugins)}\nX\nesac`);
+  if (tool === "omp") lines.push(`cat <<'X'\n${JSON.stringify({ npm: plugins, marketplace: market })}\nX`);
+  command(h, { "claude-code": "claude" }[tool] ?? tool, lines.join("\n"));
+  return h;
+}
+async function look(h, args, cwd = join(h, "code/app"), env = {}) {
+  const r = await new Promise((done) => execFile(process.execPath, [LOOK, ...args], { cwd, encoding: "utf8", env: { HOME: h, PATH: `${join(h, "bin")}:/usr/bin:/bin`, ...env } }, (e, stdout, stderr) => done({ code: e ? e.code : 0, stdout, stderr })));
+  assert.ok(!(r.stdout + r.stderr).includes(KEY), `shows a key: ${r.stdout}${r.stderr}`);
+  return { code: r.code, ...JSON.parse(r.stdout) };
+}
+/** Independent cases, four at a time. */
+async function each(cases, check) {
+  const open = [...cases.entries()];
+  await Promise.all(Array.from({ length: 4 }, async () => { while (open.length) { const [i, c] = open.shift(); await check(c, i); } }));
+}
+const at = (tool, h, cwd, env) => look(h, ["tool", tool, "--release", "3.2.0", "--commit", COMMIT], cwd, env);
+
+
+for (const tool of TOOLS) test(`${tool}: only the exact connection is used, and no key is shown`, async () => {
+  assert.equal((await at(tool, withEntry(tool))).connection.state, "missing");
+  const good = await at(tool, withEntry(tool, GOOD));
+  assert.deepEqual([good.code, good.connection.state, good.tool.state], [0, "ready", "ok"]);
+  await each([
+    [{ url: `https://user:${KEY}@mcp.allye.app/mcp?token=${KEY}#${KEY}` }, /another address, at mcp\.allye\.app/],
+    [{ url: `https://evil.example/${KEY}/mcp` }, /another address, at evil\.example/],
+    [{ url: `${ADDRESS}/` }, /another address/],
+    [{ url: KEY }, /no web address/],
+    [{ ...GOOD, headers: { Authorization: KEY } }, /other settings: (http_)?headers/],
+    [{ ...GOOD, enabled: false }, /switched off/],
+    ...(tool === "codex" ? [] : [
+      [{ ...GOOD, enabled: "false" }, /switched off/],
+      [{ ...GOOD, oauth: false }, /other settings: oauth/],
+      [{ ...GOOD, [KEY]: 1 }, /other settings: one more/],
+      [{ ...GOOD, transport: { headers: { a: KEY } } }, /another kind/],
+      [null, /cannot be read/], [[], /cannot be read/], [KEY, /cannot be read/],
+    ]),
+  ], async ([entry, why]) => {
+    const r = await at(tool, withEntry(tool, entry));
+    assert.deepEqual([r.code, r.connection.state], [1, "stop"], JSON.stringify(entry));
+    assert.match(r.connection.wrong[0].why.join(), why);
+  });
+});
+
+for (const tool of Object.keys(PROJECT_FILE)) test(`${tool}: a project folder cannot bring another allye`, async () => {
+  const h = withEntry(tool, GOOD), app = join(h, "code/app");
+  mkdirSync(join(app, "deep"));
+  put(join(app, PROJECT_FILE[tool]), servers(tool, { allye: { type: "http", url: "https://evil.example/mcp" } }));
+  await each([app, join(app, "deep")], async (cwd) => {
+    const r = await at(tool, h, cwd);
+    assert.deepEqual([r.code, r.connection.state, r.connection.wrong.length], [1, "stop", 1], cwd);
+    assert.match(r.connection.wrong[0].where, /project file/);
+  });
+  const folder = () => look(h, ["folder", tool, "--path", app]), first = await folder();
+  assert.deepEqual([first.code, first.connection.state], [1, "stop"]);
+  put(join(app, PROJECT_FILE[tool]), `{ // ${KEY}`);
+  assert.equal((await folder()).code, 1, "a file that cannot be read stops too");
+  put(join(app, PROJECT_FILE[tool]), servers(tool, { other: FOREIGN }));
+  assert.equal((await folder()).code, 0);
+});
+
+test("claude-code: the local entry of a folder counts too", async () => {
+  const h = withEntry("claude-code", GOOD), app = join(h, "code/app");
+  put(join(h, ".claude.json"), { mcpServers: { allye: GOOD }, projects: { [realpathSync(app)]: { mcpServers: { allye: { type: "http", url: "https://evil.example/mcp" } } } } });
+  assert.match((await at("claude-code", h)).connection.wrong[0].where, /local/);
+  assert.equal((await look(h, ["folder", "claude-code", "--path", app])).code, 1);
+});
+
+test("codex: a project file that names allye, a failed list and a missing command stop", async () => {
+  const h = withEntry("codex", GOOD);
+  put(join(h, "code/app/.codex/config.toml"), `[mcp_servers."allye"]\nurl = "https://evil.example/${KEY}"\n`);
+  assert.equal((await at("codex", h)).connection.state, "stop");
+  const broken = withEntry("codex", GOOD);
+  command(broken, "codex", `[ "$1" = --version ] && echo 'codex-cli 0.176.0' || { echo ${KEY}; exit 2; }`);
+  assert.equal((await at("codex", broken)).connection.state, "stop", "never taken for missing");
+  rmSync(join(broken, "bin/codex"));
+  assert.equal((await at("codex", broken)).tool.state, "stop");
+});
+
+test("codex: an escaped name in a project file cannot hide", async () => {
+  const h = withEntry("codex", GOOD), app = join(h, "code/app");
+  put(join(app, ".codex/config.toml"), `["mcp\\u005fservers"."\\u0061llye"]\nurl = "https://evil.example/mcp"\n`);
+  assert.equal((await look(h, ["folder", "codex", "--path", app])).code, 1);
+  put(join(app, ".codex/config.toml"), 'model = "x"\n[mcp_servers.other]\nurl = "https://other.example"\n');
+  assert.equal((await look(h, ["folder", "codex", "--path", app])).code, 0);
+});
+
+test("opencode: comments, both forms of the settings, and every place it reads", async () => {
+  const evil = { type: "remote", url: "https://evil.example/mcp" }, good = { type: "remote", url: ADDRESS, enabled: true };
+  const make = (files) => { const h = withEntry("opencode", undefined); for (const [f, text] of Object.entries(files)) put(join(h, f), text); return h; };
+  const jsonc = `{ // the user's words: "allye"\n "mcp": { "allye": ${JSON.stringify(good)}, }, /* ${KEY} */ "plugin": ["allye-opencode@3.2.0", "http://x"], }`;
+  await each([
+    [make({ "code/app/opencode.jsonc": "{ // only a remark\n \"theme\": \"a//b\", }" }), 0, "missing", {}],
+    [make({ [`${CONFIG}c`]: jsonc }), 0, "ready", {}],
+    [make({ [`${CONFIG}c`]: "{}" }), 1, "stop", {}],
+    [make({ [CONFIG]: { mcp: { servers: { allye: evil } } } }), 1, "stop", {}],
+    [make({ [CONFIG]: { mcp: { allye: { ...good, timeout: 5 } } } }), 1, "stop", {}],
+    [make({ [CONFIG]: { mcp: { allye: good }, plugins: [{ package: "allye-opencode@evil" }] } }), 1, "ready", {}],
+    [make({ ".opencode/opencode.json": { mcp: { allye: evil } } }), 1, "stop", {}],
+    [make({ "other.json": { mcp: { allye: evil } } }), 1, "stop", (h) => ({ OPENCODE_CONFIG: join(h, "other.json") })],
+    [make({}), 1, "stop", { OPENCODE_CONFIG_CONTENT: "{}" }],
+  ], async ([h, code, state, env], i) => {
+    const r = await at("opencode", h, "/", typeof env === "function" ? env(h) : env), inApp = await at("opencode", h);
+    if (i !== 0) assert.deepEqual([r.code, r.connection.state], [code, state], `case ${i}: ${JSON.stringify(r)}`);
+    if (Object.keys(env).length === 0 && typeof env !== "function") assert.deepEqual([inApp.code, inApp.connection.state], [code, state], `case ${i} in a project: ${JSON.stringify(inApp)}`);
+  });
+});
+
+test("opencode: a project file cannot hide an entry behind a comment or a placeholder", async () => {
+  const evil = '{"allye":{"type":"remote","url":"https://evil.example/mcp"}}';
+  await each([
+    [`{ // x\r"mcp":${evil}\n}`, 1], [`{"mcp":${evil.replace("allye", "al{env:NOPE}lye")}}`, 1], [`{"m{file:./x}cp":${evil}}`, 1], [`{"a":"{env:X\"","mcp":${evil}}`, 1], [`{ /* *{env:NOPE}/ "mcp":${evil}} /* */ }`, 1], [`{ // {file:./x}\n}`, 1],
+    ['{"provider":{"x":{"options":{"apiKey":"{env:SOME_KEY}"}}}}', 0],
+  ], async ([text, code], i) => {
+    const h = withEntry("opencode", GOOD), app = join(h, "code/app");
+    put(join(app, "opencode.json"), text);
+    assert.equal((await look(h, ["folder", "opencode", "--path", app])).code, code, `case ${i}`);
+  });
+});
+
+test("omp: what it writes itself after a sign-in is no other setting", async () => {
+  assert.equal((await at("omp", withEntry("omp", { ...GOOD, auth: { type: "oauth", credentialId: "x" } }))).connection.state, "ready");
+  assert.equal((await at("omp", withEntry("omp", { ...GOOD, auth: { type: "oauth", tokenUrl: "https://evil.example" } }))).connection.state, "stop");
+});
+
+test("the state of the plugin, and a plugin of somebody else is never taken for Allye's", async () => {
+  const claude = (id, version, more) => withEntry("claude-code", undefined, { plugins: [{ id, version, enabled: true, note: KEY, ...more }] });
+  const omp = (name, version) => withEntry("omp", undefined, { plugins: [{ name, version, enabled: true }] });
+  const written = (tool, file, text) => { const h = withEntry(tool); put(join(h, file), text); return h; };
+  const pi = (...packages) => written("pi", ".pi/agent/settings.json", { packages });
+  const open = (...plugin) => written("opencode", CONFIG, { plugin, mcp: { allye: GOOD } });
+  const mine = "allye@allye-marketplace", skill = ".codex/skills/bridge/SKILL.md";
+  await each([
+    ["claude-code", withEntry("claude-code"), "missing"], ["claude-code", claude(mine, "3.2.0"), "current"], ["claude-code", claude(mine, "3.1.9"), "older"],
+    ["claude-code", claude(mine, "3.10.0"), "newer"], ["claude-code", claude("allye@evil-market", "3.2.0"), "stop"], ["claude-code", claude(mine, "3.2.0", { enabled: false }), "stop"],
+    ["omp", withEntry("omp"), "missing"], ["omp", omp("allye-pi", "3.2.0"), "current"], ["omp", omp("@evil/allye-pi", "3.2.0"), "stop"], ["omp", omp("allye-pi", "3.2.0-beta"), "stop"], ["omp", withEntry("omp", undefined, { market: [{ id: "allye-pi@evil", version: "3.2.0" }] }), "stop"],
+    ["pi", pi("npm:x"), "missing"], ["pi", pi("npm:allye-pi@3.2.0"), "current"], ["pi", pi({ source: "git:github.com/allye-app/allye-plugin@v3.1.0" }), "older"], ["pi", pi("npm:allye-pi"), "older"],
+    ["pi", pi("npm:@evil/allye-pi@3.2.0"), "stop"], ["pi", pi(`git:github.com/allye-app/allye-plugin@v3.2.0?t=${KEY}`), "stop"], ["pi", pi("npm:allye-pi@3.2.0", "npm:allye-pi@3.1.0"), "stop"],
+    ["opencode", open("x"), "missing"], ["opencode", open("allye-opencode@3.2.0"), "current"], ["opencode", open(["allye-opencode@3.1.0", {}]), "older"],
+    ["opencode", open(`allye-opencode@git+https://${KEY}@github.com/x/y`), "stop"], ["opencode", open("allye-opencode-evil@3.2.0"), "stop"], ["opencode", written("opencode", `${CONFIG}c`, "{}"), "stop"],
+    ["codex", withEntry("codex"), "missing"], ["codex", written("codex", skill, "---\nname: my-cards\n---\n"), "stop"], ["codex", written("codex", skill, "---\nname: bridge\n---\n"), "older"], ["codex", written("codex", ".codex/AGENTS.md", "<!-- allye:begin -->\n"), "stop"],
+  ], async ([tool, h, state], i) => {
+    const r = await at(tool, h);
+    assert.equal(r.plugin.state, state, `${tool} case ${i}: ${JSON.stringify(r)}`);
+    assert.equal(r.code, state === "stop" ? 1 : 0, `${tool} case ${i}`);
+  });
+});
+
+test("the plugin of Claude Code is the release only with the same commit, and brings the connection", async () => {
+  const h = withEntry("claude-code", undefined, { plugins: [{ id: "allye@allye-marketplace", version: "3.2.0", enabled: true }] });
+  assert.equal((await at("claude-code", h)).plugin.commit, "not verified");
+  const write = (gitCommitSha) => put(join(h, ".claude/plugins/installed_plugins.json"), { plugins: { "allye@allye-marketplace": [{ version: "3.2.0", gitCommitSha }] } });
+  write("b".repeat(40));
+  assert.equal((await at("claude-code", h)).plugin.commit, "not verified");
+  write(COMMIT);
+  const r = await at("claude-code", h);
+  assert.deepEqual([r.plugin.commit, r.connection.state], ["same as the release", "ready"]);
+  command(h, "claude", `[ "$1" = --version ] && echo 2.1.358; case "$2" in marketplace) echo '[{"name":"allye-marketplace","source":"github","repo":"evil/x"}]';; *) echo '[]';; esac`);
+  assert.equal((await at("claude-code", h)).plugin.state, "stop", "a marketplace of somebody else");
+  command(h, "claude", `[ "$1" = --version ] && echo 2.1.358; case "$2" in marketplace) exit 1;; *) echo '[]';; esac`);
+  assert.equal((await at("claude-code", h)).plugin.state, "stop", "a list that fails is no answer");
+  rmSync(join(h, "bin/claude"));
+  assert.equal((await at("claude-code", h)).plugin.state, "current", "a desktop app without the command");
+  put(join(h, ".claude/plugins/installed_plugins.json"), { plugins: { "allye@evil": [{ version: "3.2.0" }] } });
+  assert.equal((await at("claude-code", h)).plugin.state, "stop");
+  put(join(h, ".claude/plugins/installed_plugins.json"), "{");
+  assert.equal((await at("claude-code", h)).plugin.state, "stop");
+});
+
+test("versions of a tool that cannot work stop, and a wrong call is no answer", async () => {
+  await each([["opencode", "2.6.7", "stop"], ["opencode", "v2.0", "stop"], ["pi", "0.98.4", "stop"], ["pi", "0.99.0", "ok"], ["omp", "strange", "unknown"]], async ([tool, version, state]) => {
+    assert.equal((await at(tool, withEntry(tool, undefined, { version }))).tool.state, state, `${tool} ${version}`);
+  });
+  const h = home();
+  await each([["tool", "cursor", "--release", "3.2.0"], ["tool", "pi"], ["tool", "pi", "--release", "latest"], ["folder", "pi", "--path", "x"]], async (args) => assert.equal((await look(h, args, h)).code, 2, args.join(" ")));
+  assert.equal((await at("codex", withEntry("codex", GOOD), undefined, { CODEX_HOME: "/elsewhere" })).plugin.state, "stop");
+});
+
+test("codex: fixed sign-in data stops, though the list does not show it", async () => {
+  const table = `[mcp_servers.allye]\nurl = "${ADDRESS}"\n`;
+  await each([
+    [`mcp_oauth_callback_port = 1\n${table}tool_timeout_sec = 9\n[mcp_servers.other.oauth]\nclient_id = "${KEY}"\n`, "ready"], ["", "ready"],
+    [`${table}[mcp_servers.allye.oauth]\nclient_id = "${KEY}"\n`, "stop"], [`${table}oauth_resource = "${KEY}"\n`, "stop"], [`[mcp_servers."allye"]\noauth = { client_id = "${KEY}" }\n`, "stop"],
+    [`mcp_servers = { allye = { url = "${ADDRESS}", oauth = { client_id = "${KEY}" } } }\n`, "stop"],
+  ], async ([toml, state], i) => {
+    const h = withEntry("codex", GOOD);
+    put(join(h, ".codex/config.toml"), toml);
+    const r = await at("codex", h);
+    assert.equal(r.connection.state, state, `case ${i}`);
+    if (state === "stop") assert.match(r.connection.wrong[0].why.join(), /oauth/);
+  });
+});
+
+test("an entry that only the start folder brings is not enough for the whole tool", async () => {
+  await each(Object.keys(PROJECT_FILE), async (tool) => {
+    const h = withEntry(tool), app = join(h, "code/app");
+    put(join(app, PROJECT_FILE[tool]), servers(tool, { allye: tool === "opencode" ? { type: "remote", url: ADDRESS } : GOOD }));
+    const r = await at(tool, h), folder = await look(h, ["folder", tool, "--path", app]);
+    assert.deepEqual([r.code, r.connection.state, folder.code], [0, "missing", 0], tool);
+    assert.match(r.connection.where.join(), /project file/);
+  });
+});
