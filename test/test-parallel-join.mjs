@@ -155,7 +155,7 @@ function commander(w, { stop, before = {} } = {}) {
     save("plan");
   }
 
-  /** Before a wave, step 4. Each track is logged before its `make`: see the open questions of the report. */
+  /** Before a wave, step 4. Each track is logged before its `make`. */
   async function copies() {
     for (const p of log.planned) {
       let t = log.tracks.find((x) => x.plan === p.plan);
@@ -247,18 +247,13 @@ function commander(w, { stop, before = {} } = {}) {
   /** Join step 5. The log keeps the failure: without it a resume would merge this track again. */
   async function failed(t, pair, why, c) {
     put(join(M, `joins/output-${t.plan}.txt`), `${why}\n${c?.output ?? ""}`);
-    const changedByCheck = c?.receipt.problems.flatMap((p) => p.match(/^the code changed while the check was running: (.*)$/)?.[1].split(", ") ?? []) ?? [];
+    const changedByCheck = c?.receipt.changedByChecks ?? [];
     const undo = () => tracks("undo", ...pair, "--save", join(M, "joins"));
     if (changedByCheck.length) {
       const plain = await undo();
       assert.deepEqual([plain.exit, plain.reasons[0].reason], [1, "changed"], "undo keeps what it was not told about");
     }
-    const named = () => tracks("undo", ...pair, "--save", join(M, "joins"), ...changedByCheck.flatMap((p) => ["--made", p]));
-    let r = await named();
-    // Bug of tracks.mjs (see the `todo` test below): it puts a changed file back and then its own `merge --abort`
-    // fails on the old file times. A `git status`, which refreshes the index, and the same call again get through.
-    if (r.error === "git merge failed") { await git(repo, "status"); r = await named(); }
-    ok(r);
+    ok(await tracks("undo", ...pair, "--save", join(M, "joins"), ...changedByCheck.flatMap((p) => ["--made", p])));
     const saved = changedByCheck.length ? join(M, "joins", readdirSync(join(M, "joins")).find((f) => f.startsWith("undo-"))) : null;
     Object.assign(t, { state: "stopped", why, saved });
     save(`stopped ${t.plan}`);
@@ -326,7 +321,7 @@ function commander(w, { stop, before = {} } = {}) {
         if (r.removeBranch) await given(r.removeBranch);
         await at("branch-removed", t);
       } else if (r.reasons[0].reason === "missing" && await tip(t.branch) && t.state === "joined") {
-        await git(repo, "branch", "-q", "-d", t.branch); // no command is given for this: see the report
+        await git(repo, "branch", "-q", "-d", t.branch); // Remove copies: the copy went, the branch did not
       } else kept[t.plan] = r.reasons.map((x) => x.reason);
     }
     return kept;
@@ -509,8 +504,7 @@ describe("parallel tracks, from claim to removed copies", { concurrency: 8 }, ()
     await clean(w);
   });
 
-  // To be a plain test once `undo` calls `checkout-index` with `-u`.
-  test("tracks undo takes back a merge in one call after a check changed a merged file", { todo: "install/tracks.mjs: checkout-index without -u" }, async () => {
+  test("tracks undo takes back a merge in one call after a check changed a merged file", async () => {
     const w = await world(1);
     await git(w.repo, "checkout", "-q", "-b", "side");
     put(join(w.repo, "shared.txt"), "from the track\n");

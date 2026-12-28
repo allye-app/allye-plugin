@@ -623,10 +623,9 @@ function undo(args) {
       unlinkSync(join(repo, path));
       for (let dir = dirname(path); dir !== "."; dir = dirname(dir)) { try { rmdirSync(join(repo, dir)); } catch { break; } }
     }
-    if (now.changed.length) git(repo, ["checkout-index", "-f", "--", ...now.changed]);
+    if (now.changed.length) git(repo, ["checkout-index", "-f", "-u", "--", ...now.changed]);
   }
-  if (was === "committed") git(repo, ["reset", "-q", "--keep", at]);
-  else git(repo, ["merge", "--abort"]);
+  try { git(repo, was === "committed" ? ["reset", "-q", "--keep", at] : ["merge", "--abort"]); } catch (e) { if (!e.git) throw e; }
   const after = state(c);
   if (after.state !== "not-begun") return { ...refuse({ reason: "not-restored", seen: after.seen }), ...(saved && { saved }) };
   return { ok: true, state: "not-begun", was, ...(saved && { saved }) };

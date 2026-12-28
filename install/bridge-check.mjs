@@ -1119,8 +1119,8 @@ export async function run(plan, previous) {
   if (measure) problems.push('only a measurement ("measure": true): it never counts as a check');
   const peakMb = await memory.peakMb();
   const after = point(repo);
-  const moved = [...(after.head === before.head ? [] : ["HEAD"]), ...changes(repo, before.tree, after.tree).map((c) => c.path), ...dirtyModules(repo, after.tree)];
-  if (moved.length) problems.push(`the code changed while the check was running: ${[...new Set(moved)].slice(0, 20).map(show).join(", ")}`);
+  const moved = [...(after.head === before.head ? [] : ["HEAD"]), ...changes(repo, before.tree, after.tree).map((c) => c.path), ...dirtyModules(repo, after.tree)], changedByChecks = [...new Set(moved)];
+  if (moved.length) problems.push(`the code changed while the check was running: ${changedByChecks.slice(0, 20).map(show).join(", ")}`);
 
   const paths = changed.map((c) => c.path);
   const named = p.commands.flatMap((c) => (c.argv ?? []).map((w) => relative(repo, resolve(c.real ?? repo, w))));
@@ -1134,7 +1134,7 @@ export async function run(plan, previous) {
   const receipt = {
     version: 1, status: problems.length ? "blocked" : ciPending.length ? "ci-pending" : "passed", ...id, checkedAt: before.head,
     changed: paths, readFirst, instructionsChanged: paths.filter((f) => needsBase(at, f)), ignored: ignoredSince(repo, plan.started),
-    results, ciPending, testDrop, problems, peakMb, // not part of the key: it differs from run to run
+    results, ciPending, testDrop, problems, changedByChecks, peakMb, // not part of the key: it differs from run to run
   };
   return { ...receipt, key: keyOf(receipt) };
 }
