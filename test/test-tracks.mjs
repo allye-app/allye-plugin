@@ -181,6 +181,19 @@ test("plan: one Engineer gives one track per wave and one dispatch, and says why
   assert.match(s.plan(tasks, "--no-harness").places.note, /harness/);
 });
 
+test("plan: without a readable table of harnesses one Engineer builds", (t) => {
+  const s = spec(t), bare = join(s.dir, "bare");
+  for (const f of ["tracks", "running"]) put(join(bare, `install/${f}.mjs`), read(fileURLToPath(new URL(`../install/${f}.mjs`, import.meta.url))));
+  writeFileSync(s.file, JSON.stringify({ version: 1, tasks: [task(1), task(2)] }));
+  for (const table of [null, "broken", '{"harnesses":[]}']) {
+    if (table) put(join(bare, "crew/harnesses.json"), table);
+    const r = spawnSync(process.execPath, [join(bare, "install/tracks.mjs"), "plan", "--tasks", s.file, "--repo", s.repo, "--harness", "codex"], { encoding: "utf8", env: { ...process.env, XDG_CONFIG_HOME: s.config } });
+    const found = JSON.parse(r.stdout);
+    assert.deepEqual([r.status, found.engineers, found.one], [0, 1, "harness"], r.stdout);
+    assert.match(found.places.note, /table of harnesses is missing or broken/);
+  }
+});
+
 test("plan: the strictest of two harness entries counts, and no stated limit is none", (t) => {
   const s = spec(t);
   const none = s.plan(four, "--harness", "openbot");

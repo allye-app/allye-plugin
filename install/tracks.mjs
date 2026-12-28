@@ -253,7 +253,9 @@ export function availableMemory({ platform = process.platform, read = readText, 
 /** How many helpers the harness runs at once: 1, its own limit, or null when none is stated. */
 function harnessLimit(ids, notes) {
   if (!ids.length) { notes.push("no harness was given, so one Engineer"); return 1; }
-  const table = readJson(join(dirname(realpathSync(new URL(import.meta.url))), "..", "crew", "harnesses.json")).harnesses;
+  let table;
+  try { table = readJson(join(dirname(realpathSync(new URL(import.meta.url))), "..", "crew", "harnesses.json")).harnesses; } catch { table = null; }
+  if (!object(table)) { notes.push("the table of harnesses is missing or broken, so one Engineer"); return 1; }
   const limits = ids.map((id) => {
     const p = Object.hasOwn(table, id) ? table[id].parallel : null;
     if (["observed", "documented"].includes(p?.status)) return p.limit ?? null;
