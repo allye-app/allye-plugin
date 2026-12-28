@@ -29,6 +29,7 @@ Check that this version exists on npm. The release tag can appear before the npm
 ```bash
 : "${VERSION:?}" "${TAG:?}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
+NPMV=$(cd "$HOME" && npm view allye-pi@"$VERSION" version) && [ -n "$NPMV" ] || { echo "allye-pi@$VERSION is not on npm; nothing was changed." >&2; return 1 2>/dev/null || exit 1; }
 (cd "$HOME" && npm view allye-pi@"$VERSION" version dist.integrity)
 ```
 

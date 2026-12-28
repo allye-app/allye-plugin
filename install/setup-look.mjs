@@ -23,10 +23,14 @@ const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const own = (x, k) => (isObject(x) && Object.hasOwn(x, k) ? x[k] : undefined);
 const list = (x) => (Array.isArray(x) ? x : []);
 
-/** undefined: not there. null: there, but no plain JSON. */
-function json(file) {
+/** undefined: not there. null: there, but no JSON. `comments`: OpenCode allows comments and a last comma. */
+function json(file, comments) {
   if (!stat(file)) return undefined;
-  try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; }
+  try {
+    let text = readFileSync(file, "utf8");
+    if (comments) for (const re of [/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, /("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g]) text = text.replace(re, (_, string) => string ?? "");
+    return JSON.parse(text);
+  } catch { return null; }
 }
 function run(command, ...args) {
   const r = spawnSync(command, args, { encoding: "utf8", timeout: 60_000, maxBuffer: 32 << 20, stdio: ["ignore", "pipe", "ignore"] });
@@ -41,13 +45,15 @@ function runJson(...call) {
 // --- connections -----------------------------------------------------------------------
 
 // Fields that name no other server and no way to sign in. Any other field stops the setup; only known names are printed.
-const HARMLESS = ["type", "url", "enabled", "transport", "description", "timeout", "exposure", "toolExposure"];
+const HARMLESS = ["type", "url", "enabled", "transport", "description", "timeout", "exposure", "toolExposure"]; // OpenCode: only the first three, for its install guide sets exactly these
 const KNOWN = ["headers", "http_headers", "env_http_headers", "http_headers_helper", "bearer_token_env_var", "headersHelper", "auth", "oauth", "command", "args", "env", "cwd", "disabled"];
 const REMOTE = [undefined, "http", "remote", "streamable_http", "streamable-http"];
 
+const UNREADABLE = Symbol("a settings file that cannot be read");
 /** Is this entry exactly the connection to Allye? The reasons hold no value of the entry but the host. */
 function judge(tool, c) {
-  if (c === null || !isObject(c)) return ["cannot be read"];
+  if (c === UNREADABLE) return ["the settings cannot be read, so it is not known whether they hold an allye"];
+  if (!isObject(c)) return ["the entry allye cannot be read"];
   const why = [];
   if (c.url !== ADDRESS) {
     let host = "no web address";
@@ -57,7 +63,7 @@ function judge(tool, c) {
   if (!REMOTE.includes(c.type) || !REMOTE.includes(c.transport)) why.push("another kind of connection");
   if (Object.hasOwn(c, "enabled") && c.enabled !== true) why.push("switched off");
   const signedIn = tool === "omp" && isObject(c.auth) && c.auth.type === "oauth" && Object.keys(c.auth).every((k) => ["type", "credentialId"].includes(k)); // what OMP itself writes after a sign-in
-  const extra = Object.keys(c).filter((k) => !HARMLESS.includes(k) && !(k === "auth" && signedIn));
+  const extra = Object.keys(c).filter((k) => !(tool === "opencode" ? HARMLESS.slice(0, 3) : HARMLESS).includes(k) && !(k === "auth" && signedIn));
   if (extra.length) why.push(`other settings: ${[...new Set(extra.map((k) => (KNOWN.includes(k) ? k : "one more")))].join(", ")}`);
   return why;
 }
@@ -76,9 +82,9 @@ const piDir = () => env.PI_CODING_AGENT_DIR || join(HOME, ".pi/agent");
 function entries(tool, folder, withUser) {
   const found = [], dirs = above(folder);
   const add = (where, file, pick) => {
-    const j = json(file);
+    const j = json(file, tool === "opencode");
     if (j === undefined) return;
-    if (!isObject(j)) { found.push([where, null]); return; }
+    if (!isObject(j)) { found.push([where, UNREADABLE]); return; }
     for (const c of pick(j)) if (c !== undefined) found.push([where, c]);
   };
   const servers = (j) => [own(own(j, "mcpServers"), "allye")];
@@ -91,6 +97,8 @@ function entries(tool, folder, withUser) {
   if (tool === "opencode") {
     for (const d of dirs) for (const f of ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]) if (join(d, f) !== join(openCodeDir(), f)) add(`project file ${f}`, join(d, f), openCode);
     if (withUser) for (const f of ["opencode.json", "opencode.jsonc"]) add(`your ${f}`, join(openCodeDir(), f), openCode);
+    if (withUser) for (const f of ["opencode.json", "opencode.jsonc"]) if (!dirs.includes(HOME)) add(`your .opencode/${f}`, join(HOME, ".opencode", f), openCode);
+    if (withUser && (env.OPENCODE_CONFIG_CONTENT || env.OPENCODE_CONFIG_DIR)) found.push(["OPENCODE_CONFIG_CONTENT or OPENCODE_CONFIG_DIR", UNREADABLE]);
     if (withUser && env.OPENCODE_CONFIG) add("the file in OPENCODE_CONFIG", resolve(env.OPENCODE_CONFIG), openCode);
   }
   if (tool === "pi" || tool === "omp") {
@@ -103,11 +111,12 @@ function entries(tool, folder, withUser) {
       if (d === HOME || !stat(file)) continue;
       let text = null;
       try { text = readFileSync(file, "utf8"); } catch { /* cannot be read */ }
-      if (text === null || (/mcp_servers/.test(text) && /allye/i.test(text))) found.push(["project file .codex/config.toml", null]);
+      // Not read as TOML: the name anywhere beside servers, or an escaped letter that could hide it, is enough to stop.
+      if (text === null || /\\u/i.test(text) || (/mcp_servers/.test(text) && /allye/i.test(text))) found.push(["project file .codex/config.toml", UNREADABLE]);
     }
     if (withUser) {
       const all = runJson("codex", "mcp", "list", "--json");
-      if (!Array.isArray(all)) found.push(["your settings", null]);
+      if (!Array.isArray(all)) found.push(["your settings", UNREADABLE]);
       else for (const x of all.filter((s) => own(s, "name") === "allye")) {
         const t = Object.fromEntries(Object.entries(own(x, "transport") ?? {}).filter(([, v]) => v !== null)); // Codex lists unused fields as null
         found.push(["your settings", { ...t, enabled: x.enabled }]);
@@ -136,13 +145,17 @@ const print = (dir) => { const h = createHash("sha256"); for (const f of files(d
 
 const PLUGIN = {
   "claude-code"({ release, commit }) {
-    const installed = list(own(own(json(join(env.CLAUDE_CONFIG_DIR || join(HOME, ".claude"), "plugins/installed_plugins.json")), "plugins"), "allye@allye-marketplace"));
+    const file = json(join(env.CLAUDE_CONFIG_DIR || join(HOME, ".claude"), "plugins/installed_plugins.json")), plugins = own(file, "plugins") ?? {};
+    const installed = list(own(plugins, "allye@allye-marketplace"));
     const listed = runJson("claude", "plugin", "list", "--json");
-    const all = listed === undefined ? installed.map((p) => ({ id: "allye@allye-marketplace", version: own(p, "version"), enabled: true })) : listed; // a desktop app without the command
+    // A desktop app without the command: its file of installed plugins.
+    const all = listed === undefined && file !== null ? Object.entries(plugins).flatMap(([id, at]) => list(at).map((p) => ({ id, version: own(p, "version"), enabled: true }))) : listed;
     if (!Array.isArray(all)) return stop("the list of plugins cannot be read");
     const mine = all.filter((p) => /^allye@/.test(own(p, "id") ?? ""));
     if (mine.some((p) => p.id !== "allye@allye-marketplace")) return stop("a plugin named allye from another marketplace");
-    const market = list(runJson("claude", "plugin", "marketplace", "list", "--json")).find((m) => own(m, "name") === "allye-marketplace");
+    const markets = listed === undefined ? [] : runJson("claude", "plugin", "marketplace", "list", "--json");
+    if (!Array.isArray(markets)) return stop("the list of marketplaces cannot be read");
+    const market = markets.find((m) => own(m, "name") === "allye-marketplace");
     if (market && !(market.source === "github" && market.repo === "allye-app/allye-plugin")) return stop("a marketplace named allye-marketplace from another source");
     if (!mine.length) return { state: "missing" };
     if (mine.some((p) => p.enabled !== true)) return stop("the Allye plugin is switched off");
@@ -167,10 +180,9 @@ const PLUGIN = {
   opencode({ release }) {
     const specs = [];
     for (const f of ["opencode.json", "opencode.jsonc"]) {
-      const j = json(join(openCodeDir(), f));
+      const j = json(join(openCodeDir(), f), true);
       if (j === undefined) continue;
-      if (f === "opencode.jsonc") return stop("there is an opencode.jsonc, which this setup cannot change");
-      if (!isObject(j)) return stop("opencode.json cannot be read");
+      if (!isObject(j)) return stop(`${f} cannot be read`);
       for (const key of ["plugin", "plugins"]) specs.push(...list(own(j, key)).map((p) => (Array.isArray(p) ? p[0] : own(p, "package") ?? p)).filter((s) => typeof s === "string" && /(^|[/:@])allye-(opencode|plugin)/.test(s)));
     }
     if (!specs.length) return { state: "missing" };
@@ -220,6 +232,11 @@ function look(args) {
   need(o, "release");
   if (!matches(RELEASE, o.release) || (o.commit !== undefined && !matches(SHA, o.commit))) throw usage("--release needs x.y.z and --commit a full commit id");
   const found = { tool: version(name), plugin: PLUGIN[name](o), connection: connection(name, process.cwd(), true) };
+  const byHand = "there is an opencode.jsonc, which this setup cannot change: the user adds the lines by hand";
+  if (name === "opencode" && stat(join(openCodeDir(), "opencode.jsonc"))) {
+    if (["missing", "older"].includes(found.plugin.state)) found.plugin = stop(byHand);
+    if (found.connection.state === "missing") found.connection = { state: "stop", wrong: [{ where: "your opencode.jsonc", why: [byHand] }] };
+  }
   if (name === "claude-code" && found.connection.state === "missing" && !["missing", "stop"].includes(found.plugin.state)) found.connection = { state: "ready", where: ["the plugin, as plugin:allye:allye"] };
   return { ok: Object.values(found).every((x) => x.state !== "stop"), ...found };
 }

@@ -40,7 +40,8 @@ Read these files as plain text, never through a tool that sums up a page. Only a
 - The connection is there but signed out: Claude Code `/mcp`, Codex `codex mcp login allye`, OpenCode `opencode mcp auth allye`, Pi `/mcp login allye`, OMP `/mcp reauth allye`.
 - OpenCode asks to be closed before its settings change, but you run in it: do not close it. The block stops by itself if the file changed meanwhile.
 - **OpenCode 2:** the Allye plugin does not run there yet. Say so and stop; nothing has changed.
-- **Pi older than 0.99**, Codex with `CODEX_HOME` set to another folder, OpenCode with an `opencode.jsonc`: `look` stops. Say why; the user can change that and paste the sentence again.
+- **Pi older than 0.99**, or Codex with `CODEX_HOME` set to another folder: `look` stops. Say why; the user can change that and paste the sentence again.
+- **OpenCode with an `opencode.jsonc`:** the install guide cannot change such a file, so `look` stops until the user has added these lines by hand, then pastes the sentence again: `"allye": {"type": "remote", "url": "https://mcp.allye.app/mcp", "enabled": true}` inside `mcp`, and `"allye-opencode@<version>"` inside `plugin`.
 - **Windows without WSL, or a cloud version of a tool:** not supported by this setup. Say so and stop.
 - Say it before you run a command that opens the browser. It waits and does not come back: let the user run it in their own terminal. Without a browser on this computer: `codex mcp login allye --no-browser`, `claude mcp login plugin:allye:allye --no-browser`.
 
@@ -68,7 +69,7 @@ allye_folder; unset -f allye_folder
 3. Run "Step 0" in `<W>`, all points, then come back to this guide. It writes only there. Its points 4 and 5 build a package for OpenBot; here only its checksum counts, for the record needs it. `<P>/docs/setup-tools.md` is missing: this release is too old for the guided setup; say so and stop. Else go on with the files in `<P>`.
 4. Run `look tool <tool> --release <version> --commit <commit>` with the values of Step 0, in the folder where you were started. It changes nothing and shows no value of others:
    - `tool` is `stop`: say why and stop. `unknown`: ask the user which version it is.
-   - `connection`: `missing`; `ready`; or **`stop`: an entry `allye` is not exactly the connection to Allye.** It can stand in the user's settings or come from the folder you were started in. Show where and why, **change nothing and do not sign in.** Only the user removes it, with the tool's own command (for example `claude mcp remove allye`) or in the project file; its other settings are lost then, and something else may need it. Then they paste the sentence again.
+   - `connection`: `missing`; `ready`; or **`stop`: an entry `allye` is not exactly the connection to Allye**, or settings cannot be read (then say only that). It can stand in the user's settings or come from the folder you were started in. Show where and why, **change nothing and do not sign in.** Only the user removes it, with the tool's own command (for example `claude mcp remove allye`) or in the project file; its other settings are lost then, and something else may need it. Then they paste the sentence again.
    - `plugin`: `missing`, `older`, `current`, `newer`, or `stop` with the reason: show it and stop. Codex keeps no version number: `older` can also mean that the user changed the skill; the install keeps a copy.
    - Claude Code: `commit` is "same as the release" or "not verified"; say which. `no-command`, as in some desktop apps: give the user the commands to type in the tool: `/plugin marketplace add allye-app/allye-plugin`, `/plugin install allye@allye-marketplace`.
 
@@ -93,16 +94,16 @@ Answers: "Yes, do this" (recommended), "No, stop". The yes covers exactly the th
 3. Install or update as the table says.
    - Claude Code, new: `claude plugin marketplace add allye-app/allye-plugin`, then `claude plugin install allye@allye-marketplace --scope user`. Update: `claude plugin marketplace update allye-marketplace`, then `claude plugin update allye@allye-marketplace`. A note that listed packages were not installed is fine: Claude Code needs none of them.
    - An install guide stops or skips something: say what it said. Never go around it, and never set `ALLYE_REPLACE` in this setup. One exception: an old Allye section without marks in `~/.codex/AGENTS.md`. Show the lines that it prints, ask, and only after a yes to exactly these lines remove them and run the blocks again.
-4. Run `look tool` again. `plugin` must be `current`, and `connection` `ready`, for Codex and OMP only after point 5. Else say so and stop; do not repeat the install blindly. Claude Code with another `commit`: call it "not verified", never the release.
+4. Run `look tool` again. `plugin` must be `current` or `newer`, and `connection` `ready`, for Codex and OMP only after point 5. Else say so and stop; do not repeat the install blindly. Claude Code with another `commit`: call it "not verified", never the release.
 5. Tell the user exactly what to type for the sign-in and the reload, from the table, and what to do then: write "go on" here, or, where a new conversation is needed, **paste the same sentence there**. End your turn. Claude Code: first `/reload-plugins`, then `/mcp`. Codex: say that a browser opens, then run `codex mcp add` yourself, or let the user run it.
-6. **Run `look tool` first, also after a restart and in every later run**, for another folder can bring another connection. Only with `connection` `ready` go on. The tools of Allye are there and answer: do shared step 1 "Signed in". Not there or signed out: name the sign-in and the reload again and stop. The next run goes on here.
+6. **Run `look tool` first, also after a restart and in every later run**, for another folder can bring another connection. Only with `connection` `ready` go on; the record still has an open intent for what is there now (`setup record show`): `record done`. The tools of Allye are there and answer: do shared step 1 "Signed in". Not there or signed out: name the sign-in and the reload again and stop. The next run goes on here.
 
 ## Step 4: Projects, folders and models
 
 Shared steps 2 to 4 with these differences:
 
 - **Recommend a project whose code is on this computer:** look for the code folders before you ask, and compare them with the repositories of the projects. None fits: recommend no project, just list them. The folder you were started in is the first place to look. A folder path that `record project` refuses, for example with an e-mail address in it: record the project without that folder and say so.
-- **Look at the connections that each folder brings:** `look folder <tool> --path <folder>`, for a clone after it is there. It stops: the folder is not ready, because a conversation in it would use another `allye`. Show where and why; change nothing.
+- **Look at the connections that each folder brings:** `look folder <tool> --path <folder>`, for a clone after it is there. It stops: the folder is not ready, because a conversation in it would use another `allye`. Show where and why, warn the user not to work there before that is settled, and change nothing.
 - **Ask Allye about each folder:** `projects.project_resolve` with the address that `setup match` printed.
   - It answers `resolved` with the chosen project: nothing to write.
   - `ambiguous`: a **link file** is needed, `<folder>/.allye/project.json` with `{"project": "<KEY>", "app": "<name>"}`. Its rules stand in `<P>/skills/bridge/references/publish.md` §1. It goes into the final list with its content. `.allye` or the file is a link: stop for that folder. The file is there: show only its `project` and `app`, and only when they have the form that §1 allows. It names something else: never change it without a yes to exactly that.
@@ -115,7 +116,7 @@ Shared steps 2 to 4 with these differences:
 ## Step 5: The final list and the work
 
 1. Instead of the list of shared step 5, name: version and commit, each project with its folders, each clone on its own line, each link file with its content, the models, missing programs, name and e-mail for commits or `gh` sign-in and what does not work without them, and that everything else stays as it is. Its rule about one yes for the whole list holds. **It creates or changes nothing: ask no question,** go on with the check and put these points into the closing summary. Else the answers are "Yes, do all this" (recommended), "Change something" and "Stop".
-2. After the yes: the clones as in shared step 3, then the link files, then the helpers whose model the user changed. A link file is a new file with a temporary name, moved into place; it is not committed. Git ignores or shows it: say so. Record each project: `setup record project --file <R> --key <KEY> --folder <path>`, one `--folder` each.
+2. After the yes: the clones as in shared step 3, then the link files, then the helpers whose model the user changed. A link file is a new file with a temporary name, moved into place; it is not committed. Git ignores or shows it: say so. Record each project, also when no question was needed, for this writes only in `<S>`: `setup record project --file <R> --key <KEY> --folder <path>`, one `--folder` for each folder that may be used.
 
 ## Step 6: Check and finish
 
@@ -163,4 +164,4 @@ Paste the same sentence. Read the real state, never only the record. Do Step 1, 
 
 ## Testing an unreleased version
 
-Only when the user names a local folder of this repository and a full commit id: in Step 1 point 3 run "Testing an unreleased version" of install-openbot.md instead of Step 0, in `<W>`. Then come back here. Say in every question and at the end that this is a test and no release. The plugin itself still comes from the last release, so in Claude Code its commit is another one; that is expected.
+Only when the user names a local folder of this repository and a full commit id: in Step 1 point 3 run "Testing an unreleased version" of install-openbot.md instead of Step 0, in `<W>`. Its version is the one in `<P>/package.json`. Then come back here, not to install-openbot.md. Say in every question and at the end that this is a test and no release. The plugin itself still comes from the last release, so in Claude Code its commit is another one; that is expected.

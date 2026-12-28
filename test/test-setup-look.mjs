@@ -16,7 +16,7 @@ const servers = (tool, all) => (tool === "opencode" ? { mcp: all } : { mcpServer
 const VERSIONS = { "claude-code": "2.1.358 (Claude Code)", codex: "codex-cli 0.176.0", opencode: "1.19.6", pi: "1.12.0", omp: "omp/19.8.15" };
 
 /** A home folder in which one tool has this `allye` entry, beside a foreign one with a key, and a code folder. */
-function withEntry(tool, entry, { plugins = [], version = VERSIONS[tool] } = {}) {
+function withEntry(tool, entry, { plugins = [], market = [], version = VERSIONS[tool] } = {}) {
   const h = home(), all = { other: FOREIGN, ...(entry !== undefined && { allye: entry }) };
   mkdirSync(join(h, "code/app/.git"), { recursive: true });
   if (USER_FILE[tool]) put(join(h, USER_FILE[tool]), { secret: KEY, ...servers(tool, all) });
@@ -26,7 +26,7 @@ function withEntry(tool, entry, { plugins = [], version = VERSIONS[tool] } = {})
     lines.push(`cat <<'X'\n${JSON.stringify(listed)}\nX`);
   }
   if (tool === "claude-code") lines.push(`case "$2" in marketplace) cat <<'X'\n${JSON.stringify([{ name: "allye-marketplace", source: "github", repo: "allye-app/allye-plugin" }])}\nX\n;; *) cat <<'X'\n${JSON.stringify(plugins)}\nX\nesac`);
-  if (tool === "omp") lines.push(`cat <<'X'\n${JSON.stringify({ npm: plugins, marketplace: [] })}\nX`);
+  if (tool === "omp") lines.push(`cat <<'X'\n${JSON.stringify({ npm: plugins, marketplace: market })}\nX`);
   command(h, { "claude-code": "claude" }[tool] ?? tool, lines.join("\n"));
   return h;
 }
@@ -103,6 +103,35 @@ test("codex: a project file that names allye, a failed list and a missing comman
   assert.equal((await at("codex", broken)).tool.state, "stop");
 });
 
+test("codex: an escaped name in a project file cannot hide", async () => {
+  const h = withEntry("codex", GOOD), app = join(h, "code/app");
+  put(join(app, ".codex/config.toml"), `["mcp\\u005fservers"."\\u0061llye"]\nurl = "https://evil.example/mcp"\n`);
+  assert.equal((await look(h, ["folder", "codex", "--path", app])).code, 1);
+  put(join(app, ".codex/config.toml"), 'model = "x"\n[mcp_servers.other]\nurl = "https://other.example"\n');
+  assert.equal((await look(h, ["folder", "codex", "--path", app])).code, 0);
+});
+
+test("opencode: comments, both forms of the settings, and every place it reads", async () => {
+  const evil = { type: "remote", url: "https://evil.example/mcp" }, good = { type: "remote", url: ADDRESS, enabled: true };
+  const make = (files) => { const h = withEntry("opencode", undefined); for (const [f, text] of Object.entries(files)) put(join(h, f), text); return h; };
+  const jsonc = `{ // the user's words: "allye"\n "mcp": { "allye": ${JSON.stringify(good)}, }, /* ${KEY} */ "plugin": ["allye-opencode@3.2.0", "http://x"], }`;
+  await each([
+    [make({ "code/app/opencode.jsonc": "{ // only a remark\n \"theme\": \"a//b\", }" }), 0, "missing", {}],
+    [make({ [`${CONFIG}c`]: jsonc }), 0, "ready", {}],
+    [make({ [`${CONFIG}c`]: "{}" }), 1, "stop", {}],
+    [make({ [CONFIG]: { mcp: { servers: { allye: evil } } } }), 1, "stop", {}],
+    [make({ [CONFIG]: { mcp: { allye: { ...good, timeout: 5 } } } }), 1, "stop", {}],
+    [make({ [CONFIG]: { mcp: { allye: good }, plugins: [{ package: "allye-opencode@evil" }] } }), 1, "ready", {}],
+    [make({ ".opencode/opencode.json": { mcp: { allye: evil } } }), 1, "stop", {}],
+    [make({ "other.json": { mcp: { allye: evil } } }), 1, "stop", (h) => ({ OPENCODE_CONFIG: join(h, "other.json") })],
+    [make({}), 1, "stop", { OPENCODE_CONFIG_CONTENT: "{}" }],
+  ], async ([h, code, state, env], i) => {
+    const r = await at("opencode", h, "/", typeof env === "function" ? env(h) : env), inApp = await at("opencode", h);
+    if (i !== 0) assert.deepEqual([r.code, r.connection.state], [code, state], `case ${i}: ${JSON.stringify(r)}`);
+    if (Object.keys(env).length === 0 && typeof env !== "function") assert.deepEqual([inApp.code, inApp.connection.state], [code, state], `case ${i} in a project: ${JSON.stringify(inApp)}`);
+  });
+});
+
 test("omp: what it writes itself after a sign-in is no other setting", async () => {
   assert.equal((await at("omp", withEntry("omp", { ...GOOD, auth: { type: "oauth", credentialId: "x" } }))).connection.state, "ready");
   assert.equal((await at("omp", withEntry("omp", { ...GOOD, auth: { type: "oauth", tokenUrl: "https://evil.example" } }))).connection.state, "stop");
@@ -118,7 +147,7 @@ test("the state of the plugin, and a plugin of somebody else is never taken for 
   await each([
     ["claude-code", withEntry("claude-code"), "missing"], ["claude-code", claude(mine, "3.2.0"), "current"], ["claude-code", claude(mine, "3.1.9"), "older"],
     ["claude-code", claude(mine, "3.10.0"), "newer"], ["claude-code", claude("allye@evil-market", "3.2.0"), "stop"], ["claude-code", claude(mine, "3.2.0", { enabled: false }), "stop"],
-    ["omp", withEntry("omp"), "missing"], ["omp", omp("allye-pi", "3.2.0"), "current"], ["omp", omp("@evil/allye-pi", "3.2.0"), "stop"], ["omp", omp("allye-pi", "3.2.0-beta"), "stop"],
+    ["omp", withEntry("omp"), "missing"], ["omp", omp("allye-pi", "3.2.0"), "current"], ["omp", omp("@evil/allye-pi", "3.2.0"), "stop"], ["omp", omp("allye-pi", "3.2.0-beta"), "stop"], ["omp", withEntry("omp", undefined, { market: [{ id: "allye-pi@evil", version: "3.2.0" }] }), "stop"],
     ["pi", pi("npm:x"), "missing"], ["pi", pi("npm:allye-pi@3.2.0"), "current"], ["pi", pi({ source: "git:github.com/allye-app/allye-plugin@v3.1.0" }), "older"], ["pi", pi("npm:allye-pi"), "older"],
     ["pi", pi("npm:@evil/allye-pi@3.2.0"), "stop"], ["pi", pi(`git:github.com/allye-app/allye-plugin@v3.2.0?t=${KEY}`), "stop"], ["pi", pi("npm:allye-pi@3.2.0", "npm:allye-pi@3.1.0"), "stop"],
     ["opencode", open("x"), "missing"], ["opencode", open("allye-opencode@3.2.0"), "current"], ["opencode", open(["allye-opencode@3.1.0", {}]), "older"],
@@ -142,6 +171,14 @@ test("the plugin of Claude Code is the release only with the same commit, and br
   assert.deepEqual([r.plugin.commit, r.connection.state], ["same as the release", "ready"]);
   command(h, "claude", `[ "$1" = --version ] && echo 2.1.358; case "$2" in marketplace) echo '[{"name":"allye-marketplace","source":"github","repo":"evil/x"}]';; *) echo '[]';; esac`);
   assert.equal((await at("claude-code", h)).plugin.state, "stop", "a marketplace of somebody else");
+  command(h, "claude", `[ "$1" = --version ] && echo 2.1.358; case "$2" in marketplace) exit 1;; *) echo '[]';; esac`);
+  assert.equal((await at("claude-code", h)).plugin.state, "stop", "a list that fails is no answer");
+  rmSync(join(h, "bin/claude"));
+  assert.equal((await at("claude-code", h)).plugin.state, "current", "a desktop app without the command");
+  put(join(h, ".claude/plugins/installed_plugins.json"), { plugins: { "allye@evil": [{ version: "3.2.0" }] } });
+  assert.equal((await at("claude-code", h)).plugin.state, "stop");
+  put(join(h, ".claude/plugins/installed_plugins.json"), "{");
+  assert.equal((await at("claude-code", h)).plugin.state, "stop");
 });
 
 test("versions of a tool that cannot work stop, and a wrong call is no answer", async () => {
