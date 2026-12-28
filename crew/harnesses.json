@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "reviewed": "2026-12-27",
-  "note": "way: how one subagent gets a model. per-call: named in the dispatch; per-agent: only in an agent's settings; level: a named level whose model the plugin does not know; none: one model for every role. Only an observed run is verified.",
+  "reviewed": "2026-12-28",
+  "note": "way: how one subagent gets a model. per-call: named in the dispatch; per-agent: only in an agent's settings; level: a named level whose model the plugin does not know; none: one model for every role. Only an observed run is verified. parallel: whether several helpers run at once (observed, documented, not possible) and the default limit of the harness itself; null: not stated. No entry: one helper at a time.",
   "askRule": "When a model is not passed (none to pass, or the harness does not take it), read the model the subagent would use; if it is unknown or of another company or route, ask the user before the dispatch, whoever set it, and correct the model line to what runs.",
   "harnesses": {
     "claude-code": {
@@ -14,7 +14,12 @@
       "status": "verified",
       "observed": "2026-12-27, Claude Code 2.1.358: a helper started with model sonnet from an Opus 5.6 conversation ran on claude-sonnet-5-6, also after a resume. A session started with --agent ran on the alias of its agent file without --model, and on the --model one with it. Not observed: the effort of an agent file.",
       "check": "Always pass model to an allye:bridge-* agent. Before an alias is used, check only whether ANTHROPIC_DEFAULT_OPUS_MODEL, ANTHROPIC_DEFAULT_SONNET_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL, ANTHROPIC_DEFAULT_FABLE_MODEL, ANTHROPIC_BASE_URL or a cloud provider switch is set, never print values; if one is set, resolve again with --remapped-aliases. Ask the user first when CLAUDE_CODE_SUBAGENT_MODEL_FORCE is on.",
-      "generalCheck": "A general subagent gets no model: use it with the same role file. Ask the user first when CLAUDE_CODE_SUBAGENT_MODEL is set to anything but the current model. Its tool limits are instructions only: tell the user, say read-only in a reviewer's packet, and compare HEAD, git status and the mission hash afterwards."
+      "generalCheck": "A general subagent gets no model: use it with the same role file. Ask the user first when CLAUDE_CODE_SUBAGENT_MODEL is set to anything but the current model. Its tool limits are instructions only: tell the user, say read-only in a reviewer's packet, and compare HEAD, git status and the mission hash afterwards.",
+      "parallel": {
+        "status": "observed", "limit": 64, "setting": "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS",
+        "source": "https://code.claude.com/docs/en/sub-agents",
+        "note": "2026-12-28, Claude Code 2.1.358: six Engineers started in one step, each in its own code copy, all returned and were joined. The documented limit is 32 with 4 GB of memory or less; above the limit a start is refused."
+      }
     },
     "codex": {
       "way": "per-call",
@@ -23,7 +28,12 @@
       "list": "codex debug models",
       "source": "https://developers.openai.com/codex/subagents",
       "status": "documented",
-      "check": "Codex names OpenAI models bare: give --current and each listed id as openai/<id>; pass is the bare name. codex debug models is experimental. Name model and effort in the spawn request. A project config.toml or agent file that redefines a provider, role or model: ask, and warn when it is weaker for Planner, Reviewer or Security."
+      "check": "Codex names OpenAI models bare: give --current and each listed id as openai/<id>; pass is the bare name. codex debug models is experimental. Name model and effort in the spawn request. A project config.toml or agent file that redefines a provider, role or model: ask, and warn when it is weaker for Planner, Reviewer or Security.",
+      "parallel": {
+        "status": "documented", "limit": null, "setting": "agents.max_concurrent_threads_per_session",
+        "source": "https://learn.chatgpt.com/docs/agent-configuration/subagents.md",
+        "note": "Starts several subagents in parallel. Codex chooses the default limit and does not state it: start what fits, a refused start waits. Not observed."
+      }
     },
     "opencode": {
       "way": "per-agent",
@@ -32,7 +42,12 @@
       "list": "opencode models",
       "source": "https://opencode.ai/docs/agents/",
       "status": "documented",
-      "check": "Before a dispatch read the effective agent.bridge-*.model. Weaker for Planner, Reviewer or Security and set by a project file: warn and ask. The same for a provider, role or model that project configuration redefines. Never write Claude aliases into OpenCode agents; set no model at plugin load."
+      "check": "Before a dispatch read the effective agent.bridge-*.model. Weaker for Planner, Reviewer or Security and set by a project file: warn and ask. The same for a provider, role or model that project configuration redefines. Never write Claude aliases into OpenCode agents; set no model at plugin load.",
+      "parallel": {
+        "status": "documented", "limit": null, "setting": null,
+        "source": "https://opencode.ai/changelog/v2.3.0",
+        "note": "From 2.3.0 several subagents run at once in the background. No limit is stated. Not observed."
+      }
     },
     "pi": {
       "way": "none",
@@ -40,7 +55,8 @@
       "list": "pi --list-models",
       "source": "https://github.com/badlogic/pi-mono",
       "status": "documented",
-      "check": "Pi has no subagents: one model runs every role. An extension may add them; check the model it uses before a dispatch."
+      "check": "Pi has no subagents: one model runs every role. An extension may add them; check the model it uses before a dispatch.",
+      "parallel": { "status": "not possible", "note": "No subagents: one Engineer builds the tasks one after another." }
     },
     "omp": {
       "way": "per-call",
@@ -50,7 +66,12 @@
       "list": "omp models",
       "source": "https://github.com/can1357/oh-my-pi",
       "status": "documented",
-      "check": "Pass model only when the task tool offers it (task.perCallModel and an operator-approved model) and effort only with task.enableEffort; else keep the role's model and record it. task.agentModelOverrides wins over an agent file. A project modelRoles or override that redefines a role or model: ask, and warn when it is weaker for Planner, Reviewer or Security."
+      "check": "Pass model only when the task tool offers it (task.perCallModel and an operator-approved model) and effort only with task.enableEffort; else keep the role's model and record it. task.agentModelOverrides wins over an agent file. A project modelRoles or override that redefines a role or model: ask, and warn when it is weaker for Planner, Reviewer or Security.",
+      "parallel": {
+        "status": "documented", "limit": 32, "setting": "task.maxConcurrency",
+        "source": "https://github.com/can1357/oh-my-pi/blob/main/packages/coding-agent/src/task/settings.ts",
+        "note": "Read in the source of 19.8.15: 0 means no limit, starts above it wait by themselves. Several task calls in one step. Not observed."
+      }
     },
     "omo": {
       "way": "level",
@@ -106,7 +127,11 @@
       "source": "https://openbot.run/llms.txt",
       "status": "documented",
       "observed": "2026-12-27: in two threads of one bot on Claude, general subagents started with model sonnet and opus ran on claude-sonnet-5-6 and claude-opus-5-6. Not observed: other providers, and a model set on a thread.",
-      "check": "Set provider, model or reasoningEffort of a task (a thread) only when the user asked. A thread cannot open threads: its helpers are the subagents of the bot's own provider. Resolve with that provider's entry (Claude: claude-code, OpenAI: codex) and start a general subagent with the role file. On Claude pass it the model of the role: there are no allye:bridge-* agents here. Its tool limits are instructions only."
+      "check": "Set provider, model or reasoningEffort of a task (a thread) only when the user asked. A thread cannot open threads: its helpers are the subagents of the bot's own provider. Resolve with that provider's entry (Claude: claude-code, OpenAI: codex) and start a general subagent with the role file. On Claude pass it the model of the role: there are no allye:bridge-* agents here. Its tool limits are instructions only.",
+      "parallel": {
+        "status": "observed", "limit": null, "setting": null,
+        "note": "2026-12-28, a thread on Claude: six general subagents started in one step, all returned and were joined. The limit is the one of the bot's own provider: also use that provider's entry. Not observed: other providers."
+      }
     }
   }
 }
