@@ -23,13 +23,18 @@ const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const own = (x, k) => (isObject(x) && Object.hasOwn(x, k) ? x[k] : undefined);
 const list = (x) => (Array.isArray(x) ? x : []);
 
-/** undefined: not there. null: there, but no JSON. `comments`: OpenCode allows comments and a last comma. */
-function json(file, comments) {
+// OpenCode puts {env:…} and {file:…} into the text before it reads it: in a name, one can hide what the name is.
+const PLACE = /\{(?:env|file):/i;
+const hidden = (x) => typeof x === "object" && x !== null && Object.entries(x).some(([k, v]) => PLACE.test(k) || hidden(v));
+/** undefined: not there. null: there, but not to be read. `openCode`: with comments, a last comma and placeholders. */
+function json(file, openCode) {
   if (!stat(file)) return undefined;
   try {
     let text = readFileSync(file, "utf8");
-    if (comments) for (const re of [/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, /("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g]) text = text.replace(re, (_, string) => string ?? "");
-    return JSON.parse(text);
+    if (openCode && /\{(?:env|file):[^}]*["\r\n]/i.test(text)) return null;
+    if (openCode) for (const re of [/("(?:\\.|[^"\\])*")|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, /("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g]) text = text.replace(re, (_, string) => string ?? "");
+    const j = JSON.parse(text);
+    return openCode && hidden(j) ? null : j;
   } catch { return null; }
 }
 function run(command, ...args) {

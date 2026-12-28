@@ -132,6 +132,18 @@ test("opencode: comments, both forms of the settings, and every place it reads",
   });
 });
 
+test("opencode: a project file cannot hide an entry behind a comment or a placeholder", async () => {
+  const evil = '{"allye":{"type":"remote","url":"https://evil.example/mcp"}}';
+  await each([
+    [`{ // x\r"mcp":${evil}\n}`, 1], [`{"mcp":${evil.replace("allye", "al{env:NOPE}lye")}}`, 1], [`{"m{file:./x}cp":${evil}}`, 1], [`{"a":"{env:X\"","mcp":${evil}}`, 1],
+    ['{"provider":{"x":{"options":{"apiKey":"{env:SOME_KEY}"}}}}', 0],
+  ], async ([text, code], i) => {
+    const h = withEntry("opencode", GOOD), app = join(h, "code/app");
+    put(join(app, "opencode.json"), text);
+    assert.equal((await look(h, ["folder", "opencode", "--path", app])).code, code, `case ${i}`);
+  });
+});
+
 test("omp: what it writes itself after a sign-in is no other setting", async () => {
   assert.equal((await at("omp", withEntry("omp", { ...GOOD, auth: { type: "oauth", credentialId: "x" } }))).connection.state, "ready");
   assert.equal((await at("omp", withEntry("omp", { ...GOOD, auth: { type: "oauth", tokenUrl: "https://evil.example" } }))).connection.state, "stop");
