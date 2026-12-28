@@ -339,7 +339,10 @@ test("OpenCode: with both ids set, the new one wins only for the same field or k
     [{ "allye_*": "allow" }, { "*": "ask", allye_specs: "deny" }, [["*", "ask"], ["allye_*", "allow"], ["allye_specs", "deny"]]],
     [{ allye_tasks: "deny" }, { "allye_*": "allow" }, [["allye_*", "allow"], ["allye_tasks", "deny"]]],
     [{ "allye_*": "deny" }, { "*": "ask", allye_kb: "allow" }, [["*", "ask"], ["allye_*", "deny"], ["allye_kb", "allow"]]],
-  ]) assert.deepEqual(Object.entries((await both({ permission: old }, { permission: now })).permission), want, "new patterns, then the old rules, then the other new rules");
+    [{ "*": "allow" }, { "allye_*": "deny" }, [["*", "allow"], ["allye_*", "deny"]]],
+    [{ "allye_*": "allow" }, { "allye_k*": "deny" }, [["allye_*", "allow"], ["allye_k*", "deny"]]],
+    [{ "*": "ask", allye_tasks: "deny" }, { "allye_*": "allow" }, [["*", "ask"], ["allye_*", "allow"], ["allye_tasks", "deny"]]],
+  ]) assert.deepEqual(Object.entries((await both({ permission: old }, { permission: now })).permission), want, "a new pattern cancels no narrower old rule, and a narrower new one still applies");
   assert.equal((await both({ steps: 7 }, { model: "p/new" })).steps, 7, "steps: undefined of the new entry is no choice");
   assert.equal((await both({ disable: true }, { model: "p/new" })).disable, true);
   assert.equal((await both({ disable: true }, { disable: false })).disable, false);

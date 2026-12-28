@@ -44,6 +44,23 @@ function ownFields(entry: unknown): Fields {
   return own
 }
 
+const covers = (pattern: string, name: string) =>
+  new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*").replaceAll("?", ".")}$`, "s").test(name)
+
+/**
+ * The last matching rule wins. A new pattern goes right before the first old rule it covers, so it cancels
+ * no narrower old rule; everything else that is new comes after the old rules. The new value wins per key.
+ */
+function mergeRules(old: Fields, current: Fields): Fields {
+  const names = Object.keys(old)
+  for (const name of Object.keys(current)) {
+    if (Object.hasOwn(old, name)) continue
+    const at = /[*?]/.test(name) ? names.findIndex((other) => Object.hasOwn(old, other) && covers(name, other)) : -1
+    names.splice(at < 0 ? names.length : at, 0, name)
+  }
+  return Object.fromEntries(names.map((name) => [name, Object.hasOwn(current, name) ? current[name] : old[name]]))
+}
+
 /** Both ids set: field by field, and key by key where a field is a map; the new id wins. */
 function mergeFields(old: Fields, current: Fields): Fields {
   const merged = { ...old, ...current }
@@ -51,9 +68,7 @@ function mergeFields(old: Fields, current: Fields): Fields {
   for (const key of ["permission", "tools", "options"]) {
     const [before, after] = [old[key], current[key]]
     if (!isFields(before) || !isFields(after)) continue
-    // The last matching rule wins: new patterns first, so they cancel no old rule; then the old keys; then the other new ones.
-    const patterns = Object.entries(after).filter(([name]) => name.includes("*") && !Object.hasOwn(before, name))
-    merged[key] = { ...Object.fromEntries(patterns), ...before, ...after }
+    merged[key] = mergeRules(before, after)
   }
   return merged
 }

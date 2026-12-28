@@ -161,7 +161,7 @@ Five agent ids now follow the names Bridge shows: `bridge-architect` → `bridge
 - With entries under both ids, they are joined field by field, and `permission`, `tools` and `options` key by key. The new id wins only where both set the same field or key.
 - A rule in `permission.task` (for all agents or for one), the `agent` of a command and `default_agent` that name exactly an old id mean the new one. A task rule keeps its place, unless there is already one for the new id. Patterns such as `bridge-*` stay as written: check one that matched only an old id, such as `bridge-pi*`.
 
-Tell the user which old ids their config still names, and offer to rename them; it is not needed. Once an entry under the new id is written, remove the old one.
+Tell the user which old ids their config still names, and offer to rename them; it is not needed. Once every setting of the old entry stands under the new id, and the user agreed, remove the old one.
 
 **Claude Code: the user must rename them.** The plugin cannot carry these over, so an old id there matches nothing any more, without a message. The agents are `allye:bridge-<id>`; rename the id in:
 
