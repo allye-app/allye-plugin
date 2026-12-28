@@ -4,6 +4,7 @@
 // Scope: docs/install-*.md and docs/update-*.md (README.md is intentionally excluded).
 // Also the OpenBot guide and its shared steps (ALY-327): each rule stands in its section, and Step 0 is executed
 // with a fake download in a temporary folder.
+import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -375,6 +376,15 @@ const SETUP_RULES = [
   ["install-openbot.md", "Step 5", "D-14 the first message holds only checked values", "The description starts with the marker of `record intent`", "It holds only checked keys, ids, folders and the version."],
   ["install-openbot.md", "Step 6", "AC-02 AC-06 the comparison and the answer", "`Allye Commander <version> ready for <KEY>`", "`foreign` must be 0", "Name each list of `notCompared`.", "Ask whether to remove the skill from yourself"],
   ["install-openbot.md", "List and remove", "AC-13 each removal has its yes", "Each needs its own yes", "nothing brings them back", "Say first that every bot loses it."],
+  ["install-openbot.md", "First", "V-01 the tools come first, in one place", "Always, also for a test of an unreleased version, and before any other step.", "go on with Step 0", "Keep each other `missing` line for the plan"],
+  ["install-openbot.md", "First", "V-02 Node.js only after a yes to exactly this", "in one plain sentence", "a long-term support version", "no admin rights are needed", "every bot of this computer can use it", "compared with the checksum that nodejs.org publishes", "is no signature", "**Only a yes to exactly this installs it.** A no: stop; nothing has changed.", "do not replace it"],
+  ["install-openbot.md", "First", "V-03 it stays and reaches every bot", "run as the same user and share that home folder", "the home folder is the data volume", "outlive a restart and an update of the image", "Without that volume an update removes it", "Step 6 checks it from each Commander", 'export PATH="$HOME/.local/bin:$PATH"'],
+  ["install-openbot.md", "Step 0", "V-01 only with all tools", "Only after `TOOLS OK`."],
+  ["install-openbot.md", "Testing", "V-01 the tools come first here too", '**"First: Check the tools" comes first here too.**'],
+  ["install-openbot.md", "Step 6", "V-03 Node.js works for the Commander", "Its third line is `Tools:`", "that it ran itself", "`node` must be 22 or newer", "`node` or `git` is missing: say it, record nothing"],
+  ["install-openbot.md", "List and remove", "V-02 Node.js can be removed", "only if this guide installed it", "`~/.local/lib/allye-node`"],
+  ["setup-projects.md", "3.", "V-04 what a build needs is looked at now", "**Look now for the programs that a build will need later.**", "Run nothing of the repository and install nothing.", "Read no `.env` file."],
+  ["setup-projects.md", "5.", "V-04 what is missing stands in the plan", "**what is missing on this computer**", "the name and e-mail for commits", "`gh` or its sign-in", "never first in the middle of a spec", "signs in outside the chat"],
   ["install-openbot.md", "Testing", "only for a named folder and commit", "Only when the user names a local folder of this repository and a full commit id."],
 ];
 for (const heading of ["Step 1", "Step 6", "What is not checked"]) {
@@ -456,6 +466,63 @@ if (toolProblems("`openbot.create_bot` {name}").length !== 1 || toolProblems('`o
     if (!made || statSync(join(ws, "allye-setup")).mode & 0o077) fail("install-openbot.md: the test block makes a folder that others can read");
     if (!done.stdout.includes(`P=${join(ws, "allye-setup", made, "allye-plugin-test")}`)) fail("install-openbot.md: the test block does not print the folder");
     if (!existsSync(join(ws, "allye-setup", made, "allye-plugin-test/install/setup.mjs"))) fail("install-openbot.md: the block for an unreleased version does not unpack the commit");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+// "First: Check the tools", executed on a computer without Node.js: a small PATH, an empty home and a fake nodejs.org.
+{
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "allye tools-")));
+  try {
+    const [look, find, install] = [...part(setupDocs["install-openbot.md"], "First").matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
+    const script = (f, text) => { writeFileSync(f, text); chmodSync(f, 0o755); };
+    const box = (name, skip = []) => {
+      const b = join(dir, name); mkdirSync(b);
+      for (const c of ["bash", "sh", "git", "tar", "gzip", "awk", "uname", "grep", "mkdir", "mktemp", "mv", "ln", "rm", "cp", "cat", "sha256sum", "shasum"]) {
+        const at = spawnSync("sh", ["-c", `command -v ${c}`], { encoding: "utf8" }).stdout.trim();
+        if (at && !skip.includes(c)) symlinkSync(realpathSync(at), join(b, c));
+      }
+      if (!skip.includes("curl")) script(join(b, "curl"), '#!/bin/bash\necho "$*" >>"$LOG"\nfor a in "$@"; do last="$a"; done\ncase "$*" in *SHASUMS256.txt*) cat "$SITE/sums" ;; *) cp "$SITE/node.tar.gz" "$last" ;; esac\n');
+      return b;
+    };
+    const bare = box("bare"), site = join(dir, "site"), log = join(dir, "log");
+    const name = `node-v26.9.1-${process.platform}-${process.arch}`;
+    // A "Node.js" that only knows its version.
+    const publish = (reported = "26.9.1") => {
+      rmSync(site, { recursive: true, force: true }); mkdirSync(join(site, name, "bin"), { recursive: true });
+      for (const c of ["node", "npm", "npx"]) script(join(site, name, "bin", c), `#!/bin/bash\ncase "$1" in -v) echo v${reported} ;; -p) echo ${reported} ;; *) echo ${c} ;; esac\n`);
+      execFileSync("tar", ["-czf", join(site, "node.tar.gz"), "-C", site, name]);
+      const sha = createHash("sha256").update(readFileSync(join(site, "node.tar.gz"))).digest("hex");
+      writeFileSync(join(site, "sums"), `${"1".repeat(64)}  node-v26.9.1.tar.gz\n${sha}  ${name}.tar.gz\n`);
+      return sha;
+    };
+    let sha = publish(), n = 0;
+    const home = () => { const h = join(dir, `home ${++n}`); mkdirSync(h); return h; };
+    const run = (text, h, path = bare) => { const r = spawnSync(join(bare, "bash"), ["-c", text], { cwd: h, encoding: "utf8", env: { HOME: h, PATH: `${path}${delimiter}${h}/.local/bin`, LOG: log, SITE: site, GIT_CONFIG_NOSYSTEM: "1" } }); return r.stdout + r.stderr; };
+    const yes = (v = "26.9.1", b = `${process.platform}-${process.arch}`, s = sha) => install.replace("NODE_VERSION='' NODE_BUILD='' NODE_SHA=''", `NODE_VERSION='${v}' NODE_BUILD='${b}' NODE_SHA='${s}'`);
+    const leftovers = (h) => (existsSync(join(h, ".local/lib/allye-node")) ? readdirSync(join(h, ".local/lib/allye-node")) : []);
+
+    const h = home(), before = run(look, h);
+    for (const want of ["node: missing", "npm: missing", "gh: missing", "git: ok", "git name and e-mail: missing", "TOOLS MISSING"]) if (!before.includes(want)) fail(`the tools block does not say "${want}": ${before}`);
+    const found = run(find, h);
+    for (const want of ["NODE_VERSION=26.9.1", `NODE_SHA=${sha}`, `Source: https://nodejs.org/dist/v26.9.1/${name}.tar.gz`, `Folder: ${h}/.local/lib/allye-node/${name}`]) if (!found.includes(want)) fail(`the look block does not show "${want}": ${found}`);
+    if (readdirSync(h).length) fail("the look blocks change something");
+    if (!run(install, h).includes("Stopped") || readdirSync(h).length) fail("the install block runs without the values of the yes");
+    if (!run(yes(), h).includes("Installed Node.js 26.9.1")) fail("the install block does not install");
+    if (leftovers(h).join() !== name) fail(`the install block leaves files: ${leftovers(h)}`);
+    const after = run(look, h);
+    if (!after.includes("node: 26.9.1") || !after.includes("npm: ok") || !/^TOOLS OK$/m.test(after)) fail(`Node.js is not found after the install: ${after}`);
+    if (!run(yes(), h).includes("it stays") || !run(look, h).includes("TOOLS OK")) fail("a second install touches the first one");
+    { const w = home(), r = run(yes("26.9.1", undefined, "2".repeat(64)), w); if (!r.includes("checksum is wrong") || leftovers(w).length || existsSync(join(w, ".local/bin/node"))) fail(`a wrong checksum is accepted: ${r}`); }
+    { sha = publish("26.0.0"); const w = home(), r = run(yes(), w); if (!r.includes("does not run here") || leftovers(w).length || existsSync(join(w, ".local/bin/node"))) fail(`a broken Node.js is linked: ${r}`); }
+    { const w = home(); mkdirSync(join(w, ".local/bin"), { recursive: true }); script(join(w, ".local/bin/node"), "#!/bin/bash\necho 18.1.0\n"); if (!/node: 18\.1\.0, too old[\s\S]*TOOLS MISSING/.test(run(look, w)) || !run(yes(), w).includes("it stays") || leftovers(w).length) fail("an old Node.js is accepted or replaced"); }
+    if (!/curl: missing[\s\S]*TOOLS MISSING/.test(run(look, h, box("no curl", ["curl"])))) fail("a missing curl is not noticed");
+    for (const line of readFileSync(log, "utf8").trim().split("\n")) if (!line.includes("--proto =https --proto-redir =https --tlsv1.2") || !line.includes("https://nodejs.org/dist/")) fail(`a download is not from nodejs.org over HTTPS: ${line}`);
+    // Without Node.js neither block of the setup may run through.
+    const text = setupDocs["install-openbot.md"];
+    for (const heading of ["Step 0", "Testing"]) {
+      const w = home(), block = part(text, heading).match(/```bash\n([\s\S]*?)```/)[1], r = run(`FOLDER='${w}'; COMMIT='${"0".repeat(40)}'\n${block}`, w);
+      if (!r.includes("Node.js is missing") || !r.includes("Stopped; nothing was installed.") || /^P=/m.test(r) || readdirSync(join(w, "allye-setup")).length) fail(`${heading} runs without Node.js: ${r}`);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

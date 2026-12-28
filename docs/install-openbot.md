@@ -11,9 +11,90 @@ This guide holds only what is special to OpenBot. The steps and their rules stan
 - Use only the tools of OpenBot named here. Find them with `openbot.tool_search`, run them with `openbot.tool_call`. One is missing: stop and say which. There is no way around it through files of OpenBot itself.
 - Call no memory tool of OpenBot during the setup. Write nothing into the workspace of another bot.
 
+## First: Check the tools
+
+Always, also for a test of an unreleased version, and before any other step. This block only looks. Run it in `<W>`:
+
+```bash
+allye_tools() {
+  local t v bad=0
+  for t in git curl tar gzip awk node npm gh; do
+    if ! command -v "$t" >/dev/null 2>&1; then
+      echo "$t: missing"; case "$t" in npm|gh) ;; *) bad=1 ;; esac
+    elif [ "$t" = node ]; then
+      v=$(node -p 'process.versions.node' 2>/dev/null)
+      if [ "${v%%.*}" -ge 22 ] 2>/dev/null; then echo "node: $v"; else echo "node: ${v:-does not start}, too old or broken (needs 22 or newer)"; bad=1; fi
+    else echo "$t: ok"; fi
+  done
+  if [ -n "$(git config --global user.name 2>/dev/null)" ] && [ -n "$(git config --global user.email 2>/dev/null)" ]; then echo "git name and e-mail: set"; else echo "git name and e-mail: missing"; fi
+  if command -v gh >/dev/null 2>&1; then if gh auth status >/dev/null 2>&1; then echo "gh sign-in: ok"; else echo "gh sign-in: missing"; fi; fi
+  [ "$bad" = 0 ] && echo "TOOLS OK" || echo "TOOLS MISSING"
+}
+allye_tools; unset -f allye_tools
+```
+
+- **`TOOLS OK`:** go on with Step 0. Keep each other `missing` line for the plan; it does not stop the setup.
+- **`node` missing:** "Install Node.js" below; it brings `npm` too. The official Docker image of OpenBot comes without Node.js and `gh`.
+- **`node` too old or broken:** do not replace it. Say which one it is; the user updates it. Stop.
+- **`git`, `curl`, `tar`, `gzip` or `awk` missing:** say which one and that the owner of the computer has to install it. Stop; nothing has changed.
+
+### Install Node.js
+
+Tell the user in one plain sentence: "Node.js is the free program that runs Allye's check scripts, and this computer does not have it." This covers Linux and macOS; on another system the user installs it from nodejs.org.
+
+1. Find out what would be installed. This changes nothing:
+
+```bash
+allye_node_look() {
+  local os arch line
+  case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "No official build for this system here." >&2; return 1 ;; esac
+  case "$(uname -m)" in x86_64|amd64) arch=x64 ;; aarch64|arm64) arch=arm64 ;; *) echo "No official build for this processor here." >&2; return 1 ;; esac
+  line=$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://nodejs.org/dist/latest-v26.x/SHASUMS256.txt | grep -E "^[0-9a-f]{64}  node-v26\.[0-9]+\.[0-9]+-$os-$arch\.tar\.gz$")
+  if ! [[ "$line" =~ ^([0-9a-f]{64})\ \ node-v([0-9.]+)-(.+)\.tar\.gz$ ]]; then echo "No version found at nodejs.org." >&2; return 1; fi
+  echo "NODE_VERSION=${BASH_REMATCH[2]}"; echo "NODE_BUILD=${BASH_REMATCH[3]}"; echo "NODE_SHA=${BASH_REMATCH[1]}"
+  echo "Source: https://nodejs.org/dist/v${BASH_REMATCH[2]}/node-v${BASH_REMATCH[2]}-${BASH_REMATCH[3]}.tar.gz"
+  echo "Folder: $HOME/.local/lib/allye-node/node-v${BASH_REMATCH[2]}-${BASH_REMATCH[3]}"
+  echo "Commands: node, npm and npx in $HOME/.local/bin"
+}
+allye_node_look; unset -f allye_node_look
+```
+
+2. Ask with a question card and show the version (Node.js 26, a long-term support version), the source, the folder and the three commands. Say: no admin rights are needed; every bot of this computer can use it; the file is compared with the checksum that nodejs.org publishes, which comes from the same site and is no signature; nothing updates it by itself. **Only a yes to exactly this installs it.** A no: stop; nothing has changed.
+3. After the yes set the three printed values and run:
+
+```bash
+NODE_VERSION='' NODE_BUILD='' NODE_SHA=''   # the values the user said yes to
+allye_node() {
+  local name lib bin sum c
+  [[ "$NODE_VERSION" =~ ^26\.[0-9]+\.[0-9]+$ && "$NODE_BUILD" =~ ^(linux|darwin)-(x64|arm64)$ && "$NODE_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "Values missing or wrong." >&2; return 1; }
+  name="node-v$NODE_VERSION-$NODE_BUILD"; lib="$HOME/.local/lib/allye-node"; bin="$HOME/.local/bin"
+  for c in node npm npx; do
+    if [ -e "$bin/$c" ] || [ -L "$bin/$c" ]; then echo "$bin/$c is there already; it stays." >&2; return 1; fi
+  done
+  mkdir -p "$lib" "$bin" && TMPN=$(mktemp -d "$lib/tmp.XXXXXX") || return 1
+  if [ ! -e "$lib/$name" ]; then
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.gz" -o "$TMPN/node.tar.gz" || return 1
+    if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum "$TMPN/node.tar.gz"); else sum=$(shasum -a 256 "$TMPN/node.tar.gz"); fi
+    if [ "${sum%% *}" != "$NODE_SHA" ]; then echo "The checksum is wrong; the file is not used." >&2; return 1; fi
+    tar -xzf "$TMPN/node.tar.gz" --no-same-owner -C "$TMPN" || return 1
+    if [ "$("$TMPN/$name/bin/node" -v)" != "v$NODE_VERSION" ]; then echo "This Node.js does not run here." >&2; return 1; fi
+    mv "$TMPN/$name" "$lib/$name" || return 1
+  elif [ -L "$lib/$name" ] || [ "$("$lib/$name/bin/node" -v)" != "v$NODE_VERSION" ]; then echo "$lib/$name is there but does not work; look at it first." >&2; return 1; fi
+  for c in node npm npx; do ln -s "../lib/allye-node/$name/bin/$c" "$bin/$c" || return 1; done
+  echo "Installed Node.js $NODE_VERSION"
+}
+TMPN=''
+allye_node || echo "Stopped; Node.js is not ready." >&2
+[ -z "$TMPN" ] || rm -rf "$TMPN"
+unset -f allye_node; unset TMPN
+```
+
+4. Run the first block again as a new command. `node: missing` although it was installed: `$HOME/.local/bin` is not on the search path of the bots. Put `export PATH="$HOME/.local/bin:$PATH"` before your commands and go on. A bot with limited access may not write there: then only the user can install it.
+5. **Why it stays, and works for every bot:** all bots of one OpenBot run as the same user and share that home folder. In the official Docker image, `~/.local/bin` is on the search path and the home folder is the data volume, so both outlive a restart and an update of the image. Without that volume an update removes it. With the desktop app the search path comes from the user's shell. Step 6 checks it from each Commander.
+
 ## Step 0: Get one released version
 
-Needs `git`, Node.js, `curl` and `tar`; one is missing: say so and stop. Run the block in `<W>`. Set `RAW` only after checking the user's text as a whole against `^v?[0-9]+\.[0-9]+\.[0-9]+$`; otherwise leave it empty for the latest release.
+Only after `TOOLS OK`. Run the block in `<W>`. Set `RAW` only after checking the user's text as a whole against `^v?[0-9]+\.[0-9]+\.[0-9]+$`; otherwise leave it empty for the latest release.
 
 ```bash
 RAW=''   # only a checked version number, never other text of the user
@@ -21,6 +102,7 @@ SETUP="$PWD/allye-setup"
 REPO=https://github.com/allye-app/allye-plugin
 allye_get() {
   local VERSION COMMIT P links name; local -a parts=()
+  command -v node >/dev/null 2>&1 || { echo "Node.js is missing: do 'First: Check the tools'." >&2; return 1; }
   VERSION="$RAW"
   if [ -z "$VERSION" ]; then
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://api.github.com/repos/allye-app/allye-plugin/releases/latest -o "$DIR/latest.json" || return 1
@@ -86,6 +168,7 @@ Shared steps 2 to 4. Use the question card of OpenBot.
 
 Shared step 5. It also names:
 
+- Node.js, if you installed it, with its version and folder;
 - the skill `allye-commander`, new or updated from the version in the record, one section (`Allye`, or another name if it is taken: never put a bot into a section of the user), and `Commander <KEY>` per project;
 - **you get the skill too**, because OpenBot installs a skill for the bot that registers it. This is the only change to you, and the end of the setup offers to undo it;
 - **a new bot gets your own access**, wide or limited, as `openbot.read_agent` {} shows it. With full access a list of folders is no limit. Show the repository folders of each Commander; with full access they stand only in its instructions, not in its settings. Offer to stop so that the user can limit you first; only the user can widen it again.
@@ -115,7 +198,7 @@ Shared step 6. `next` names the step; these are the calls:
 
 ## Step 6: Check and finish
 
-1. Per Commander: `openbot.read_agent` {agentId} shows the skill `allye-commander`, the model and the access. An answer of a bot comes with Status, Result and Evidence lines: `Allye Commander <version> ready for <KEY>` stands in it exactly, alone or as the Result. `openbot.read_agent` shows no folders: compare the `Folders:` line of the answer with the record. Something differs: say it, record nothing.
+1. Per Commander: `openbot.read_agent` {agentId} shows the skill `allye-commander`, the model and the access. An answer of a bot comes with Status, Result and Evidence lines: `Allye Commander <version> ready for <KEY>` stands in it exactly, alone or as the Result. `openbot.read_agent` shows no folders: compare the `Folders:` line of the answer with the record. Its third line is `Tools:` with the versions of `node`, `npm` and `git` that it ran itself, and `gh`. `node` must be 22 or newer: this proves that Node.js works for the Commander and not only for you. Something differs, or `node` or `git` is missing: say it, record nothing.
 2. Read the lists again and write `<S>/lists.json` with the same small fields as in Step 1. `setup snapshot --in <S>/lists.json > <S>/after.json`, then delete `lists.json`. Then `setup compare --before <S>/before.json --after <S>/after.json --record <R> --setup-bot <your agent id>`. `foreign` must be 0. Else show what changed; a sign-in or something the user did meanwhile can be the reason. Never repair it. Name each list of `notCompared`. Only a description differs: read that bot again first, for a copy slip is possible. A new connection reaches every bot: `compare` marks only that as `expected`. Say what was not compared: instructions, memory, chats, folders, any text after the first 300 characters of a bot's description, permission levels, account, backup models, the model to return to after a limit, browser profile and Computer Use readiness.
 3. Ask whether to remove the skill from yourself (recommended): `openbot.uninstall_skill` {skillId}. The Commanders and the shared library keep it.
 4. Tell the user how to start: open `Commander <KEY>` and write an idea. Questions and approvals come in the thread of that spec.
@@ -132,6 +215,7 @@ Shared step 9. Each needs its own yes:
 - **Section:** `openbot.delete_section` {sectionId}. Bots in it stay.
 - **Skill:** `openbot.uninstall_skill` {skillId, agentId} per bot of the record. The copy in the shared library stays; the user removes it in OpenBot.
 - **The skill on yourself**, if it is still there: `openbot.uninstall_skill` {skillId}.
+- **Node.js:** only if this guide installed it: the folder `~/.local/lib/allye-node` and the links `node`, `npm` and `npx` in `~/.local/bin` that point into it. Say first that every Commander and maybe other bots need it.
 - **Connection:** only if the record holds it: `openbot.remove_mcp_server` {name: "allye"}. Say first that every bot loses it.
 - **The setup folder** `<S>` in your workspace, with the downloaded release. It holds the record, so it goes last, when nothing else of the record is left. Check that it is a real folder and no link.
 
@@ -140,15 +224,17 @@ Shared step 9. Each needs its own yes:
 - Release tags are trusted as published. The archive is compared with the commit of its tag, but no signature is checked.
 - The comparison sees only the small fields of Step 1. Not compared: instructions, memory, chats, folders, any text after the first 300 characters of a bot's description, permission levels, account, backup models, the model to return to after a limit, browser profile and Computer Use readiness. The setup makes no memory call.
 - Two setups that start in the same second can both create a Commander.
+- Node.js: the checksum comes from the same site as the file, and no signature is checked. In the official Docker image, version 0.96.9, its build file and settings were read; a restart and an update with Node.js in it were not observed.
 - Helpers on their own model were observed only with Claude. Other providers are not proved.
 
 ## Testing an unreleased version
 
-Only when the user names a local folder of this repository and a full commit id. Instead of the block of Step 0, set `FOLDER` and `COMMIT`, both checked (a real folder, 40 characters of `0-9a-f`), and run in `<W>`:
+Only when the user names a local folder of this repository and a full commit id. **"First: Check the tools" comes first here too.** Instead of the block of Step 0, set `FOLDER` and `COMMIT`, both checked (a real folder, 40 characters of `0-9a-f`), and run in `<W>`:
 
 ```bash
 SETUP="$PWD/allye-setup"
 allye_test() {
+  command -v node >/dev/null 2>&1 || { echo "Node.js is missing: do 'First: Check the tools'." >&2; return 1; }
   [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "COMMIT must be a full commit id." >&2; return 1; }
   git -C "$FOLDER" archive --format=tar --prefix=allye-plugin-test/ --output="$DIR/test.tar" "$COMMIT" -- skills templates install crew manifests docs package.json || return 1
   tar -xf "$DIR/test.tar" --no-same-owner -C "$DIR" || return 1
