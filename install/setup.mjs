@@ -431,7 +431,7 @@ const LISTS = { agents: "commander", sections: "section", skills: "skill", conne
 // Exactly these fields: small enough to copy without an error, and no place for instructions or a memory.
 // A description is only ever kept as a hash; of a bot's, a tool may give no more than the first 300 characters.
 const FIELDS = {
-  agents: ["id", "name", "title", "provider", "model", "reasoningEffort", "access", "section", "skills", "description", "computerUse", "notifications", "routines"], sections: ["id", "name", "parentId"],
+  agents: ["id", "name", "title", "provider", "model", "reasoningEffort", "access", "section", "skills", "description", "computerUse", "notifications", "routines", "mcpServers"], sections: ["id", "name", "parentId"],
   skills: ["id", "name", "version", "description"], connections: ["name", "url", "enabled"],
 };
 const INSTALLED = /^(\S{1,200})@([^\s@:]{1,40}):(on|off)$/; // <skill id>@<installed version>:<on|off>
@@ -448,7 +448,7 @@ function snapshot(args) {
     for (const x of items) {
       if (!fields(x, FIELDS[name])) throw usage(`${name}: each entry holds exactly ${FIELDS[name].join(", ")}`);
       if (name === "agents" && !(Array.isArray(x.skills) && x.skills.every((s) => matches(INSTALLED, s)))) throw usage('agents: skills is a list of "<skill id>@<installed version>:<on|off>"');
-      if (name === "agents" && !(Array.isArray(x.routines) && x.routines.every((s) => typeof s === "string" && s))) throw usage("agents: routines is a list of ids");
+      for (const k of name === "agents" ? ["routines", "mcpServers"] : []) if (!Array.isArray(x[k]) || !x[k].every((s) => typeof s === "string" && s)) throw usage(`agents: ${k} is a list of ids or names`);
       if (Object.hasOwn(x, "description") && x.description !== null && typeof x.description !== "string") throw usage(`${name}: description is a text or null`);
       const own = name === "connections" ? x.name : x.id;
       if (typeof own !== "string" || !own) throw usage(`${name}: an entry has no id`);
@@ -457,6 +457,7 @@ function snapshot(args) {
       // The skills of a bot stay readable: `compare` must see which one is new.
       lists[name][id] = Object.fromEntries(FIELDS[name].map((k) => {
         if (k === "skills") return [k, [...x.skills].sort()];
+        if (k === "mcpServers") return [k, x[k].map((s) => sha256(s)).sort()];
         const value = k === "routines" ? [...x.routines].sort() : k === "description" && name === "agents" ? x[k] && [...x[k]].slice(0, 300).join("") : x[k];
         return [k, sha256(JSON.stringify(value))];
       }));
@@ -473,6 +474,13 @@ function compare(args) {
   if (stop) return stop;
   const added = [], changed = [], gone = [], notCompared = [], skill = r.items.find((i) => i.type === "skill")?.id;
   const others = (bot) => JSON.stringify(bot.skills.filter((s) => !skill || s.match(INSTALLED)?.[1] !== skill)); // all but the skill of this setup
+  const server = r.items.find((i) => i.type === "connection" && i.id !== null)?.id;
+  /** What this setup itself does to a bot: its skill on the setup bot, its connection on every bot. */
+  const reason = (id, k, x, y) => {
+    if (k === "skills" && id === o["setup-bot"] && others(x) === others(y)) return "the skill of the setup bot";
+    if (k === "mcpServers" && server && JSON.stringify([...x[k], sha256(server)].sort()) === JSON.stringify(y[k])) return "the connection of this setup";
+    return null;
+  };
   for (const [list, type] of Object.entries(LISTS)) {
     if (!a[list] || !b[list]) { notCompared.push(list); continue; }
     const at = (id) => ({ list, id, inRecord: r.items.some((i) => i.type === type && i.id === id) });
@@ -481,8 +489,8 @@ function compare(args) {
       if (!x) { added.push(at(id)); continue; }
       if (!y) { gone.push(at(id)); continue; }
       const differ = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k]));
-      const { inRecord } = at(id), own = list === "agents" && id === o["setup-bot"] && differ.join() === "skills" && others(x) === others(y);
-      if (differ.length) changed.push({ list, id, fields: differ, inRecord, ...(own && { expected: "the skill of the setup bot" }) });
+      const { inRecord } = at(id), why = list === "agents" ? differ.map((k) => reason(id, k, x, y)) : [null];
+      if (differ.length) changed.push({ list, id, fields: differ, inRecord, ...(why.every(Boolean) && { expected: why.join(", ") }) });
     }
   }
   const foreign = [...added, ...changed, ...gone].filter((x) => !x.inRecord && !x.expected).length;

@@ -359,11 +359,11 @@ const SETUP_RULES = [
   ["install-openbot.md", "", "the shared rules are read first; no way around OpenBot", "**read that file in full first.**", "There is no way around it through files of OpenBot itself.", "Call no memory tool of OpenBot during the setup.", "Write nothing into the workspace of another bot."],
   ["install-openbot.md", "Step 0", "AC-01 the version is named and its own guide is used", "Tell the user the version and the commit", "**Go on with `<P>/docs/install-openbot.md`"],
   ["install-openbot.md", "Step 1", "AC-02 the state before, without texts", "> <S>/before.json", "that is not in your record: stop"],
-  ["install-openbot.md", "Step 1", "T-01 exactly the small fields", "{id, name, title, provider, model, reasoningEffort, access, section, skills, description, computerUse, notifications, routines}", "`agentAssignments`", '`["<skillId>@<installedVersion>:<on|off>"]`', "{id, name, parentId}", "{id, name, version, description}", "{name, url, enabled}", "exactly as `openbot.list_agents` gives it", "or `[]`"],
+  ["install-openbot.md", "Step 1", "T-01 exactly the small fields", "{id, name, title, provider, model, reasoningEffort, access, section, skills, description, computerUse, notifications, routines, mcpServers}", "`agentAssignments`", '`["<skillId>@<installedVersion>:<on|off>"]`', "{id, name, parentId}", "{id, name, version, description}", "{name, url, enabled}", "exactly as `openbot.list_agents` gives it", "or `[]`", "the names of the connections it gets"],
   ["install-openbot.md", "Step 1", "U-06 the before state", "`next` was `none` at the start: replace", "One of a stopped run: keep it"],
   ["install-openbot.md", "Step 3", "T-04 T-05 the models", "one bare model id per line", "of the company of the Commander", "write `openai/` before each id", "the effort of `coordinator` in `<P>/crew/models.json`", "means the general subagent"],
   ["install-openbot.md", "Step 5", "R-01 an update is recorded", "`openbot.revise_skill` {skillId, expectedRevision, sourcePath}; then `setup record done --file <R> --type skill --id <skillId>`"],
-  ["install-openbot.md", "Step 6", "R-10 T-01 the state after, made the same way", "the same small fields", "then delete `lists.json`", "instructions, memory, chats, folders and any text after the first 300 characters of a description", "Only a description differs: read that bot again first", "a copy slip"],
+  ["install-openbot.md", "Step 6", "R-10 T-01 the state after, made the same way", "the same small fields", "then delete `lists.json`", "Only a description differs: read that bot again first", "a copy slip"],
   ["install-openbot.md", "Step 4", "U-01 folders with full access", "with full access they stand only in its instructions, not in its settings"],
   ["install-openbot.md", "Step 5", "U-01 when OpenBot takes folders", "only in a turn that a message of the user started", "**Full access:** leave `folders` out.", "**Limited access:** pass them, and create all bots before you end the turn.", "write one message in this chat or add the folders in the settings of the bot"],
   ["install-openbot.md", "Step 5", "U-02 a path in the workspace", '{sourcePath: "allye-setup/<version>/allye-commander"}', "relative to `<W>`"],
@@ -377,6 +377,9 @@ const SETUP_RULES = [
   ["install-openbot.md", "List and remove", "AC-13 each removal has its yes", "Each needs its own yes", "nothing brings them back", "Say first that every bot loses it."],
   ["install-openbot.md", "Testing", "only for a named folder and commit", "Only when the user names a local folder of this repository and a full commit id."],
 ];
+for (const heading of ["Step 1", "Step 6", "What is not checked"]) {
+  SETUP_RULES.push(["install-openbot.md", heading, "N-01 what is not compared", "instructions, memory, chats, folders", "after the first 300 characters", "permission levels, account, backup models, the model to return to after a limit, browser profile and Computer Use readiness"]);
+}
 for (const [file, heading, name, ...rule] of SETUP_RULES) {
   const holds = (t) => rule.every((x) => part(t, heading).includes(x));
   for (const x of rule) {

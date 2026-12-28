@@ -334,7 +334,7 @@ for (const [name, damage, reason] of [
 
 // --- before and after ---------------------------------------------------------------------
 
-const bot = (id, more) => ({ id, name: `Bot ${id}`, title: "Helps", provider: "claude", model: "claude-sonnet-5-6", reasoningEffort: null, access: "full", section: null, skills: [], description: "private words", computerUse: true, notifications: true, routines: [], ...more });
+const bot = (id, more) => ({ id, name: `Bot ${id}`, title: "Helps", provider: "claude", model: "claude-sonnet-5-6", reasoningEffort: null, access: "full", section: null, skills: [], description: "private words", computerUse: true, notifications: true, routines: [], mcpServers: ["Ann's server"], ...more });
 const LISTS = {
   agents: [bot("a1", { skills: ["s0@2:on"], section: "f0" }), bot("me", { skills: ["s0@2:on"] })],
   sections: [{ id: "f0", name: "Team", parentId: null }], skills: [{ id: "s0", name: "bridge", version: 2, description: "secret words" }],
@@ -376,6 +376,27 @@ test("compare: only a recorded new item and the setup bot's own new skill are fi
   assert.equal(ok.exit, 0, ok.out);
   assert.deepEqual(ok.added, [{ list: "agents", id: "a2", inRecord: true }, { list: "skills", id: "s9", inRecord: true }]);
   assert.deepEqual(ok.changed, [{ list: "agents", id: "me", fields: ["skills"], inRecord: false, expected: "the skill of the setup bot" }]);
+});
+
+test("compare: the recorded connection reaches every bot, and only that addition is fine", (t) => {
+  const go = (change, recorded = true) => {
+    const r = record(t);
+    r.op("intent", "--type", "skill", "--name", "allye-commander"); r.op("done", "--type", "skill", "--id", "s9");
+    if (recorded) { r.op("intent", "--type", "connection", "--name", "allye"); r.op("done", "--type", "connection", "--id", "allye"); }
+    const lists = { agents: [bot("a1"), bot("me")] }, after = structuredClone(lists);
+    change(after.agents);
+    const snap = (name, l) => put(join(r.dir, name), run("snapshot", "--in", put(join(r.dir, "l.json"), l)).out);
+    return run("compare", "--before", snap("b.json", lists), "--after", snap("a.json", after), "--record", r.file, "--setup-bot", "me");
+  };
+  const add = (bots) => { for (const b of bots) b.mcpServers.push("allye"); };
+  const ok = go((bots) => { add(bots); bots[1].skills.push("s9@1:on"); });
+  assert.deepEqual([ok.foreign, ok.changed.map((c) => c.expected)], [0, ["the connection of this setup", "the skill of the setup bot, the connection of this setup"]]);
+  assert.doesNotMatch(ok.out, /Ann/);
+  assert.equal(go(add, false).foreign, 2, "a connection that is not in the record");
+  assert.equal(go((bots) => { add(bots); bots[0].mcpServers.shift(); }).foreign, 1, "another connection is gone");
+  assert.equal(go((bots) => { bots[0].mcpServers.push("other"); }).foreign, 1, "another connection is new");
+  assert.equal(go((bots) => { add(bots); bots[0].model = "other"; }).foreign, 1, "another field changed too");
+  assert.equal(go((bots) => { bots[0].mcpServers = "allye"; }).exit, 2, "no list");
 });
 
 test("snapshot: only the first 300 characters of a bot's description count", (t) => {

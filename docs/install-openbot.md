@@ -60,10 +60,10 @@ unset -f allye_get
 
 1. Read `openbot.list_agents` {}, `openbot.list_sections` {}, `openbot.list_local_skills` {}, `openbot.list_mcp_servers` {}, `openbot.list_models` {}, and `openbot.read_agent` {agentId} for each bot, {} for yourself.
 2. Write `<S>/lists.json`: `{"agents": [], "sections": [], "skills": [], "connections": []}`, with an entry for every item and exactly these small fields, `null` where OpenBot gives no value:
-   - agents {id, name, title, provider, model, reasoningEffort, access, section, skills, description, computerUse, notifications, routines}: `section` is the section id from `agentAssignments` of `openbot.list_sections`, or `null`; `skills` is `["<skillId>@<installedVersion>:<on|off>"]` from `openbot.read_agent`; `description` stands exactly as `openbot.list_agents` gives it, at most 300 characters; `routines` is the list of ids from `openbot.read_agent`, or `[]`;
+   - agents {id, name, title, provider, model, reasoningEffort, access, section, skills, description, computerUse, notifications, routines, mcpServers}: `section` is the section id from `agentAssignments` of `openbot.list_sections`, or `null`; `skills` is `["<skillId>@<installedVersion>:<on|off>"]` from `openbot.read_agent`; `description` stands exactly as `openbot.list_agents` gives it, at most 300 characters; `routines` is the list of ids from `openbot.read_agent`, or `[]`; `mcpServers` is the list of the names of the connections it gets, or `[]`;
    - sections {id, name, parentId}; skills {id, name, version, description}; connections {name, url, enabled}. A url is written without user name, password or query.
 
-   Then `setup snapshot --in <S>/lists.json > <S>/before.json`, then delete `lists.json`. Ids, installed skill versions and hashes stay, no texts. There is a `before.json` already: if `next` was `none` at the start: replace it. One of a stopped run: keep it as `<S>/before-<time>.json`, for shared step 6 needs it.
+   Then `setup snapshot --in <S>/lists.json > <S>/before.json`, then delete `lists.json`. Ids, installed skill versions and hashes stay, no texts. Not compared: instructions, memory, chats, folders, any text after the first 300 characters of a bot's description, permission levels, account, backup models, the model to return to after a limit, browser profile and Computer Use readiness. The setup changes none of them on a bot that it did not create. There is a `before.json` already: if `next` was `none` at the start: replace it. One of a stopped run: keep it as `<S>/before-<time>.json`, for shared step 6 needs it.
 3. `setup record check` with the live list, as in shared step 6.
 4. A shared skill `allye-commander` that is not in your record: stop. Another bot has made a setup here; go on in that bot. Older `bridge` skills stay untouched.
 
@@ -116,7 +116,7 @@ Shared step 6. `next` names the step; these are the calls:
 ## Step 6: Check and finish
 
 1. Per Commander: `openbot.read_agent` {agentId} shows the skill `allye-commander`, the model and the access. An answer of a bot comes with Status, Result and Evidence lines: `Allye Commander <version> ready for <KEY>` stands in it exactly, alone or as the Result. `openbot.read_agent` shows no folders: compare the `Folders:` line of the answer with the record. Something differs: say it, record nothing.
-2. Read the lists again and write `<S>/lists.json` with the same small fields as in Step 1. `setup snapshot --in <S>/lists.json > <S>/after.json`, then delete `lists.json`. Then `setup compare --before <S>/before.json --after <S>/after.json --record <R> --setup-bot <your agent id>`. `foreign` must be 0. Else show what changed; a sign-in or something the user did meanwhile can be the reason. Never repair it. Name each list of `notCompared`. Only a description differs: read that bot again first, for a copy slip is possible. Say what was not compared: instructions, memory, chats, folders and any text after the first 300 characters of a description.
+2. Read the lists again and write `<S>/lists.json` with the same small fields as in Step 1. `setup snapshot --in <S>/lists.json > <S>/after.json`, then delete `lists.json`. Then `setup compare --before <S>/before.json --after <S>/after.json --record <R> --setup-bot <your agent id>`. `foreign` must be 0. Else show what changed; a sign-in or something the user did meanwhile can be the reason. Never repair it. Name each list of `notCompared`. Only a description differs: read that bot again first, for a copy slip is possible. A new connection reaches every bot: `compare` marks only that as `expected`. Say what was not compared: instructions, memory, chats, folders, any text after the first 300 characters of a bot's description, permission levels, account, backup models, the model to return to after a limit, browser profile and Computer Use readiness.
 3. Ask whether to remove the skill from yourself (recommended): `openbot.uninstall_skill` {skillId}. The Commanders and the shared library keep it.
 4. Tell the user how to start: open `Commander <KEY>` and write an idea. Questions and approvals come in the thread of that spec.
 
@@ -138,7 +138,7 @@ Shared step 9. Each needs its own yes:
 ## What is not checked
 
 - Release tags are trusted as published. The archive is compared with the commit of its tag, but no signature is checked.
-- The comparison sees only the small fields of Step 1, not instructions, chats, folders or a text after its first 300 characters. Memory is not read, so it is not compared; the setup makes no memory call.
+- The comparison sees only the small fields of Step 1. Not compared: instructions, memory, chats, folders, any text after the first 300 characters of a bot's description, permission levels, account, backup models, the model to return to after a limit, browser profile and Computer Use readiness. The setup makes no memory call.
 - Two setups that start in the same second can both create a Commander.
 - Helpers on their own model were observed only with Claude. Other providers are not proved.
 
