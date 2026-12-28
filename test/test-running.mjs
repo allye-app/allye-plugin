@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -369,3 +370,316 @@ test("AC-14: no other harness reads parallel.md, and it stays short", () => {
   assert.ok(rules.length < 5500, `${rules.length}`);
   for (const f of ["skills/bridge/SKILL.md", "skills/bridge/flow.md", "bootstrap/allye.md"]) assert.ok(!readFileSync(join(root, f), "utf8").includes("parallel.md"), f);
 });
+
+// --- track copies of one spec (ALY-328 [BR-04] [AC-05] [AC-14] [D-05]) -------------------
+
+const sh = (argv) => execFileSync(argv[0], argv.slice(1), { env: GIT_ENV, stdio: ["ignore", "pipe", "pipe"] });
+const why = (r) => [r.exit, r.reasons?.[0].reason];
+
+/** `copy` with the helpers of its track copies. */
+function tracked(t) {
+  const c = copy(t);
+  const at = (n) => join(c.ws, "copies/ALY-1/tracks", String(n));
+  const record = join(c.dir, "tracks", `ALY-1.${c.id}.json`);
+  const track = ({ id = c.id, branch = "bridge/aly-1-t1", start = c.head, repo = c.at } = {}) => run("track", "--dir", c.dir, "--key", "ALY-1", "--id", id, "--repo", repo, "--branch", branch, "--start", start);
+  const make = (o) => { const r = track(o); assert.equal(r.exit, 0, JSON.stringify(r)); sh(r.make); return r; };
+  const work = (n) => { put(join(at(n), `t${n}.txt`), "built"); git(at(n), "add", "-A"); git(at(n), "commit", "-qm", `track ${n}`); };
+  const merge = (branch) => git(c.at, "merge", "-q", "--no-ff", "-m", "join", branch);
+  const left = (n, ...more) => run("leftover", "--dir", c.dir, "--key", "ALY-1", "--id", c.id, "--track", String(n), "--repo-copy", at(n), ...more);
+  return { ...c, at, spec: c.at, record, track, make, work, merge, left, release: () => run("release", "--dir", c.dir, "--key", "ALY-1", "--id", c.id), list: () => run("list", "--dir", c.dir) };
+}
+
+for (const count of [1, 2, 4, 6]) test(`track: ${count} track copies of one claim are recorded, joined and removed`, (t) => {
+  const c = tracked(t), claimFile = join(c.dir, "ALY-1.json"), before = readFileSync(claimFile);
+  const numbers = Array.from({ length: count }, (_, i) => i + 1);
+  for (const n of numbers) {
+    const r = c.track({ branch: `bridge/aly-1-t${n}`, repo: c.spec });
+    assert.deepEqual([r.exit, r.n, r.copy, r.branch, r.start], [0, n, c.at(n), `bridge/aly-1-t${n}`, c.head]);
+    assert.deepEqual(r.make, ["git", "-C", c.spec, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "worktree", "add", "--no-track", "-b", `bridge/aly-1-t${n}`, c.at(n), c.head]);
+    assert.ok(!existsSync(c.at(n)), "recorded before the copy is made");
+    sh(r.make);
+    c.work(n);
+  }
+  assert.deepEqual(readFileSync(claimFile), before, "the claim file is unchanged");
+  assert.deepEqual(c.list().tracks, numbers.map((n) => ({ key: "ALY-1", id: c.id, n, copy: c.at(n), branch: `bridge/aly-1-t${n}`, start: c.head, there: true })));
+  for (const n of numbers) c.merge(`bridge/aly-1-t${n}`);
+  const ofSpec = () => run("leftover", "--dir", c.dir, "--key", "ALY-1", "--id", c.id, "--repo-copy", c.spec, "--log-copy", c.saved, "--remote-head", git(c.spec, "rev-parse", "HEAD"));
+  const blocked = ofSpec();
+  keeps(blocked, "tracks");
+  assert.deepEqual(blocked.reasons, [{ reason: "tracks", count, paths: numbers.map(c.at) }]);
+  for (const n of numbers) {
+    const r = c.left(n);
+    assert.deepEqual([r.exit, r.verdict, r.reasons], [0, "removable", []]);
+    assert.deepEqual(r.removeBranch, ["git", "-C", c.spec, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "branch", "-d", `bridge/aly-1-t${n}`]);
+    sh(r.remove); sh(r.removeBranch);
+    assert.ok(!existsSync(c.at(n)));
+  }
+  assert.equal(git(c.main, "for-each-ref", "refs/heads/bridge/aly-1-t*"), "");
+  assert.equal(ofSpec().exit, 0);
+  assert.deepEqual(c.list().tracks.map((x) => x.there), numbers.map(() => false));
+});
+
+test("track: a number is never used twice, also after its copy is removed or was never made", (t) => {
+  const c = tracked(t);
+  c.make();
+  git(c.main, "worktree", "remove", c.at(1));
+  assert.equal(c.track({ branch: "b2" }).n, 2);
+  assert.equal(c.track({ branch: "b3" }).n, 3);
+  assert.equal(JSON.parse(readFileSync(c.record, "utf8")).version, 1);
+  assert.equal(statSync(join(c.dir, "tracks")).mode & 0o777, 0o700);
+});
+
+test("track: whatever lies at a number, also a copy of an earlier claim of the spec, is left alone and its number skipped", (t) => {
+  const c = tracked(t);
+  put(c.at(1), "mine"); symlinkSync("nowhere", c.at(2)); put(join(dirname(c.at(1)), "notes.txt"), "x");
+  assert.equal(c.make().n, 3);
+  assert.equal(readFileSync(c.at(1), "utf8"), "mine");
+  c.release();
+  put(join(c.ws, "p.json"), '["src"]');
+  const again = run("claim", "--dir", c.dir, "--key", "ALY-1", "--branch", "bridge/aly-1-y", "--copy", join(c.ws, "copies/ALY-1/other"), "--paths", join(c.ws, "p.json"));
+  assert.equal(again.exit, 0, JSON.stringify(again));
+  git(c.main, "worktree", "remove", c.at(3));
+  assert.equal(c.track({ id: again.id, branch: "b4" }).n, 4, "the number of the earlier claim is not used again");
+});
+
+test("track: only the own running claim records a track", (t) => {
+  const c = tracked(t);
+  assert.deepEqual(why(c.track({ id: "0".repeat(32) })), [1, "wrong-id"]);
+  assert.deepEqual(why(run("track", "--dir", c.dir, "--key", "ALY-2", "--id", c.id, "--repo", c.main, "--branch", "b", "--start", c.head)), [1, "no-claim"]);
+  c.release();
+  assert.deepEqual(why(c.track()), [1, "released"]);
+  assert.ok(!existsSync(c.record));
+});
+
+for (const [name, reason, change] of [
+  ["the tracks folder is a link", "link", (c) => { mkdirSync(join(c.ws, "real")); symlinkSync(join(c.ws, "real"), dirname(c.at(1))); }],
+  ["a folder above it is a link", "link", (c) => { renameSync(join(c.ws, "copies"), join(c.ws, "real")); symlinkSync(join(c.ws, "real"), join(c.ws, "copies")); }],
+  ["the branch is the claim's", "claim-branch", () => ({ branch: "bridge/aly-1-x" })],
+  ["the branch exists in the repository", "branch-exists", () => ({ branch: "main" })],
+  ["a branch lies below that name", "branch-exists", () => ({ branch: "bridge" })],
+  ["the folder is no repository", "not-a-repository", (c) => ({ repo: join(c.ws, "missions") })],
+  ["the repository does not have the start commit", "no-start", () => ({ start: "1".repeat(40) })],
+]) test(`track: refused when ${name}`, (t) => {
+  const c = tracked(t);
+  assert.deepEqual(why(c.track(change(c) ?? {})), [1, reason]);
+  assert.ok(!existsSync(c.record), "nothing is recorded");
+});
+
+test("track: a branch name is used once per claim, and wrong calls are told", (t) => {
+  const c = tracked(t);
+  assert.equal(c.track().exit, 0);
+  assert.deepEqual(why(c.track()), [1, "branch-used"]);
+  for (const branch of ["-x", "a..b", "a b", "a.lock", "HEAD"]) assert.equal(c.track({ branch }).exit, 2, branch);
+  for (const start of ["HEAD", "main", c.head.slice(0, 12), `${c.head}\n`]) assert.equal(c.track({ branch: "b2", start }).exit, 2, start);
+  assert.equal(c.track({ branch: "b2", repo: "shop-main" }).exit, 2);
+});
+
+for (const [name, spoil] of [
+  ["not JSON", (c) => writeFileSync(c.record, "{")],
+  ["of another shape", (c) => writeFileSync(c.record, JSON.stringify({ ...JSON.parse(readFileSync(c.record, "utf8")), extra: 1 }))],
+  ["with a number twice", (c) => { const r = JSON.parse(readFileSync(c.record, "utf8")); writeFileSync(c.record, JSON.stringify({ ...r, tracks: [...r.tracks, r.tracks[0]] })); }],
+  ["a link", (c) => { renameSync(c.record, join(c.ws, "real.json")); symlinkSync(join(c.ws, "real.json"), c.record); }],
+  ["in a linked folder", (c) => { renameSync(dirname(c.record), join(c.ws, "real")); symlinkSync(join(c.ws, "real"), dirname(c.record)); }],
+]) test(`track: a record file that is ${name} is refused, never overwritten, and shown`, (t) => {
+  const c = tracked(t);
+  c.make();
+  spoil(c);
+  const before = readFileSync(c.record, "utf8");
+  assert.deepEqual(why(c.track({ branch: "b2" })), [1, "broken-tracks"]);
+  assert.equal(readFileSync(c.record, "utf8"), before);
+  assert.ok(c.list().broken.some((f) => f.startsWith("tracks")));
+  keeps(c.left(1), "broken-tracks");
+  keeps(c.ask(), "tracks");
+  assert.deepEqual(c.release().tracksStillThere, [c.at(1)], "release works anyway");
+});
+
+test("claim: the repository folder cannot be named tracks", (t) => {
+  const { ws, dir } = workspace(t);
+  put(join(ws, "p.json"), '["a"]');
+  for (const name of ["tracks", "Tracks"]) {
+    const r = run("claim", "--dir", dir, "--key", "ALY-1", "--branch", "b", "--copy", join(ws, "copies/ALY-1", name), "--paths", join(ws, "p.json"));
+    assert.equal(r.exit, 2, name);
+    assert.match(r.error, /tracks/);
+  }
+});
+
+test("list and release: claims without track copies are as before; a released claim shows the copies that stay", (t) => {
+  const c = tracked(t);
+  assert.deepEqual(c.list().tracks, []);
+  c.make(); c.track({ branch: "b2" });
+  const r = c.release();
+  assert.deepEqual([r.exit, r.copyStillThere, r.tracksStillThere], [0, true, [c.at(1)]]);
+  rmSync(c.spec, { recursive: true });
+  assert.deepEqual(c.list().tracks.map((x) => [x.n, x.there]), [[1, true]]);
+  const d = tracked(t);
+  assert.deepEqual(d.release().tracksStillThere, []);
+});
+
+test("leftover: without a spec copy the answer stays `missing`", (t) => {
+  const c = tracked(t);
+  c.make();
+  git(c.main, "worktree", "remove", "--force", c.spec);
+  assert.deepEqual(c.ask().reasons.map((x) => x.reason), ["missing"]);
+});
+
+test("leftover --track: an unjoined track is kept; with the user's yes the copy goes and the branch stays", (t) => {
+  const c = tracked(t);
+  c.make(); c.work(1);
+  keeps(c.left(1), "not-joined");
+  const r = c.left(1, "--user-said-yes");
+  assert.deepEqual([r.exit, r.verdict, r.removeBranch, r.branchStays], [0, "removable", undefined, "bridge/aly-1-t1"]);
+  put(join(c.at(1), "t1.txt"), "not committed");
+  keeps(c.left(1, "--user-said-yes"), "changed");
+});
+
+test("leftover --track: a copy still at its start commit is removable only when it holds nothing", (t) => {
+  const c = tracked(t);
+  c.make();
+  assert.equal(c.left(1).exit, 0);
+  put(join(c.at(1), "new.txt"), "x");
+  keeps(c.left(1), "untracked");
+  rmSync(join(c.at(1), "new.txt"));
+  put(join(c.main, "s.txt"), "s"); git(c.main, "add", "-A"); git(c.main, "commit", "-qm", "not on the mission");
+  c.make({ branch: "b2", start: git(c.main, "rev-parse", "HEAD") });
+  const r = c.left(2);
+  assert.deepEqual([r.exit, r.removeBranch, r.branchStays], [0, undefined, "b2"]);
+});
+
+test("leftover --track: the mission files of a track copy are unknown without a saved copy", (t) => {
+  const c = tracked(t);
+  c.make(); c.work(1); c.merge("bridge/aly-1-t1");
+  put(join(c.at(1), ".allye/missions/aly-1/log.md"), "log");
+  const r = c.left(1);
+  keeps(r, "ignored");
+  assert.deepEqual(r.reasons[0].paths, [".allye/missions/aly-1/log.md"]);
+});
+
+test("leftover --track: packages, loose commits and another branch count as for the spec copy", (t) => {
+  const c = tracked(t);
+  c.make(); c.work(1); c.merge("bridge/aly-1-t1");
+  put(join(c.at(1), "node_modules/x/i.js"), "x");
+  keeps(c.left(1), "ignored");
+  assert.equal(c.left(1, "--allow", "node_modules").exit, 0);
+  const tip = git(c.at(1), "rev-parse", "HEAD");
+  git(c.at(1), "commit", "-q", "--allow-empty", "-m", "lost"); git(c.at(1), "reset", "-q", "--hard", tip);
+  keeps(c.left(1, "--allow", "node_modules", "--user-said-yes"), "loose-commits");
+  git(c.at(1), "checkout", "-q", "--detach");
+  keeps(c.left(1), "head");
+});
+
+test("leftover --track: the branch command needs a checkout of the claim branch", (t) => {
+  const c = tracked(t);
+  c.make(); c.work(1); c.merge("bridge/aly-1-t1");
+  git(c.spec, "checkout", "-q", "--detach");
+  const r = c.left(1);
+  assert.deepEqual([r.exit, r.removeBranch], [0, null]);
+});
+
+test("leftover --track: only the recorded copy of a recorded number, and no remote commit", (t) => {
+  const c = tracked(t);
+  c.make();
+  keeps(c.left(2), "track");
+  keeps(run("leftover", "--dir", c.dir, "--key", "ALY-1", "--id", c.id, "--track", "1", "--repo-copy", c.spec), "claim");
+  for (const bad of [["--remote-head", c.head], ["--merged-head", c.head]]) assert.equal(c.left(1, ...bad).exit, 2, bad[0]);
+  for (const n of ["0", "01", "1.5", "x"]) assert.equal(c.left(n).exit, 2, n);
+  assert.equal(c.ask({}, "--user-said-yes").exit, 2);
+  renameSync(c.at(1), join(c.ws, "real")); symlinkSync(join(c.ws, "real"), c.at(1));
+  keeps(c.left(1), "link");
+});
+
+// --- what the copies share -----------------------------------------------------
+
+test("shared: each shared part changes the hash, an unnamed branch does not, and no content is printed", (t) => {
+  const c = copy(t), common = join(c.main, ".git");
+  const ask = (repo = c.at) => { const r = run("shared", "--repo", repo, "--branch", "bridge/aly-1-x", "--branch", "main"); assert.equal(r.exit, 0, JSON.stringify(r)); return r; };
+  let before = ask();
+  assert.match(before.hash, /^[0-9a-f]{64}$/);
+  assert.deepEqual(Object.keys(before.parts), ["config", "hooks", "info", "stash", "branches"]);
+  assert.equal(ask(c.main).hash, before.hash, "the checkout and its copy see the same");
+  const changes = (part, change) => {
+    change();
+    const now = ask();
+    assert.notEqual(now.hash, before.hash, part);
+    assert.deepEqual(Object.keys(now.parts).filter((p) => now.parts[p] !== before.parts[p]), [part]);
+    before = now;
+  };
+  changes("config", () => git(c.main, "config", "user.secret", "never-printed"));
+  changes("config", () => put(join(common, "config.worktree"), "[a]\n\tb = 1\n"));
+  changes("hooks", () => put(join(common, "hooks/pre-commit"), "#!/bin/sh\necho never-printed\n"));
+  changes("hooks", () => chmodSync(join(common, "hooks/pre-commit"), 0o755));
+  changes("hooks", () => symlinkSync("one", join(common, "hooks/post-commit")));
+  changes("hooks", () => { rmSync(join(common, "hooks/post-commit")); symlinkSync("two", join(common, "hooks/post-commit")); });
+  changes("info", () => put(join(common, "info/exclude"), "x\n"));
+  for (const text of ["one", "two"]) changes("stash", () => { put(join(c.main, "a.txt"), text); git(c.main, "stash", "push", "-q"); });
+  changes("stash", () => git(c.main, "stash", "drop", "-q", "stash@{1}"));
+  changes("branches", () => git(c.main, "commit", "-q", "--allow-empty", "-m", "moved"));
+  git(c.main, "branch", "unnamed");
+  assert.equal(ask().hash, before.hash);
+  assert.doesNotMatch(JSON.stringify(ask()), /never-printed/);
+  assert.equal(run("shared", "--repo", c.ws).exit, 1);
+  assert.equal(run("shared", "--repo", c.main, "--branch", "a..b").exit, 2);
+});
+
+test("shared: a hooks folder set outside the repository config changes the hash", (t) => {
+  const c = copy(t), home = join(c.ws, "home");
+  const ask = () => JSON.parse(spawnSync(process.execPath, [SCRIPT, "shared", "--repo", c.main], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "x") } }).stdout);
+  mkdirSync(home);
+  const before = ask();
+  put(join(home, ".gitconfig"), "[core]\n\thooksPath = /somewhere\n");
+  assert.notEqual(ask().parts.hooks, before.parts.hooks);
+});
+
+// --- a workspace for harnesses without one ---------------------------------------
+
+/** A home folder and a repository named `shop`; `ask` runs `workspace` there. */
+function home(t) {
+  const c = workspace(t), main = join(c.ws, "shop"), at = join(c.ws, "home");
+  mkdirSync(main); mkdirSync(at, { mode: 0o700 });
+  git(main, "init", "-q", "-b", "main"); git(main, "commit", "-q", "--allow-empty", "-m", "base");
+  const ask = (repo = main, ...more) => {
+    const r = spawnSync(process.execPath, [SCRIPT, "workspace", "--repo", repo, ...more], { encoding: "utf8", env: { ...process.env, HOME: at } });
+    assert.equal(r.stderr, "");
+    return { exit: r.status, ...JSON.parse(r.stdout) };
+  };
+  const name = `shop-${createHash("sha256").update(join(main, ".git")).digest("hex").slice(0, 8)}`;
+  return { ...c, main, home: at, ask, folder: join(at, ".allye/workspaces", name) };
+}
+
+test("workspace: one private folder per repository, also for its linked worktrees, and a claim works in it", (t) => {
+  const h = home(t), linked = join(h.ws, "elsewhere");
+  git(h.main, "worktree", "add", "-q", "-b", "two", linked);
+  const r = h.ask(h.main, "--key", "ALY-1");
+  assert.deepEqual([r.exit, r.workspace, r.dir, r.copy], [0, h.folder, join(h.folder, "running"), join(h.folder, "copies/ALY-1/shop")]);
+  for (const d of [".allye", ".allye/workspaces"]) assert.equal(statSync(join(h.home, d)).mode & 0o777, 0o700, d);
+  assert.equal(statSync(h.folder).mode & 0o777, 0o700);
+  const again = h.ask(linked);
+  assert.deepEqual([again.workspace, again.copy], [h.folder, undefined]);
+  put(join(h.ws, "p.json"), '["a"]');
+  assert.equal(run("claim", "--dir", r.dir, "--key", "ALY-1", "--branch", "b", "--copy", r.copy, "--paths", join(h.ws, "p.json")).exit, 0);
+});
+
+for (const [name, reason, change] of [
+  ["a part is a link", "link", (h) => { mkdirSync(join(h.ws, "real")); symlinkSync(join(h.ws, "real"), join(h.home, ".allye")); }],
+  ["the folder itself is a link", "link", (h) => { mkdirSync(join(h.home, ".allye/workspaces"), { recursive: true }); symlinkSync(h.ws, h.folder); }],
+  ["others can write a part", "writable", (h) => { mkdirSync(join(h.home, ".allye")); chmodSync(join(h.home, ".allye"), 0o770); }],
+]) test(`workspace: refused when ${name}`, (t) => {
+  const h = home(t);
+  change(h);
+  assert.deepEqual(why(h.ask()), [1, reason]);
+});
+
+test("workspace: never inside a checkout, and no repository folder named tracks", (t) => {
+  const h = home(t);
+  git(h.home, "init", "-q", "-b", "main");
+  assert.deepEqual(why(h.ask(h.home)), [1, "inside-checkout"]);
+  assert.ok(!existsSync(join(h.home, ".allye")), "nothing was made");
+  const other = join(h.ws, "tracks");
+  mkdirSync(other); git(other, "init", "-q");
+  assert.deepEqual(why(h.ask(other, "--key", "ALY-1")), [1, "repository-name"]);
+  assert.equal(h.ask(h.ws).exit, 1);
+});
+
+for (const [name, ...texts] of [
+  ["a track copy is recorded before it is made", "`running track --key <KEY> --id <id> --repo <copy> --branch <branch> --start <commit>`", "then run exactly its `make`", "`tracks.md`"],
+  ["track copies go before the spec copy", "`running leftover --key <KEY> --id <id> --track <n> --repo-copy <track copy>`", "Only then the spec copy"],
+]) test(`parallel.md: ${name}`, () => { for (const x of texts) assert.ok(rules.includes(x), x); });

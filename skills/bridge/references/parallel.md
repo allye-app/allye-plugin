@@ -2,7 +2,7 @@
 
 Read only when your standing instructions name this file. It replaces the core's "no new worktree by default". Everything else of the core and `../flow.md` holds; "conversation" there means this thread.
 
-`running` = `node <plugin>/install/running.mjs`, `<W>` = your workspace, `<KEY>` = the spec key. Every `running` command also takes `--dir <W>/running` and prints JSON. Exit 0: done or removable; 1: refused or keep, read `reasons`; 2: wrong call.
+`running` = `node <plugin>/install/running.mjs`, `<W>` = your workspace, `<KEY>` = the spec key. Every `running` command here also takes `--dir <W>/running` and prints JSON. Exit 0: done or removable; 1: refused or keep, read `reasons`; 2: wrong call.
 
 ## Approvals
 
@@ -30,11 +30,15 @@ An approval counts only when the user writes it in this thread, for the exact li
 - Never copy or read a `.env` file, and never ask for its values. A check needs one: the user places it in the copy, or the check stays open.
 - Heavy checks of two specs, and checks that share a port or a database, run one after the other: `mkdir <W>/running/heavy` before, `rmdir` after. It exists: wait; if it stays, ask the user.
 
+## Track copies
+
+Several Engineers on one spec: `tracks.md` holds the rules. Before a track copy is made, record it: `running track --key <KEY> --id <id> --repo <copy> --branch <branch> --start <commit>`, then run exactly its `make`.
+
 ## End
 
 When the pull request is merged or closed, or the user asks:
 
-1. No helper and no check may still run in it.
+1. No helper and no check may still run in it. Track copies first, each: `running leftover --key <KEY> --id <id> --track <n> --repo-copy <track copy>`; `removable`: run `remove`, then `removeBranch` if given. Only then the spec copy.
 2. Save the log: `mkdir -p <W>/missions/<KEY>`, then `cp -a <M>/. <W>/missions/<KEY>/` as the last write before `leftover`. Later journal lines go to the saved log. Save it after every session too.
 3. Then read the remote at that moment: `git -C <copy> fetch`, `git -C <copy> ls-remote <remote> refs/heads/<branch>`; merged: `gh pr view <pr> --json state,headRefOid`.
 4. `running leftover --key <KEY> --id <id> --repo-copy <copy> --log-copy <W>/missions/<KEY>`, with `--remote-head <sha>`, `--merged-head <sha>` (only if merged) and `--allow <folder>` per package folder of an approved install.
