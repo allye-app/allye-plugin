@@ -5,7 +5,7 @@ For changed agent instructions or configuration, ignored files too. Every review
 
 | Harness | Result | Version | Exact way |
 |---|---|---|---|
-| Claude Code | works | 2.1.358 | separate session in the base checkout: `claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>/skills --model <model> --effort <effort> --agent allye:bridge-shield` (Reviewer: `allye:bridge-watcher`) |
+| Claude Code | works | 2.1.358 | separate session in the base checkout: `claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>/skills --model <model> --effort <effort> --agent allye:bridge-shield` (Reviewer: `allye:bridge-inspector`) |
 | Codex, OpenCode, Pi, OMP | not tested | - | - |
 
 **Claude Code: a subagent of the current session does not work** if started in the changed folder. A plain `claude -p` has every tool: use the exact way. Allye is not reachable there.

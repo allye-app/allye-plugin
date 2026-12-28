@@ -73,7 +73,11 @@ test("the table says where strengths come from and that companies differ (BR-06)
 
 test("the harness texts name no role that is gone", () => {
   const gone = new RegExp(`\\b(${Object.keys(RETIRED).join("|")}|classic)\\b`, "i");
-  for (const [name, h] of Object.entries(load("harnesses").harnesses)) assert.doesNotMatch(JSON.stringify(h), gone, name);
+  // The one place: OpenCode settings under an old agent id still count (ALY-359).
+  const OLD_IDS = "An entry under an old id (agent.bridge- with architect, pilot, watcher, navigator or recon) counts for pathfinder, engineer, inspector, archivist or scout, in that order; a model under the new id wins. ";
+  const { harnesses } = load("harnesses");
+  assert.equal(harnesses.opencode.check.split(OLD_IDS).length, 2);
+  for (const [name, h] of Object.entries(harnesses)) assert.doesNotMatch(JSON.stringify(h).replace(name === "opencode" ? OLD_IDS : "", ""), gone, name);
 });
 
 test("Claude Code: the check names everything that can redirect an alias (R-02)", () => {

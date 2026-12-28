@@ -296,7 +296,8 @@ def deftbase: if type == "string" and test("\\A[A-Za-z0-9._-]{1,60}\\z") and tes
 def pathbase: if type == "string" then (split("/") | last) | deftbase else null end;
 def filetpl($verb; $fallback; $f): ((.tool_input | objects | .[$f]) | pathbase) as $b | if $b != null then $verb + " " + $b else $fallback end;
 def crewroles: ["armorer","architect","copilot","dispatcher","medic","navigator","optimizer","pilot","recon","shield","strategist","watcher"];
-def skilltpl: ((.tool_input | objects | (.skill // .name)) | if type == "string" then (capture("\\A(allye:)?bridge-(?<r>[a-z]+)\\z")? // null) | (objects | .r) else null end) as $r
+def crewnow: {pathfinder: "architect", engineer: "pilot", inspector: "watcher", archivist: "navigator", scout: "recon"};
+def skilltpl: ((.tool_input | objects | (.skill // .name)) | if type == "string" then (capture("\\A(allye:)?bridge-(?<r>[a-z]+)\\z")? // null) | (objects | .r | (crewnow[.] // .)) else null end) as $r
   | if $r != null and ($r | IN(crewroles[])) then "Load the " + $r + " skill" else null end;
 def keyslot($f): ((.tool_input | objects | .[$f]) | if type == "string" and keyok then . else null end);
 def mcptpl:

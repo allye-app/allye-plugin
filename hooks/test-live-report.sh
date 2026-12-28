@@ -1031,6 +1031,13 @@ rl_case "gate WATCHER_APPROVED from a watcher" "${P}gate: WATCHER_APPROVED" '{"g
 rl_case "gate WATCHER_APPROVED from a shield is omitted" "${P}gate: WATCHER_APPROVED" "{}" allye:bridge-shield
 rl_case "gate SHIELD_CLEAR from a watcher is omitted" "${P}gate: SHIELD_CLEAR" "{}" allye:bridge-watcher
 rl_case "gate SHIELD_CLEAR from a pilot is omitted (AC-17)" "${P}gate: SHIELD_CLEAR" "{}"
+# ALY-359: the current ids. Only the exact id with its bridge- prefix gives the gate; the type leaves as it came.
+rl_case "gate WATCHER_APPROVED from bridge-inspector" "${P}gate: WATCHER_APPROVED" '{"gate":"WATCHER_APPROVED"}' allye:bridge-inspector
+rl_case "gate WATCHER_APPROVED from bridge-inspector without the plugin prefix" "${P}gate: WATCHER_APPROVED" '{"gate":"WATCHER_APPROVED"}' bridge-inspector
+for ty in inspector allye:inspector other:bridge-inspector bridge-inspector-x my-bridge-inspector allye:bridge-engineer allye:bridge-shield; do
+  rl_case "gate WATCHER_APPROVED from $ty is omitted" "${P}gate: WATCHER_APPROVED" "{}" "$ty"
+done
+rl_case "gate SHIELD_CLEAR from bridge-inspector is omitted" "${P}gate: SHIELD_CLEAR" "{}" allye:bridge-inspector
 rl_case "gate null is ignored" "${P}gate: null" "{}" allye:bridge-shield
 rl_case "gate in lowercase is omitted" "${P}gate: shield_clear" "{}" allye:bridge-shield
 rl_case "gate repeated: omitted" "${P}gate: SHIELD_CLEAR
@@ -1942,6 +1949,13 @@ for role in recon strategist architect armorer dispatcher; do
   tk_host "planning role $role" "MARKER_PR_$role ALY-5.6" - "MARKER_PR_$role" "allye:bridge-$role"
 done
 tk_host "planning role without the prefix" "MARKER_PR0 ALY-5.6" - "MARKER_PR0" recon
+for role in pathfinder scout; do
+  tk_host "planning role $role (ALY-359)" "MARKER_PR_$role ALY-5.6" - "MARKER_PR_$role" "allye:bridge-$role"
+  tk_host "planning role $role without the plugin prefix" "MARKER_PR1_$role ALY-5.6" - "MARKER_PR1_$role" "bridge-$role"
+done
+for ty in allye:bridge-engineer allye:bridge-inspector allye:bridge-archivist other:bridge-scout scout; do
+  tk_host "a type that carries a task key: $ty (ALY-359)" "MARKER_CR ALY-5.6" ALY-5.6 "MARKER_CR" "$ty"
+done
 tk_host "text over the cap with a key (only the key leaves)" "ALY-5.6 $(printf 'MARKER_LONG%.0s' $(seq 1 400))" ALY-5.6 "MARKER_LONG"
 # AC-07: 3 words or more send the same desc and task as before the fix (literals computed with the hook of the commit before the fix).
 tk_full() {
@@ -2780,6 +2794,11 @@ cls Skill '{"skill":"bridge-watcher","args":"MARKER_ARGS"}' "D-08: a crew skill 
 for r in armorer architect copilot dispatcher medic navigator optimizer pilot recon shield strategist watcher; do
   cls Skill "{\"skill\":\"allye:bridge-$r\"}" "D-08: crew role $r" "Load the $r skill"
 done
+for r in pathfinder:architect engineer:pilot inspector:watcher archivist:navigator scout:recon; do
+  cls Skill "{\"skill\":\"allye:bridge-${r%:*}\"}" "ALY-359: the current id ${r%:*} gives the phrase of the old one" "Load the ${r#*:} skill"
+done
+cls Skill '{"skill":"other:bridge-engineer"}' "ALY-359: a foreign prefix: no phrase" "<none>"
+cls Skill '{"skill":"bridge-engineer-x"}' "ALY-359: a longer id: no phrase" "<none>"
 cls Skill '{"skill":"allye:bridge"}' "D-08: the Mothership skill is not a crew role: no phrase" "<none>"
 cls Skill '{"skill":"allye:bridge-hacker"}' "D-08: an unknown role: no phrase" "<none>"
 cls Skill '{"skill":"frontend-design"}' "D-08: a non-Allye skill: no phrase" "<none>"
@@ -6447,7 +6466,7 @@ check "no hostile stub or forwarder survives the section" "0" "$(fake_survivors)
 # PHRASE_DEFS, the head defs (sre, keyok, mcpname, allyesrv) and the cleaner defs (act*, namedrop) included, because the grammar calls them;
 # `actbare` is defined twice in both files (the later def wins in jq), so its two occurrences are compared in order (actbare#1, actbare#2).
 # The task_start key source of the reporter (tk*, latecall, latekey) is outside the grammar and is not in the list.
-DD_LIST="sre keyok mcpname allyesrv actbad actws actcore actpath actbare:2 actident actnet namedrop actdrop actwk actkv actkey actsep actscheme actauth actword actbearer actcap actclean actphrase actof namedeny deftbase pathbase filetpl crewroles skilltpl keyslot mcptpl bscript dropvars bcls_plain bcls_flagbl bcls_msgflag bcls_wordok bcls_rf bcls_entry bcls_lex bcls_fw bcls_fs bcls_words bcls_cmd bcls_inner bcls_seg bcls_mlog bcls_run bcls bashtpl globexts globtpl tooltpl toolphrase"
+DD_LIST="sre keyok mcpname allyesrv actbad actws actcore actpath actbare:2 actident actnet namedrop actdrop actwk actkv actkey actsep actscheme actauth actword actbearer actcap actclean actphrase actof namedeny deftbase pathbase filetpl crewroles crewnow skilltpl keyslot mcptpl bscript dropvars bcls_plain bcls_flagbl bcls_msgflag bcls_wordok bcls_rf bcls_entry bcls_lex bcls_fw bcls_fs bcls_words bcls_cmd bcls_inner bcls_seg bcls_mlog bcls_run bcls bashtpl globexts globtpl tooltpl toolphrase"
 DD_AWK=$(cat <<'AWK'
 function flush(   b) { if (name != "") { b = body; gsub(/[ \t]+/, " ", b); sub(/^ /, "", b); sub(/ $/, "", b); cnt[name]++; printf "%s#%d\t%s\n", name, cnt[name], b } name = ""; body = "" }
 {

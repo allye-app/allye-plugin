@@ -1,5 +1,5 @@
 ---
-name: bridge-navigator
+name: bridge-archivist
 description: Only when dispatched by the Bridge Commander — the Archivist writes knowledge base pages after approval; the only one with `kb`; never writes code.
 tools: Read, Edit, Write, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks, mcp__plugin_allye_allye__kb
 model: sonnet

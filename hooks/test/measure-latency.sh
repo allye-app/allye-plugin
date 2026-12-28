@@ -57,7 +57,7 @@ payloads() {
   for i in $(seq 0 $((n - 1))); do
     "$JQ" --argjson i "$i" --arg sid "$SID" --arg tp "@@/home/.claude/projects/p/$SID.jsonl" --arg mode "$mode" '.[$i]
       | {session_id: $sid, transcript_path: $tp, cwd: "/tmp", hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: ("toolu_" + ($i | tostring))}
-      + (if $mode == "sub" then {agent_id: "lat1", agent_type: "allye:bridge-pilot"} else {} end)' "$SEQ" >"$TMP/payload-$mode-$i.json"
+      + (if $mode == "sub" then {agent_id: "lat1", agent_type: "allye:bridge-engineer"} else {} end)' "$SEQ" >"$TMP/payload-$mode-$i.json"
   done
 }
 # one_call SCRIPTNAME SANDBOX PAYLOAD: wall ms (with one decimal as integer tenths) of one hook call

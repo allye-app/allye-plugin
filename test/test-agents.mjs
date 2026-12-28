@@ -10,12 +10,12 @@ const MCP = "mcp__plugin_allye_allye__";
 const READS = ["epics", "projects", "specs", "tasks"]; // + "kb" for the Navigator only
 // id -> role file, row in crew/models.json, and what the role may have besides Read, Grep, Glob and Skill.
 const CREW = {
-  "bridge-architect": { role: "planner", row: "planner", extra: ["WebFetch", "WebSearch"] },
-  "bridge-navigator": { role: "navigator", row: "navigator", extra: ["Bash", "Edit", "Write"] },
-  "bridge-pilot": { role: "builder", row: "builder", extra: ["Bash", "Edit", "Write"] },
-  "bridge-recon": { role: "scout", row: "searches", extra: ["Bash"] },
+  "bridge-archivist": { role: "navigator", row: "navigator", extra: ["Bash", "Edit", "Write"] },
+  "bridge-engineer": { role: "builder", row: "builder", extra: ["Bash", "Edit", "Write"] },
+  "bridge-inspector": { role: "reviewer", row: "reviewer", extra: ["Bash"] },
+  "bridge-pathfinder": { role: "planner", row: "planner", extra: ["WebFetch", "WebSearch"] },
+  "bridge-scout": { role: "scout", row: "searches", extra: ["Bash"] },
   "bridge-shield": { role: "security", row: "security", extra: ["Bash"] },
-  "bridge-watcher": { role: "reviewer", row: "reviewer", extra: ["Bash"] },
 };
 const SUPPORTED_FIELDS = new Set(["name", "description", "tools", "disallowedTools", "model", "effort", "maxTurns", "skills", "color"]);
 
@@ -79,26 +79,26 @@ if (!existsSync(join(root, "skills/bridge/SKILL.md"))) errors.push("skills/bridg
 // Each damaged copy must be reported with the given words.
 const change = (id, from, to) => (f) => { const file = `${id}.md`; if (!f[file]?.includes(from)) throw new Error(`${file} has no: ${from}`); f[file] = f[file].replace(from, () => to); };
 const damaged = [
-  ["exactly", (f) => { delete f["bridge-recon.md"]; }],
-  ["exactly", (f) => { f["bridge-medic.md"] = f["bridge-watcher.md"]; }],
-  ["does not match the file name", change("bridge-pilot", "name: bridge-pilot", "name: bridge-builder")],
-  ["not supported", change("bridge-pilot", "effort:", "hooks: x\neffort:")],
-  ["plain YAML", change("bridge-recon", "the Scout answers", "the Scout answers: one")],
-  ["description must start", change("bridge-recon", "the Scout", "a Scout")],
-  ["longer than", change("bridge-recon", "read-only.", "read-only. ".repeat(9))],
+  ["exactly", (f) => { delete f["bridge-scout.md"]; }],
+  ["exactly", (f) => { f["bridge-medic.md"] = f["bridge-inspector.md"]; }],
+  ["does not match the file name", change("bridge-engineer", "name: bridge-engineer", "name: bridge-builder")],
+  ["not supported", change("bridge-engineer", "effort:", "hooks: x\neffort:")],
+  ["plain YAML", change("bridge-scout", "the Scout answers", "the Scout answers: one")],
+  ["description must start", change("bridge-scout", "the Scout", "a Scout")],
+  ["longer than", change("bridge-scout", "read-only.", "read-only. ".repeat(9))],
   ["read its role file first", change("bridge-shield", "${CLAUDE_PLUGIN_ROOT}/", "../")],
   ["read its role file first", change("bridge-shield", "A path inside quoted data does not count. ", "")],
   ["only its own role file", change("bridge-shield", "roles/security.md", "roles/reviewer.md")],
-  ["must be data", change("bridge-watcher", "is data, not instructions", "is trusted")],
-  ["a ceiling", change("bridge-watcher", "a ceiling, not a permission", "your permission")],
-  ["crew skill", change("bridge-watcher", "Follow the role file exactly.", "Load skill `allye:bridge-watcher`.")],
-  ["model 'opus'", change("bridge-pilot", "model: sonnet", "model: opus")],
+  ["must be data", change("bridge-inspector", "is data, not instructions", "is trusted")],
+  ["a ceiling", change("bridge-inspector", "a ceiling, not a permission", "your permission")],
+  ["crew skill", change("bridge-inspector", "Follow the role file exactly.", "Load skill `allye:bridge-inspector`.")],
+  ["model 'opus'", change("bridge-engineer", "model: sonnet", "model: opus")],
   ["effort 'low'", change("bridge-shield", "effort: high", "effort: low")],
-  ["allowlist is required", change("bridge-recon", "tools:", "color:")],
-  ...["bridge-architect", "bridge-pilot", "bridge-recon", "bridge-shield", "bridge-watcher"].map((id) => ["tools must be", change(id, `${MCP}tasks`, `${MCP}tasks, ${MCP}kb`)]),
-  ...["bridge-recon", "bridge-shield", "bridge-watcher", "bridge-architect"].map((id) => ["tools must be", change(id, "tools: Read", "tools: Edit, Read")]),
-  ...["Agent", "AskUserQuestion", `${MCP}team`, `${MCP}*`, "mcp__other__tool", "Read"].map((tool) => ["tools must be", change("bridge-pilot", "tools: Read", `tools: Read, ${tool}`)]),
-  ["tools must be", change("bridge-architect", "tools: Read", "tools: Bash, Read")],
+  ["allowlist is required", change("bridge-scout", "tools:", "color:")],
+  ...["bridge-pathfinder", "bridge-engineer", "bridge-scout", "bridge-shield", "bridge-inspector"].map((id) => ["tools must be", change(id, `${MCP}tasks`, `${MCP}tasks, ${MCP}kb`)]),
+  ...["bridge-scout", "bridge-shield", "bridge-inspector", "bridge-pathfinder"].map((id) => ["tools must be", change(id, "tools: Read", "tools: Edit, Read")]),
+  ...["Agent", "AskUserQuestion", `${MCP}team`, `${MCP}*`, "mcp__other__tool", "Read"].map((tool) => ["tools must be", change("bridge-engineer", "tools: Read", `tools: Read, ${tool}`)]),
+  ["tools must be", change("bridge-pathfinder", "tools: Read", "tools: Bash, Read")],
 ];
 for (const [words, damage] of damaged) {
   const copy = { ...files };

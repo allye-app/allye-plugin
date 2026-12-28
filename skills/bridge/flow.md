@@ -2,13 +2,13 @@
 The core is `SKILL.md`.
 ## 1. Roles
 | Role | Subagent id | File in `roles/` | Shown as |
-|---|---|---|---|
-| Planner | `bridge-architect` | `planner.md` | Pathfinder (plans) |
-| Builder | `bridge-pilot` | `builder.md` | Engineer (builds the code) |
-| Reviewer | `bridge-watcher` | `reviewer.md` | Inspector (reviews the change) |
+|-|-|-|-|
+| Planner | `bridge-pathfinder` | `planner.md` | Pathfinder (plans) |
+| Builder | `bridge-engineer` | `builder.md` | Engineer (builds the code) |
+| Reviewer | `bridge-inspector` | `reviewer.md` | Inspector (reviews the change) |
 | Security | `bridge-shield` | `security.md` | Shield (checks security) |
-| Navigator | `bridge-navigator` | `navigator.md` | Archivist (writes the pages) |
-| Scout | `bridge-recon` | `scout.md` | Scout (searches) |
+| Navigator | `bridge-archivist` | `navigator.md` | Archivist (writes the pages) |
+| Scout | `bridge-scout` | `scout.md` | Scout (searches) |
 
 To the user, use only the shown names, with the job the first time. `base-review.md`: only on `baseReview`.
 ## 2. Lanes

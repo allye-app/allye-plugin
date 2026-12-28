@@ -1547,7 +1547,7 @@ def newfields($ty):
   + (if $txt == "1" and $sm != null then ($sm | actphrase(actcap)) as $c | (if $c != null then {summary: $c} else {} end) else {} end)
   + (if $at != null then {attempt: ($at.v | int99)} else {} end)
   + (if $nx != null then ($nx.v | ascii_downcase | gsub("-"; "_")) as $t | (if $t | IN("reviewers","pilot_correction","mothership","watcher","done") then {next: $t} else {} end) else {} end)
-  + (if $gt != null and (($gt.v == "SHIELD_CLEAR" and ($ty | test("\\A(allye:)?(bridge-)?shield\\z"))) or ($gt.v == "WATCHER_APPROVED" and ($ty | test("\\A(allye:)?(bridge-)?watcher\\z")))) then {gate: $gt.v} else {} end)
+  + (if $gt != null and (($gt.v == "SHIELD_CLEAR" and ($ty | test("\\A(allye:)?(bridge-)?shield\\z"))) or ($gt.v == "WATCHER_APPROVED" and ($ty | (test("\\A(allye:)?(bridge-)?watcher\\z") or test("\\A(allye:)?bridge-inspector\\z"))))) then {gate: $gt.v} else {} end)
   + (if $ph != null then {phase: $ph.v} else {} end)
   + (if $ck != null then {checks: ($ck | map_values(int99))} else {} end)
   + (if $sv != null then {findings: ($sv | map_values(int99))} else {} end);
@@ -1568,7 +1568,7 @@ def withact($a): if $a != null then . + {activity: $a} else . end;
 #   Grep -> "Search the code" (no identifier slot); Glob -> "Find .<ext> files" for a pattern ending in *.<ext> of 18 allowlisted extensions, else "Find files"
 #   SendMessage -> "Send a message"; Monitor: no template, only its cleaned description (actof); intelligence memory_save -> "Save a memory";
 #   tasks task_update -> "Update task KEY" | "Update a task" (Allye server only, no bind)
-#   Skill -> "Load the <role> skill" only for the 12 crew roles (allye:bridge-<role> or bridge-<role>); else no phrase
+#   Skill -> "Load the <role> skill" only for the 12 crew roles (allye:bridge-<role> or bridge-<role>); a current id (crewnow) gives the phrase of its old one; else no phrase
 #   Allye MCP (server allye / *_allye) by suffix + tool_input.action: __tasks task_start|task_submit|task_complete -> "Start|Submit|Complete task KEY";
 #     __specs spec_get|spec_context -> "Read spec KEY"; __kb kb_read|kb_search|kb_tree -> "Read a KB page", kb_update|kb_section|kb_create -> "Update a KB page";
 #     KEY must match keyok, else the keyless form ("Start a task", "Read a spec"); every other MCP and unknown tool: no phrase
@@ -1582,7 +1582,8 @@ def deftbase: if type == "string" and test("\\A[A-Za-z0-9._-]{1,60}\\z") and tes
 def pathbase: if type == "string" then (split("/") | last) | deftbase else null end;
 def filetpl($verb; $fallback; $f): ((.tool_input | objects | .[$f]) | pathbase) as $b | if $b != null then $verb + " " + $b else $fallback end;
 def crewroles: ["armorer","architect","copilot","dispatcher","medic","navigator","optimizer","pilot","recon","shield","strategist","watcher"];
-def skilltpl: ((.tool_input | objects | (.skill // .name)) | if type == "string" then (capture("\\A(allye:)?bridge-(?<r>[a-z]+)\\z")? // null) | (objects | .r) else null end) as $r
+def crewnow: {pathfinder: "architect", engineer: "pilot", inspector: "watcher", archivist: "navigator", scout: "recon"};
+def skilltpl: ((.tool_input | objects | (.skill // .name)) | if type == "string" then (capture("\\A(allye:)?bridge-(?<r>[a-z]+)\\z")? // null) | (objects | .r | (crewnow[.] // .)) else null end) as $r
   | if $r != null and ($r | IN(crewroles[])) then "Load the " + $r + " skill" else null end;
 def keyslot($f): ((.tool_input | objects | .[$f]) | if type == "string" and keyok then . else null end);
 def mcptpl:
@@ -1800,8 +1801,8 @@ def stashin:
 # before it is a border too, so `aly-263.3` and the number inside a full key give nothing). A full key wins over bare ones; exactly one
 # distinct candidate is taken, two distinct ones are ambiguous (nothing). $pfx is the one project prefix of the bindings ("" = none or
 # several projects): a full key of another project than a single bound one is dropped, a bare key needs the prefix. Roles that carry no task
-# key (dispatcher, recon, strategist, architect, armorer) give nothing.
-def tkroleok: (. // "") | test("(\\A|[:-])(dispatcher|recon|strategist|architect|armorer)\\z") | not;
+# key (dispatcher, recon, strategist, architect, armorer; since ALY-359 bridge-pathfinder and bridge-scout) give nothing.
+def tkroleok: (. // "") | (test("(\\A|[:-])(dispatcher|recon|strategist|architect|armorer)\\z") or test("\\A(allye:)?bridge-(pathfinder|scout)\\z")) | not;
 def tkfull: [match("(?<![A-Za-z0-9._-])[A-Z][A-Z0-9]{1,9}-[0-9]{1,4}\\.[0-9]{1,3}(?![A-Za-z0-9]|\\.[0-9])"; "g").string] | unique;
 def tkbare: [match("(?<![A-Za-z0-9._/-])[0-9]{1,4}\\.[0-9]{1,3}(?![A-Za-z0-9]|\\.[0-9])"; "g").string] | unique;
 def tkcand: tkfull as $f

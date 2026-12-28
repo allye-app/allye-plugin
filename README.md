@@ -26,7 +26,7 @@ Allye keeps your projects, epics, specs and tasks on the server. This plugin con
 
 **Requirements and the way back.** Bridge needs Node.js; without it, it refuses and says so. `--flow` is no longer needed. Release 2.18.0 is the last one with the old flow: name it as the version in the guides below; in Claude Code, clone the tag `v2.18.0` and start with `claude --plugin-dir <folder>`. The quality of this flow was not measured against the old one.
 
-**Names.** The seven roles, with the names used before. Some file and agent ids, such as `bridge-pilot`, keep the old words.
+**Names.** The seven roles, with the names used before; some file names and report words keep the old ones. Five agent ids changed too: `bridge-architect` → `bridge-pathfinder`, `bridge-pilot` → `bridge-engineer`, `bridge-watcher` → `bridge-inspector`, `bridge-navigator` → `bridge-archivist`, `bridge-recon` → `bridge-scout`; `bridge-shield` stays. OpenCode carries your settings for an old id over by itself. **Claude Code does not:** rename the ids yourself in permission rules (a `deny` with an old id no longer blocks), hook matchers, the `agent` setting and your own agent files. Finish or pause a running mission before you update. Details and the way back: [Renamed agents](docs/update-opencode.md#renamed-agents).
 
 | Now | What it does | Before |
 |---|---|---|

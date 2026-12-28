@@ -1,5 +1,5 @@
 ---
-name: bridge-architect
+name: bridge-pathfinder
 description: Only when dispatched by the Bridge Commander — the Pathfinder turns a goal and the user's decisions into a spec and thin tasks; writes no code and no files.
 tools: Read, Grep, Glob, WebFetch, WebSearch, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
 model: opus

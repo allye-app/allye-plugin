@@ -11,10 +11,11 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const PLACES = ["skills", "agents", "crew", "docs", "packages", "bootstrap", "manifests", "commands", "templates", "scripts", ".claude-plugin", "README.md", "CLAUDE.md", "package.json", "install/crew-models.mjs", "install/docs-check.mjs", "install/skill-tool.mjs"];
-const AGENTS = ["architect", "navigator", "pilot", "recon", "shield", "watcher"].map((r) => `agents/bridge-${r}.md`);
+const AGENTS = ["archivist", "engineer", "inspector", "pathfinder", "scout", "shield"].map((r) => `agents/bridge-${r}.md`);
 
 const WORDS = [
   /\b(armorers?|strategists?|dispatchers?|copilots?|medics?|optimizers?)\b/i, // the removed roles, alone or in an id
+  /\bbridge-(architect|pilot|watcher|navigator|recon)\b/, // the agent ids before ALY-359
   /\bclassic\b/i,
   /skills\/bridge-[a-z]|\.\.\/bridge-[a-z]+\/|allye:bridge-[a-z]+`?\)? skill/, // a skill per role
   /(bridge|skills)\/lean\b|`lean\/|\.\.\/lean\//, // the old folder of this flow
@@ -29,6 +30,8 @@ const ALLOWED = [
   ["docs/install-codex.md", /^ {2}for name in( bridge-[a-z]+){12}; do$/gm, "the fixed list of the Codex step that moves the old skills away"],
   ["docs/update-opencode.md", /`agent\.bridge-armorer`(, `agent\.bridge-[a-z]+`){4} and `agent\.bridge-optimizer`/g, "the user's own entries without effect"],
   ["docs/live-reporting.md", /\(dispatcher, recon, strategist, architect, armorer\)/g, "ids that the hooks still know"],
+  ["packages/allye-opencode/src/renamed-agents.ts", /new Map\(\[\n(?: {2}\["bridge-[a-z]+", "bridge-[a-z]+"\],\n){5}\]\)/g, "settings of a user under the old agent ids"],
+  ...["README.md", "docs/update-opencode.md"].map((file) => [file, /`bridge-architect` → `bridge-pathfinder`, `bridge-pilot` → `bridge-engineer`, `bridge-watcher` → `bridge-inspector`, `bridge-navigator` → `bridge-archivist`, `bridge-recon` → `bridge-scout`/g, "the five renamed agent ids"]),
   ["README.md", /^\| Commander \| leads the mission \| Mothership, Dispatcher \|\n\| Pathfinder \| plans \| Architect, Strategist \|\n\| Engineer \| builds the code \| Pilot, Copilot \|\n\| Inspector \| reviews the change \| Watcher, Medic, Optimizer \|\n\| Shield \| checks security \| Shield \|\n\| Archivist \| writes the pages \| Navigator \|\n\| Scout \| searches \| Recon, Armorer \|$/gm, "the names table: each old name beside the current one"],
   ["skills/bridge/SKILL.md", /^- `--flow classic`: refuse before anything starts: "The classic flow no longer exists\.[^\n]*$/gm, "the refusal"],
   ["skills/bridge/references/modes.md", /^An existing `<M>\/log\.md` without a `Flow` line, or with `Flow: classic`:$/gm, "an old log"],
@@ -75,7 +78,10 @@ test("nothing of the old flow is left outside the allow list", () => {
 const append = (path, text) => (m) => m.set(path, `${m.get(path) ?? ""}\n${text}\n`);
 for (const [name, damage, want] of [
   ["a removed role in a role text", append("skills/bridge/roles/builder.md", "The Medic decides."), /builder\.md: Medic/],
-  ["a removed id in an agent", append("agents/bridge-pilot.md", "Then bridge-copilot."), /bridge-pilot\.md: copilot/],
+  ["a removed id in an agent", append("agents/bridge-engineer.md", "Then bridge-copilot."), /bridge-engineer\.md: copilot/],
+  ["an old agent id in the flow", append("skills/bridge/flow.md", "Start `bridge-pilot`."), /flow\.md: bridge-pilot/],
+  ["an old agent id in the README outside the list", append("README.md", "Start `allye:bridge-watcher`."), /README\.md: bridge-watcher/],
+  ["an old agent file beside the six", (m) => m.set("agents/bridge-pilot.md", "x"), /expected six/],
   ["a removed role in the bootstrap", append("bootstrap/allye.md", "Ask the Strategist."), /allye\.md: Strategist/],
   ["a removed role as a setting", (m) => m.set("crew/models.json", m.get("crew/models.json").replace('"protected": [', '"protected": ["copilot", ')), /models\.json: copilot/],
   ["the old flow in the README", append("README.md", "The classic flow stays."), /README\.md: classic/],
@@ -89,7 +95,7 @@ for (const [name, damage, want] of [
   ["a pointer to a deleted reference", append("docs/live-reporting.md", "See `delegation.md`."), /live-reporting\.md: delegation\.md/],
   ["a pointer to the deleted kit", append("package.json", "node scripts/bridge-compare.mjs"), /package\.json: bridge-compare/],
   ["a seventh agent", (m) => m.set("agents/bridge-extra.md", "x"), /expected six/],
-  ["an agent less", (m) => m.delete("agents/bridge-recon.md"), /expected six/],
+  ["an agent less", (m) => m.delete("agents/bridge-scout.md"), /expected six/],
   ["a crew skill", (m) => m.set("skills/bridge-pilot/SKILL.md", "x"), /skills\/ holds only bridge/],
   ["a file named after a removed role", (m) => m.set("skills/bridge/roles/medic.md", "x"), /a file of a removed role/],
 ]) test(`damaged copy: ${name}`, () => {

@@ -56,7 +56,7 @@ test('every option of the packet command exists in the script', () => {
 
 test('the Claude Code way gives the reviewer only the tools of its crew agent', () => {
   const way = rows.find((row) => row.name === 'Claude Code').way;
-  assert.match(way, /`claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>\/skills --model <model> --effort <effort> --agent allye:bridge-shield` \(Reviewer: `allye:bridge-watcher`\)/);
+  assert.match(way, /`claude -p --strict-mcp-config --plugin-dir <plugin> --add-dir <plugin>\/skills --model <model> --effort <effort> --agent allye:bridge-shield` \(Reviewer: `allye:bridge-inspector`\)/);
   assert.match(doc, /Allye is not reachable there\./);
   assert.match(proof, /list its instruction files and tools\./);
   assert.match(proof, /only the crew agent's tools\./);
