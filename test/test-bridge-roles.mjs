@@ -258,7 +258,7 @@ function prepared(t, change = (s) => s, damage = () => {}) {
 /**
  * The config OpenCode has after the plugin of a package folder: index.ts itself, with its bun-only parts resolved for node.
  * OpenCode completes the agent entries before a plugin sees them, so that is done here too. The user's own objects are
- * frozen: a plugin that changes one in place fails.
+ * frozen: a plugin that changes one in place fails. A key left with the value undefined shows as "<undefined>".
  */
 async function opencodeAgents(pkg, user = {}) {
   const index = join(pkg, "src/index.ts"), code = readFileSync(index, "utf8");
@@ -268,7 +268,7 @@ async function opencodeAgents(pkg, user = {}) {
     for (const [id, e] of Object.entries(config.agent ?? {})) if (e && typeof e === "object") config.agent[id] = { ...e, options: e.options ?? {}, permission: e.permission ?? {}, steps: e.steps };
     const freeze = (v) => { if (v && typeof v === "object") { Object.values(v).forEach(freeze); Object.freeze(v); } };
     Object.values(config).forEach(freeze);
-    await (await AllyePlugin({})).config(config); console.log(JSON.stringify(config));`], pkg);
+    await (await AllyePlugin({})).config(config); console.log(JSON.stringify(config, (_, v) => (v === undefined ? "<undefined>" : v)));`], pkg);
   return JSON.parse(out);
 }
 test("OpenCode: the built package has the Bridge files and nothing of the old crew, and the script runs", (t) => {
@@ -330,6 +330,12 @@ test("OpenCode: with both ids set, the new one wins only for the same field or k
 
   const deny = await both({ permission: { bash: "deny" } }, { model: "p/new" });
   assert.deepEqual([deny.model, deny.permission], ["p/new", { bash: "deny" }], "the empty permission of the new entry takes no refusal away");
+  // The last matching rule wins: a new rule for everything must not come after the old rules for one tool.
+  for (const [now, action] of [["allow", "allow"], [{ "*": "ask" }, "ask"]])
+    assert.deepEqual(Object.entries((await both({ permission: { bash: "deny" } }, { permission: now })).permission), [["*", action], ["bash", "deny"]]);
+  assert.deepEqual(Object.entries((await both({ permission: { bash: "deny", edit: "deny" } }, { permission: { "*": "ask", bash: "allow" } })).permission),
+    [["*", "ask"], ["bash", "allow"], ["edit", "deny"]], "the new value still wins for the same key");
+  assert.equal((await both({ steps: 7 }, { model: "p/new" })).steps, 7, "steps: undefined of the new entry is no choice");
   assert.equal((await both({ disable: true }, { model: "p/new" })).disable, true);
   assert.equal((await both({ disable: true }, { disable: false })).disable, false);
   assert.deepEqual(Object.entries((await both({ permission: "deny" }, { permission: { read: "allow" } })).permission), [["*", "deny"], ["read", "allow"]], "one action for everything");

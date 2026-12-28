@@ -50,7 +50,10 @@ function mergeFields(old: Fields, current: Fields): Fields {
   // OpenCode moves fields it does not know into `options`, so these are single fields of the user too.
   for (const key of ["permission", "tools", "options"]) {
     const [before, after] = [old[key], current[key]]
-    if (isFields(before) && isFields(after)) merged[key] = { ...before, ...after }
+    if (!isFields(before) || !isFields(after)) continue
+    // The last matching rule wins: a new "*" goes before the old rules it would otherwise cancel.
+    const newFirst = Object.hasOwn(after, "*") && !Object.hasOwn(before, "*")
+    merged[key] = newFirst ? { ...after, ...before, ...after } : { ...before, ...after }
   }
   return merged
 }
