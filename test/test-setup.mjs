@@ -282,7 +282,7 @@ test("inspect: a stopped clone or an empty repository is refused, never clean", 
   const incomplete = () => { const r = look(); assert.equal(r.exit, 1); assert.match(r.out, /"incomplete"/); };
   sh("init", "-q"); incomplete();
   writeFileSync(join(dir, "CLAUDE.md"), "x"); incomplete();
-  sh("add", "."); sh("commit", "-qm", "a"); assert.equal(look().exit, 0);
+  sh("add", "."); incomplete(); sh("commit", "-qm", "a"); assert.equal(look().exit, 0);
   writeFileSync(join(dir, ".git", "index.lock"), ""); incomplete();
   rmSync(join(dir, ".git", "index.lock")); rmSync(join(dir, ".git", "index")); incomplete();
 });
