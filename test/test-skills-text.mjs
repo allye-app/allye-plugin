@@ -108,8 +108,8 @@ pins("spec-lint.md", lint, [
   ["outcome", at("Outcome"), "`valid: false`", "Never publish a subset of the specs", "never block", "is a failed read, not a fallback", "write nothing and stop"],
 ]);
 
-test("the lint has its nine items in order", () => {
-  assert.deepEqual(section(lint, "Checklist").match(/^\d(?=\. \*\*)/gm), [..."123456789"]);
+test("the lint has its ten items in order", () => {
+  assert.deepEqual(section(lint, "Checklist").match(/^\d+(?=\. \*\*)/gm), [..."123456789", "10"]);
 });
 
 const ANCHOR_DEF = /^\s*(?:[-*]|#{1,6})\s+\[((?:BR|AC|D|NFR|Q)-\d{2,})\]/;
@@ -135,7 +135,7 @@ test("publish.md keeps the section numbers flow.md points to", () => {
 
 test("references name no removed role or file, and every file they point to exists", () => {
   const GONE = /\b(Mothership|Armorer|Strategist|Dispatcher|Copilot|Medic|Optimizer|Architect|Pilot|Watcher|Recon)\b|classic|\b(workflow|delegation|state-contract|crew)\.md|bridge-[a-z]+\/SKILL/;
-  for (const f of ["memory", "publish", "discovery", "spec-lint", "pages", "spec-template", "spec-template-minimal"].map((n) => `${REF}/${n}.md`)) {
+  for (const f of ["memory", "publish", "discovery", "spec-lint", "pages", "parallel", "tracks", "spec-template", "spec-template-minimal"].map((n) => `${REF}/${n}.md`)) {
     const text = read(f);
     assert.doesNotMatch(text, GONE, f);
     for (const [, target] of text.matchAll(/`((?:\.\.\/)*[a-z-]+\.md)`/g)) assert.ok(existsSync(join(root, dirname(f), target)) || /^log\.md$/.test(target), `${f} → ${target}`);
