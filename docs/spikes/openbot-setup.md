@@ -18,3 +18,13 @@ What else was learned:
 - Registering a skill also installs it for the bot that registers it.
 - A new bot inherits the access of the bot that creates it. With full access, a list of folders is no limit.
 - Not observed: providers other than Claude, a bot with limited access, and what happens to a workspace when its bot is deleted.
+
+## Step 2: the setup in the test bot
+
+The setup ran from a named local commit, not from a release, on a server that already had Allye connected and many other bots, sections and skills. A second bot passed on the answers of the user.
+
+- **Up to the plan:** version, commit and organization were named, five questions were needed in all, and nothing was created before the yes.
+- **Create:** an earlier version of the skill was updated, one section and one Commander were created. The run was stopped on purpose after the bot was created; the next one went on at the first missing step.
+- **Second full run:** created nothing.
+- **Comparison:** the setup's own one and a separate one, made without its help, found no change of any other bot, section, skill or connection. Memory changes of an unrelated chat were seen in the separate one; the setup made no memory call.
+- **Found and corrected:** the skill was not recorded after an update, a folder was missing in the test block, folders of a new bot need a message of a person, and skill folders must be relative paths.
