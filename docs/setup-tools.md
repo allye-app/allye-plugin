@@ -12,7 +12,7 @@ This guide holds only what differs. Three other files of the same release hold t
 - [install-openbot.md](install-openbot.md): only its parts "First: Check the tools" (the block and the points under it), "Install Node.js" and "Step 0". Its other parts are for OpenBot. Where those three say bot, read "this tool".
 - The install guide of your tool, if the table names one.
 
-Read these files as plain text, never through a tool that sums up a page. Files that only show up shortened: do Step 0 first, then read them in `<P>`.
+Read these files as plain text, never through a tool that sums up a page. Only a shortened text is there: do Step 0 first, then read them in `<P>`. A local folder and a commit id are named: read "Testing an unreleased version" at the end now.
 
 `<W>` is `~/.allye/setup/<tool>`, `<S>` is `<W>/allye-setup`, `<R>` is `<S>/record.json`, `setup` is `node <P>/install/setup.mjs`.
 
@@ -29,7 +29,7 @@ Read these files as plain text, never through a tool that sums up a page. Files 
 
 | Tool, `<tool>` | Plugin | Connection and sign-in | Then | Questions |
 |---|---|---|---|---|
-| Claude Code, `claude-code` | the commands below | comes with the plugin; the user types `/mcp`, picks `allye` and signs in | `/reload-plugins`; in the desktop app a new conversation | question tool |
+| Claude Code, `claude-code` | the commands below | comes with the plugin; the user types `/mcp`, picks `allye` (it can stand there as `plugin:allye:allye`) and signs in | `/reload-plugins`; in the desktop app a new conversation | question tool |
 | Codex, `codex` | Steps 0, 2 and 3 of [install-codex.md](install-codex.md) | `codex mcp add allye --url https://mcp.allye.app/mcp`; it opens the browser | a new conversation | numbered |
 | OpenCode 1, `opencode` | Steps 1 to 3 of [install-opencode.md](install-opencode.md) | the same steps add it; then `opencode mcp auth allye` | restart OpenCode | question tool |
 | Pi 0.99 or newer, `pi` | "Install the package" of [install-pi.md](install-pi.md) | `pi mcp add allye --url https://mcp.allye.app/mcp`; the user types `/mcp login allye` | `/reload` before the sign-in | numbered |
@@ -44,7 +44,7 @@ Read these files as plain text, never through a tool that sums up a page. Files 
 
 ## Step 1: Look, change nothing
 
-1. Do "First: Check the tools", without its "One yes at the start". Also needed: `jq` for Codex, OpenCode, Pi and OMP, `npm` for OpenCode, Pi and OMP. Missing: say which one and that the owner of the computer installs it; stop. `node` missing: go on with Step 2.
+1. Run the block of "First: Check the tools" in any folder, without its "One yes at the start". Also needed: `jq` for Codex, OpenCode, Pi and OMP, `npm` for OpenCode, Pi and OMP. Missing: say which one and that the owner of the computer installs it; stop. `node` missing: go on with Step 2.
 2. Make `<W>`. It stops at a link and at a folder of another user:
 
 ```bash
@@ -62,7 +62,7 @@ allye_folder() {
 allye_folder; unset -f allye_folder
 ```
 
-3. Run "Step 0" in `<W>`, all points. It writes only there. `<P>/docs/setup-tools.md` is missing: this release is too old for the guided setup; say so and stop. Else go on with the files in `<P>`.
+3. Run "Step 0" in `<W>`, all points, then come back to this guide. It writes only there. Its points 4 and 5 build a package for OpenBot; here only its checksum counts, for the record needs it. `<P>/docs/setup-tools.md` is missing: this release is too old for the guided setup; say so and stop. Else go on with the files in `<P>`.
 4. Look at the connection with this block. It prints whether `allye` is there, its address without user name and query, and the names of extra settings, never their values:
 
 ```bash
@@ -121,14 +121,14 @@ Answers: "Yes, do this" (recommended), "No, stop". The yes covers exactly the th
 2. **Only for a new item, never for one that was there before:** `setup record intent --file <R> --type skill --name allye` right before the plugin, `setup record done --file <R> --type skill --id allye` right after it. The same with `--type connection` for the connection; not in Claude Code, where it is part of the plugin. An update of a recorded item: only `record done`.
 3. Install or update as the table says.
    - Claude Code, new: `claude plugin marketplace add allye-app/allye-plugin`, then `claude plugin install allye@allye-marketplace --scope user`. Update: `claude plugin marketplace update allye-marketplace`, then `claude plugin update allye@allye-marketplace`. A note that listed packages were not installed is fine: Claude Code needs none of them.
-   - Claude Code, then compare with the release. The version must be the one of `<P>` and `commit` the one of Step 0. Another commit or version: say "newer than the release" or "not verified", never that it is the release:
+   - Claude Code, then compare with the release. The version must be the one of `<P>` and `commit` the one of Step 0. A higher version: say "newer than the release". The same version from another commit, or no answer: say "not verified". Never call it the release then:
 
 ```bash
 node -e 'const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).plugins?.["allye@allye-marketplace"] ?? []; console.log(JSON.stringify(p.map(({ scope, version, gitCommitSha }) => ({ scope, version, commit: gitCommitSha }))))' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
 ```
 
    - An install guide stops or skips something: say what it said. Never go around it, and never set `ALLYE_REPLACE` in this setup.
-4. Look again as in Step 1 points 4 and 5. The result is not there: say so and stop; do not repeat the install blindly.
+4. Look again as in Step 1 points 4 and 5; in Claude Code only point 5. The new thing is not there: say so and stop; do not repeat the install blindly.
 5. Tell the user exactly what to type for the sign-in and the reload, from the table, and what to do then: write "go on" here, or, where a new conversation is needed, **paste the same sentence there**. End your turn. Claude Code: first `/reload-plugins`, then `/mcp`.
 6. The tools of Allye are there and answer: do shared step 1 "Signed in". Not there: name the sign-in again and stop. The next run goes on here.
 
@@ -136,26 +136,25 @@ node -e 'const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"
 
 Shared steps 2 to 4 with these differences:
 
-- The folder you were started in is the first place to look. A folder path that `record project` refuses, for example with an e-mail address in it: record the project without that folder and say so.
+- **Recommend a project whose code is on this computer:** look for the code folders before you ask, and compare them with the repositories of the projects. None fits: recommend no project, just list them. The folder you were started in is the first place to look. A folder path that `record project` refuses, for example with an e-mail address in it: record the project without that folder and say so.
 - **Ask Allye about each folder:** `projects.project_resolve` with the address that `setup match` printed.
   - It answers `resolved` with the chosen project: nothing to write.
   - `ambiguous`, `not_found` or another project: a **link file** is needed, `<folder>/.allye/project.json` with `{"project": "<KEY>", "app": "<name>"}`. Its rules stand in `<P>/skills/bridge/references/publish.md` §1. It goes into the final list with its content. `.allye` or the file is a link: stop for that folder. The file is there: show only its `project` and `app`, and only when they have the form that §1 allows. It names something else: never change it without a yes to exactly that.
   - Two chosen projects share one repository: the user picks one for that folder. The other one is not ready; say why.
 - **No code folder:** the user can plan and write specs of that project in any conversation by naming its key. It cannot be built yet.
-- **Models:** `node <P>/install/crew-models.mjs --harness <tool> --current <company/model you run on>`; add `--user "${XDG_CONFIG_HOME:-$HOME/.config}/allye/bridge.json"` if that file is there, and `--available <file>` with the list that `list` in `<P>/crew/harnesses.json` names for your tool. Show its `lines`. It is advice. The user changes a helper in the final list: `--set <role>=<model> --save here`, as in [bridge-models.md](bridge-models.md). **Never change the main model of the tool:** name the recommended one for the Commander and let the user pick it (`/model`). Pi: one model runs every role. OpenCode: a helper gets its own model only in the user's settings; say so.
+- **Models:** `node <P>/install/crew-models.mjs --harness <tool> --current <company/model you run on>`; add `--user "${XDG_CONFIG_HOME:-$HOME/.config}/allye/bridge.json"` if that file is there, and `--available <file>` with the list that `list` in `<P>/crew/harnesses.json` names for your tool. Do what its `checks` say before you name a model, and show its `lines` in plain words. It is advice, and nothing of it is recorded. The user changes a helper in the final list: `--set <role>=<model> --save here`, as in [bridge-models.md](bridge-models.md). **Never change the main model of the tool:** name the recommended one for the Commander and let the user pick it (`/model`). Pi: one model runs every role. OpenCode: a helper gets its own model only in the user's settings; say so.
 
 ## Step 5: The final list and the work
 
-1. Shared step 5, without Commanders, sections and access. It names: version and commit, each project with its folders, each clone on its own line, each link file with its content, the models, missing programs, and that everything else stays as it is. **It creates or changes nothing: show it without a question** and go on with the check. Else the answers are "Yes, do all this" (recommended), "Change something" and "Stop".
+1. Instead of the list of shared step 5, name: version and commit, each project with its folders, each clone on its own line, each link file with its content, the models, missing programs, name and e-mail for commits or `gh` sign-in and what does not work without them, and that everything else stays as it is. Its rule about one yes for the whole list holds. **It creates or changes nothing: ask no question,** go on with the check and put these points into the closing summary. Else the answers are "Yes, do all this" (recommended), "Change something" and "Stop".
 2. After the yes: the clones as in shared step 3, then the link files, then the choice of models. A link file is a new file with a temporary name, moved into place; it is not committed. Git ignores or shows it: say so. Record each project: `setup record project --file <R> --key <KEY> --folder <path>`, one `--folder` each.
 
 ## Step 6: Check and finish
 
 1. Per project: each folder is there, and `project_resolve`, or a valid link file that agrees with one of its candidates, names the chosen key. Only then say "ready".
 2. A new command without any change of the search path finds `node` (`command -v node`). Not found: Bridge will not start. Show the one line `export PATH="$HOME/.local/bin:$PATH"` and the start file of the user's shell; add it only after a yes.
-3. Compare names from before and after: the look of Step 1 shows Allye as planned, and you changed nothing else.
-4. Close with one short summary:
-   - **ready** and not ready, per project;
+3. Close with one short summary:
+   - **ready** and not ready, per project, and the points of the final list if it was not shown;
    - **how to start:** open a new conversation in the code folder and write an idea in plain words, or `/bridge` with a mode (Claude Code: `/allye:bridge`);
    - **one spec per conversation, and one spec at a time in a code folder.** Different repositories can run at the same time. A project with several repositories: start in the folder of the one that changes;
    - the recommended model for the Commander;
@@ -164,7 +163,7 @@ Shared steps 2 to 4 with these differences:
 
 ## Run it again
 
-Paste the same sentence. Read the real state, never only the record. The same version, all signed in: say so and ask only whether to add a project. A newer release: it is one line in the yes at the start. An install that was there before this setup is updated only by that yes and stays out of the record. Shared step 8 says what to do with a refused or locked record.
+Paste the same sentence. Read the real state, never only the record. Do Step 1, and Step 6 points 1 and 2 for each project of the record. The same version, all signed in and ready: say so with what is still missing, such as the name for commits, and ask only whether to add a project. A newer release: it is one line in the yes at the start. An install that was there before this setup is updated only by that yes and stays out of the record. Shared step 8 says what to do with a refused or locked record.
 
 ## List and remove
 
@@ -195,4 +194,4 @@ Paste the same sentence. Read the real state, never only the record. The same ve
 
 ## Testing an unreleased version
 
-Only when the user names a local folder of this repository and a full commit id: in Step 1 point 3 run "Testing an unreleased version" of install-openbot.md instead of Step 0, in `<W>`. Say in both questions that this is a test and no release. The plugin itself still comes from the last release.
+Only when the user names a local folder of this repository and a full commit id: in Step 1 point 3 run "Testing an unreleased version" of install-openbot.md instead of Step 0, in `<W>`. Then come back here. Say in every question and at the end that this is a test and no release. The plugin itself still comes from the last release, so in Claude Code its commit is another one; that is expected.

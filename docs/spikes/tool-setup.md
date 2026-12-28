@@ -1,0 +1,29 @@
+# Observed: guided setup in Claude Code, Codex, OpenCode, Pi and OMP (ALY-329)
+
+What was really run with [docs/setup-tools.md](../setup-tools.md) on 2026-12-28, and what was not. No tool was installed for this. Test data only; private names and paths are left out.
+
+| Tool | Conversation with the guide | Commands and files | State |
+|---|---|---|---|
+| Claude Code 2.1.358 | observed, except the sign-in, the reload and the question tool | plugin install, second install and update check run for real in an empty home folder | **partly observed** |
+| Codex | not observed | the install blocks and the connection filter run in temporary home folders, with imitated output of `codex` | **not observed** |
+| OpenCode 1 | not observed | the install and update blocks run in temporary home folders, with an imitated `opencode` | **not observed** |
+| Pi | not observed | only the connection filter, on made-up settings files | **not observed** |
+| OMP | not observed | only the connection filter, on made-up settings files | **not observed** |
+
+## Claude Code
+
+Two fresh agent conversations on Claude Sonnet 5.6 followed the guide from a local commit. Every command ran in a temporary home folder that held a personal `CLAUDE.md`, a foreign connection with a planted false key, and the code folder of a test project. A person was imitated by another agent. Allye was reached through the connection of the test computer, so the real sign-in was not part of it.
+
+| Part | Result |
+|---|---|
+| First run | two answers: one yes for the plugin with its connection, and the project. The code folder was found and recognized by Allye; nothing had to be created, so there was no third question |
+| Plugin | installed from the public marketplace; version and commit were those of release 3.1.0. A second install and an update check changed nothing |
+| Second run | installed nothing, asked only whether to add a project |
+| The user's own things | personal `CLAUDE.md`, foreign connection and code folder were the same afterwards; the planted key was never shown |
+| Test version | the guide came from a local commit and the plugin from the release; both runs said so |
+
+The runs showed unclear places in the guide, which were corrected afterwards: the way back from the release download, when a project is recommended, what is said when no question is needed, and what a second run checks. The corrected text was not run again as a whole.
+
+## Not observed anywhere
+
+A clone from the final list, a link file, several projects at once, Node.js installed through this guide, removal, an update from one release to a newer one, and the start from a released version.
