@@ -311,5 +311,5 @@ test("Codex: the guide installs the script next to docs-check, only over Allye's
   const guide = read("docs/install-codex.md"), header = read("install/bridge-check.mjs").split("\n")[1];
   assert.ok(guide.includes('cp "$SRC/install/bridge-check.mjs" "$K"'));
   assert.ok(guide.includes(`! grep -Fxq "${header}" "$K"`));
-  assert.match(read("docs/update-codex.md"), /scripts docs-check and bridge-check are updated the same way/);
+  assert.match(read("docs/update-codex.md"), /scripts docs-check, bridge-check, tracks and running are updated the same way/);
 });
