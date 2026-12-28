@@ -71,4 +71,20 @@ The user ran commit `16a3501` on a separate, new OpenBot in Docker on another co
 | Before creating the spec | one question for the spec, its 3 tasks and a link; it said that this approves nothing and that Allye items can only be cancelled |
 | Status of a related spec | wrong: it was called finished, later waiting for review. Allye said `done`, but its code was never pushed. The Commander now reads the status and looks for the code in the base branch |
 
-After this test the setup was made shorter: at most three answers and the sign-in. **That shorter version, the Node.js install and the spec links are tested offline only.**
+After this test the setup was made shorter: at most three answers and the sign-in.
+
+## Step 5: the shorter setup on the same OpenBot (reported by the user)
+
+The user removed the first setup and Node.js from that OpenBot and ran commit `a788bf3`, on 2026-12-28. This is their report; only the spec was also read in Allye.
+
+| Part | Result |
+|---|---|
+| Removal | worked item by item; OpenBot deleted the Commander only after a new message of the user, which the guide now says |
+| Questions | the user counted two and confirmed a yes to the final list; which of the three possible ones was not asked is not known |
+| Create and check | section, skill, connection and one Commander; Node.js works for the Commander; the setup bot took the skill off itself; nothing unexpected changed |
+| Missing parts | no code folder, `gh`, and name and e-mail for commits were named |
+| Full draft before creation | shown; one yes created the spec and 2 tasks, and it said that this approves nothing. The spec in Allye matches the draft |
+| Status of a related spec | right: `done`, and that its code could not be checked |
+| Spec link | opened the right spec |
+
+Not observed: a clone from the final list, several projects at once, a restart or update with Node.js in it, and the start from a released version.

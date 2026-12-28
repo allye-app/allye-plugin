@@ -232,7 +232,7 @@ Paste the sentence again into the same bot: its record is there. Shared step 8 s
 
 Shared step 9. Each needs its own yes:
 
-- **Commander:** ask it first with `openbot.send_message`, then `openbot.delete_agent` {agentIds: [agentId]}. Its chats, threads and files go with it, and nothing brings them back.
+- **Commander:** ask it first with `openbot.send_message`, then `openbot.delete_agent` {agentIds: [agentId]}. OpenBot takes this only in a turn that a message of the user started, so after the answer of the Commander ask the user to write "Delete Commander <KEY>". Its chats, threads and files go with it, and nothing brings them back.
 - **Section:** `openbot.delete_section` {sectionId}. Bots in it stay.
 - **Skill:** `openbot.uninstall_skill` {skillId, agentId} per bot of the record. The copy in the shared library stays; the user deletes it in the settings of any bot, Skills, Local: open the skill, "Delete from library".
 - **The skill on yourself**, if it is still there: `openbot.uninstall_skill` {skillId}.
