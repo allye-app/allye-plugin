@@ -277,6 +277,7 @@ function parseAddress(url, strict) {
   const host = rawHost.toLowerCase(), path = rawPath.replace(/\/+$/, ""), parts = path.split("/");
   if (!HOST.test(host) || (port && !(+port > 0 && +port < 65536))) return no("not a plain host name");
   if (parts.length < 2 || !parts.every((p) => SEGMENT.test(p))) return no("not a plain owner and repository");
+  if (strict && EXAMPLE.test(host)) return no("an example address, which leads to no repository");
   const repository = parts.at(-1).replace(/\.git$/i, "");
   if (parts.some((p) => TOKEN.test(p)) || TOKEN.test(host)) return no("a part of it looks like a key or token");
   if (!SEGMENT.test(repository)) return no("not a plain owner and repository");
@@ -285,6 +286,8 @@ function parseAddress(url, strict) {
   const standard = !port || +port === (scheme === "https" ? 443 : 22);
   return { host: where, owner: parts.slice(0, -1).join("/"), repository, address, scheme, same: `${standard ? host : where}/${[...parts.slice(0, -1), repository].join("/")}`.toLowerCase() };
 }
+// Names that are reserved for examples and never lead to a repository.
+const EXAMPLE = /(^|\.)(example(\.(com|net|org))?|test|invalid|localhost)$/;
 const folderName = (repository) => repository.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[.-]+/, "").slice(0, 100) || "repository";
 function realFolder(path, flag) {
   if (typeof path !== "string" || !isAbsolute(path) || CONTROL.test(path) || !stat(path)?.isDirectory()) throw usage(`${flag} must be the full path of a real folder`);
@@ -296,7 +299,9 @@ function address(args) {
   need(o, "in");
   const list = readJson(o.in);
   if (!Array.isArray(list) || !list.length) throw usage("--in needs a JSON list of addresses");
-  const into = o.into === undefined ? null : realFolder(o.into, "--into"), used = new Set();
+  // A missing folder is fine when its parent is there: git makes it with the first clone.
+  const missing = o.into !== undefined && typeof o.into === "string" && isAbsolute(o.into) && !CONTROL.test(o.into) && !stat(o.into);
+  const into = o.into === undefined ? null : missing ? join(realFolder(dirname(resolve(o.into)), "the parent of --into"), basename(resolve(o.into))) : realFolder(o.into, "--into"), used = new Set();
   const addresses = list.map((url, index) => {
     const { refused, same, scheme, ...a } = parseAddress(url, true);
     if (refused) return { index, refused };

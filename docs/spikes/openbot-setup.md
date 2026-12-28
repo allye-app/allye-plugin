@@ -53,3 +53,22 @@ Three ideas in plain words went to the main chat of the Commander; no idea carri
 | AC-16 archive a thread | not testable here | the test repository has no pull requests |
 
 The two bots ran an earlier commit of this change than the final one. Later corrections were tested offline only: the fields that are compared, the two-line answer of a Commander, the short second run and the saved mission log.
+
+## Step 4: an empty OpenBot (reported by the user)
+
+The user ran commit `16a3501` on a separate, new OpenBot in Docker on another computer, on 2026-12-27. This is their report; nothing here was checked on that computer.
+
+| Part | Result |
+|---|---|
+| Tools | Node.js was missing and stopped Step 0; it went on after an install. Since then the guide checks the tools first and offers the install |
+| Connect Allye from nothing | worked with the Sign in card; the organization was shown before the projects |
+| Projects, folders, models | the project was chosen; the example address of the test project gave "no code folder"; the model list was shown |
+| Final list | exactly one Commander; skill, section and Commander were created, and the Commander answered ready |
+| Comparison | only the changes of the setup |
+| Node.js for the Commander | asked, answer not seen yet |
+| A new feature in plain words | opened a thread with the full interview: 6 questions in 3 rounds, each with a recommendation, and a closing confirmation |
+| Draft and checks | the lane rose to the stricter one, because the plan opens a local web server; a security check was added by itself; both checks passed after small fixes |
+| Before creating the spec | one question for the spec, its 3 tasks and a link; it said that this approves nothing and that Allye items can only be cancelled |
+| Status of a related spec | wrong: it was called finished, later waiting for review. Allye said `done`, but its code was never pushed. The Commander now reads the status and looks for the code in the base branch |
+
+After this test the setup was made shorter: at most three answers and the sign-in. **That shorter version, the Node.js install and the spec links are tested offline only.**

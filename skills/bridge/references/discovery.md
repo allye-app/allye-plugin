@@ -16,6 +16,7 @@ Plain words choose the mode, in every harness:
 - **You, the Coordinator, ask**, in the main conversation. Subagents cannot talk to the user.
 - **Memories and pages first** (`memory.md` §1, flow step 2): `memory_search` before any dispatch, the relevant Memory hints in the packets.
 - **Scouts answer facts in the background** during the interview, phase `facts`: one per independent question, at most 3 in parallel, one after the other without subagents. They use code, docs, logs and related specs and tasks. Several apps: pass the local path of each sibling clone, so that the Scout checks the contract; an app without a clone is reported as a gap.
+- **A related spec** has the status that `specs.spec_get` gives now. `done` says nothing about the code: look for it in the base branch. Not there: say so and plan as if it did not exist.
 - **Facts are researched, never asked.** Code, server, docs, logs or telemetry can answer it: find it. A fact still open is a prerequisite: ask the independent questions now, hold the dependent ones.
 - **Decisions belong to the user.** Give alternatives, effects and a recommendation, and wait: never assume a choice.
 
@@ -66,4 +67,4 @@ Keep a running ledger that becomes the spec's anchors:
 
 1. Frontier empty: the Planner, phase `draft`, writes the proposal from the ledger: full template, one spec per app, thin tasks. Gaps it still finds come back as one numbered round.
 2. The lane's reviewers check the draft (flow step 5; `blueprint` is always at least Normal). A critical or high finding still open after its rounds becomes an open `[Q-NN]`, so the spec stays `draft`; medium and low ones are worked in or listed, never dropped silently.
-3. `publish.md` §1 to §5: one summary (problem, chosen design, ledger, epic, specs in order, tasks, check result, exactly what will be created) and one confirmation. Without a yes, create nothing.
+3. `publish.md` §1 to §5: one summary (problem, chosen design, ledger, epic, specs in order with their full text or an attached file, tasks, check result, exactly what will be created) and one confirmation. Without a yes, create nothing.

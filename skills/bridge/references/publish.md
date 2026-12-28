@@ -38,6 +38,8 @@ First run the lint (`spec-lint.md`) and `specs.spec_validate` for every spec of 
 - which specs will be submitted (`draft → in_review`) and which stay `draft`, and why: an open `[Q-NN]`, a `[NEEDS CLARIFICATION]` or `submit_ready: false`;
 - the plan check, when one ran: findings fixed, findings turned into `[Q-NN]`.
 
+**The user can read the spec before the yes:** show the full text of each spec, or attach it as a file and name it. Title, app and tasks alone are not enough. There is no link yet.
+
 Ask once. No yes → create nothing. A change to any item after the yes (title, content, target, count) needs a new confirmation.
 
 ## 4. Create, in order
@@ -59,10 +61,12 @@ Log every write (tool, action, returned key). With the first key, the draft fold
 
 **Save memories.** `blueprint` and `dispatch` end here: `intelligence.memory_save` per `memory.md` §2–4, with no user confirmation, and journal `memory-read` and `memory-save` (§6 there). Modes that go on to build save at their end.
 
-## 5. Approval
+## 5. Link and approval
+
+**Link:** `https://allye.app/hq/projects/<PROJECT KEY>/specs/<SPEC KEY>`. Take both keys from the server's answer, never from free text, and check them: `^[A-Z][A-Z0-9]{1,9}$`, and the same key with `-` and digits. No title, query or fragment. Give it, clickable, right after the spec is created, in every question to approve it, in the final result, and for each related spec that you name.
 
 - `blueprint`, `dispatch`: stop at `in_review` with `next` ("ask a reviewer to approve <KEY>, then `/bridge launch <KEY>`"). Approve only if the user explicitly asks.
-- Modes that publish in order to build (`mission`, `repair`, `optimize`, `shield`): show title, anchors, tasks and the `(proposed)` decisions and ask "approve <KEY> now?". Only on an explicit yes call `specs.spec_approve` with `spec=<KEY>` and `user_requested=true`, log it and go on. Anything else → stop, with `next` naming the missing approval.
+- Modes that publish in order to build (`mission`, `repair`, `optimize`, `shield`): show title, link, anchors, tasks and the `(proposed)` decisions and ask "approve <KEY> now?". Only on an explicit yes call `specs.spec_approve` with `spec=<KEY>` and `user_requested=true`, log it and go on. Anything else → stop, with `next` naming the missing approval.
 
 ## 8. Partial failure
 
@@ -82,7 +86,7 @@ To finish, once the user confirms the plan:
 ## Allye
 - Project / app: <KEY> / <app>
 - Epic: <KEY | none>
-- Specs: <KEY — app — title — status>
+- Specs: <KEY — link — app — title — status>
 - Tasks: <KEYs per spec>
 - Dependencies: <KEY depends on KEY>
 - Overlaps: <KEY — classification>

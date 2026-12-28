@@ -9,6 +9,7 @@ Everything below is for the bot that gets the sentence, the setup bot. The resul
 This guide holds only what is special to OpenBot. The steps and their rules stand in [setup-projects.md](setup-projects.md): **read that file in full first.** `<W>` is your workspace, `<S>` is `<W>/allye-setup` and `<R>` is `<S>/record.json`.
 
 - Use only the tools of OpenBot named here. Find them with `openbot.tool_search`, run them with `openbot.tool_call`. One is missing: stop and say which. There is no way around it through files of OpenBot itself.
+- **The user answers three times and signs in once:** one yes at the start for what is missing, the projects, and one yes for the final list. Ask nothing else unless shared rule "One question at a time" names it.
 - Call no memory tool of OpenBot during the setup. Write nothing into the workspace of another bot.
 
 ## First: Check the tools
@@ -33,15 +34,27 @@ allye_tools() {
 allye_tools; unset -f allye_tools
 ```
 
-- **`TOOLS OK`:** go on with Step 0. Keep each other `missing` line for the plan; it does not stop the setup.
+- **`TOOLS OK`:** go on with "One yes at the start". Keep each other `missing` line for the final list; it does not stop the setup.
 - **`node: missing`, but `$HOME/.local/bin/node` is there:** do not install. Put `export PATH="$HOME/.local/bin:$PATH"` before your commands and run the block again.
-- **`node` missing otherwise:** "Install Node.js" below; it brings `npm` too. The official Docker image of OpenBot comes without Node.js and `gh`.
+- **`node` missing otherwise:** it belongs to "One yes at the start"; it brings `npm` too. The official Docker image of OpenBot comes without Node.js and `gh`.
 - **`node` too old or broken:** do not replace it. Say which one it is; the user updates it. Stop.
 - **`git`, `curl`, `tar`, `gzip` or `awk` missing:** say which one and that the owner of the computer has to install it. Stop; nothing has changed.
 
+### One yes at the start
+
+1. Read `openbot.list_mcp_servers` {}. A connection `allye` with another address than `https://mcp.allye.app/mcp`: stop, as in shared step 1.
+2. `node` is missing: run block 1 of "Install Node.js". It changes nothing.
+3. Neither Node.js nor the connection is missing: ask nothing and go on with Step 0.
+4. Else ask **one** question card that names each missing thing on its own line, and only those:
+   - **Node.js:** what "Install Node.js" point 2 says;
+   - **Allye:** connect this server to `https://mcp.allye.app/mcp`. **Every bot of this OpenBot server gets this access**; the user can limit it in Marketplace, Apps. A Sign in card follows.
+
+   Answers: "Yes, do this" (recommended) and "No, stop". **The yes covers exactly the things shown, nothing else.** The user wants only one of them: do that one, say what will not work and stop there. A no: stop; nothing has changed.
+5. Install Node.js now. Connect Allye in Step 2 by the same yes; do not ask again. An install that fails: stop and do not connect.
+
 ### Install Node.js
 
-Tell the user in one plain sentence: "Node.js is the free program that runs Allye's check scripts, and this computer does not have it." This covers Linux and macOS; on another system the user installs it from nodejs.org.
+Say in the question, in one plain sentence: "Node.js is the free program that runs Allye's check scripts, and this computer does not have it." This covers Linux and macOS; on another system the user installs it from nodejs.org.
 
 1. Find out what would be installed. This changes nothing:
 
@@ -60,7 +73,7 @@ allye_node_look() {
 allye_node_look; unset -f allye_node_look
 ```
 
-2. Ask with a question card and show the version (Node.js 26, a long-term support version), the source, the folder and the three commands. Say: no admin rights are needed; every bot of this computer can use it; the file is compared with the checksum that nodejs.org publishes, which comes from the same site and is no signature; nothing updates it by itself. **Only a yes to exactly this installs it.** A no: stop; nothing has changed.
+2. The question shows the version (Node.js 26, a long-term support version), the source, the folder and the three commands, and says: no admin rights are needed; every bot of this computer can use it; the file is compared with the checksum that nodejs.org publishes, which comes from the same site and is no signature; nothing updates it by itself. **Only a yes to exactly this installs it.** No second question.
 3. After the yes set the three printed values and run:
 
 ```bash
@@ -159,26 +172,26 @@ unset -f allye_get
 
 ## Step 2: Connect Allye
 
-Shared step 1. The question must say: **every bot of this OpenBot server gets this access**; the user can limit it in Marketplace, Apps.
+Shared step 1. The yes at the start covers it.
 
-- After the yes: `openbot.save_mcp_server` {name: "allye", transport: "http", url: "https://mcp.allye.app/mcp"}. The record id of the connection is `allye`.
+- Missing: record the intent, then `openbot.save_mcp_server` {name: "allye", transport: "http", url: "https://mcp.allye.app/mcp"}. The record id of the connection is `allye`.
 - `needs_sign_in`: OpenBot shows its Sign in card. End your turn and wait. Then `openbot.test_mcp_server` {name: "allye"}. The tools of Allye come with your next turn.
 
 ## Step 3: Projects, folders and models
 
-Shared steps 2 to 4. Use the question card of OpenBot.
+Shared steps 2 to 4. Only the projects are a question; use the question card of OpenBot. Folders and models go into the final list.
 
 - **Commander:** the provider you run on, the recommended model and effort if `openbot.list_models` {provider} has them. `claude` is the company `anthropic`, `codex` is `openai`. Another provider: recommend your own model.
 - **Helpers:** `node <P>/install/crew-models.mjs --harness <claude-code or codex> --current <company/model of the Commander> --available <file>`. The file holds one bare model id per line, only those of the company of the Commander from `openbot.list_models`; for `codex` write `openai/` before each id, or the script does not find them. Show its `lines`. The effort of the Commander is the effort of `coordinator` in `<P>/crew/models.json` when the script gives none. Its text "always pass model to an allye:bridge-* agent" means the general subagent: OpenBot has no such agents. Another provider: every helper runs on the model of the Commander; say so.
-- The user changes a helper: with a yes, run it again with `--user "${XDG_CONFIG_HOME:-$HOME/.config}/allye/bridge.json" --set <role>=<model> --save here`. Say that this file also counts for that tool outside OpenBot, on this computer.
+- The user changes a helper in the final list: run it again with `--user "${XDG_CONFIG_HOME:-$HOME/.config}/allye/bridge.json" --set <role>=<model> --save here`. Say that this file also counts for that tool outside OpenBot, on this computer.
 
-## Step 4: The plan
+## Step 4: The final list
 
 Shared step 5. It also names:
 
 - Node.js, if you installed it, with its version and folder;
 - the skill `allye-commander`, new or updated from the version in the record, one section (`Allye`, or another name if it is taken: never put a bot into a section of the user), and `Commander <KEY>` per project;
-- **you get the skill too**, because OpenBot installs a skill for the bot that registers it. This is the only change to you, and the end of the setup offers to undo it;
+- **you get the skill too**, because OpenBot installs a skill for the bot that registers it. This is the only change to you, and **the end of the setup takes it off you again by itself**. The Commanders and the shared library keep it;
 - **a new bot gets your own access**, wide or limited, as `openbot.read_agent` {} shows it. With full access a list of folders is no limit. Show the repository folders of each Commander; with full access they stand only in its instructions, not in its settings. Offer to stop so that the user can limit you first; only the user can widen it again.
 
 ## Step 5: Create
@@ -208,12 +221,12 @@ Shared step 6. `next` names the step; these are the calls:
 
 1. Per Commander: `openbot.read_agent` {agentId} shows the skill `allye-commander`, the model and the access. An answer of a bot comes with Status, Result and Evidence lines: `Allye Commander <version> ready for <KEY>` stands in it exactly, alone or as the Result. `openbot.read_agent` shows no folders: compare the `Folders:` line of the answer with the record. Its third line is `Tools:` with the versions of `node`, `npm` and `git` that it ran itself, and `gh`. `node` must be 22 or newer: this proves that Node.js works for the Commander and not only for you. Something differs, or `node` or `git` is missing: say it, record nothing.
 2. Read the lists again and write `<S>/lists.json` with the same small fields as in Step 1. `setup snapshot --in <S>/lists.json > <S>/after.json`, then delete `lists.json`. Then `setup compare --before <S>/before.json --after <S>/after.json --record <R> --setup-bot <your agent id>`. `foreign` must be 0. Else show what changed; a sign-in or something the user did meanwhile can be the reason. Never repair it. Name each list of `notCompared`. Only a description differs: read that bot again first, for a copy slip is possible. A new connection reaches every bot: `compare` marks only that as `expected`. Say what was not compared: instructions, memory, chats, folders, any text after the first 300 characters of a bot's description, permission levels, account, backup models, the model to return to after a limit, browser profile and Computer Use readiness.
-3. Ask whether to remove the skill from yourself (recommended): `openbot.uninstall_skill` {skillId}. The Commanders and the shared library keep it.
+3. Take the skill off yourself, without a question, for the final list announced it: `openbot.uninstall_skill` {skillId} without agentId, only with the skillId of the record, and only when every Commander is checked. Then `openbot.read_agent` {} no longer shows it: report that. It fails: say so and go on.
 4. Tell the user how to start: open `Commander <KEY>` and write an idea. Questions and approvals come in the thread of that spec.
 
 ## Run it again or update
 
-Paste the sentence again into the same bot: its record is there. Shared step 8 says what happens. The same version and `next` is `none`: say that all is set up and ask only whether to add a project. Skip the plan and the closing question. After `revise_skill`, `next` gives each Commander the new revision and asks it to rewrite its instructions. Never edit an installed copy of the skill.
+Paste the sentence again into the same bot: its record is there. Shared step 8 says what happens. The same version and `next` is `none`: say that all is set up and ask only whether to add a project. Skip the final list. The skill is still on you after a stopped run: do Step 6 point 3. After `revise_skill`, `next` gives each Commander the new revision and asks it to rewrite its instructions. Never edit an installed copy of the skill.
 
 ## List and remove
 
@@ -221,7 +234,7 @@ Shared step 9. Each needs its own yes:
 
 - **Commander:** ask it first with `openbot.send_message`, then `openbot.delete_agent` {agentIds: [agentId]}. Its chats, threads and files go with it, and nothing brings them back.
 - **Section:** `openbot.delete_section` {sectionId}. Bots in it stay.
-- **Skill:** `openbot.uninstall_skill` {skillId, agentId} per bot of the record. The copy in the shared library stays; the user removes it in OpenBot.
+- **Skill:** `openbot.uninstall_skill` {skillId, agentId} per bot of the record. The copy in the shared library stays; the user deletes it in the settings of any bot, Skills, Local: open the skill, "Delete from library".
 - **The skill on yourself**, if it is still there: `openbot.uninstall_skill` {skillId}.
 - **Connection:** only if the record holds it: `openbot.remove_mcp_server` {name: "allye"}. Say first that every bot loses it.
 - **The setup folder** `<S>` in your workspace, with the downloaded release. It holds the record, so it goes last of what the record lists, when nothing else of the record is left. Check that it is a real folder and no link.
@@ -254,4 +267,4 @@ else echo "Cannot use $SETUP." >&2; fi
 unset -f allye_test
 ```
 
-`<P>` is the printed folder; go on with point 2 of Step 0. Say in the plan that this is a test of that commit, not a release. Its record refuses another commit of the same version: remove the test items first, then start with a new record.
+`<P>` is the printed folder; go on with point 2 of Step 0. Say in the final list that this is a test of that commit, not a release. Its record refuses another commit of the same version: do "List and remove" first, with the copy in the shared library, then start with a new record.

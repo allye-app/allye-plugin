@@ -201,12 +201,12 @@ test("record: a leftover lock is reported and removed only with the flag", (t) =
 const address = (t, list, ...more) => run("address", "--in", put(join(temp(t), "in.json"), list), ...more);
 
 test("address: https and SSH forms give host, owner, repository, a clean address and a safe folder", (t) => {
-  const r = address(t, ["https://github.com/Acme/Web-Shop.git", "git@github.com:acme/shop.git", "ssh://git@git.example.com:2222/team/sub/shop/", "https://github.com/acme/.github", "https://github.com/acme/a_b.C"]);
+  const r = address(t, ["https://github.com/Acme/Web-Shop.git", "git@github.com:acme/shop.git", "ssh://git@git.shop.internal:2222/team/sub/shop/", "https://github.com/acme/.github", "https://github.com/acme/a_b.C"]);
   assert.equal(r.exit, 0);
   assert.deepEqual(r.addresses.map((a) => [a.host, a.owner, a.repository, a.address, a.folder]), [
     ["github.com", "Acme", "Web-Shop", "https://github.com/Acme/Web-Shop.git", "web-shop"],
     ["github.com", "acme", "shop", "git@github.com:acme/shop.git", "shop"],
-    ["git.example.com:2222", "team/sub", "shop", "ssh://git@git.example.com:2222/team/sub/shop", "shop"],
+    ["git.shop.internal:2222", "team/sub", "shop", "ssh://git@git.shop.internal:2222/team/sub/shop", "shop"],
     ["github.com", "acme", ".github", "https://github.com/acme/.github", "github"],
     ["github.com", "acme", "a_b.C", "https://github.com/acme/a_b.C", "a_b.c"],
   ]);
@@ -220,12 +220,25 @@ for (const [name, url] of [
   ["a token as owner", "https://github.com/ghp_hunter2hunter2/shop"], ["a token as repository", "git@github.com:acme/glpat-hunter2hunter2"], ["a long key as a part", `https://github.com/${"ab12".repeat(10)}/hunter2`],
   ["a line end", "https://github.com/acme/shop\n"], ["a hidden character", "https://github.com/acme/sh\u202eop"], ["a space", " https://github.com/acme/shop"],
   ["http", "http://github.com/acme/shop"], ["git", "git://github.com/acme/shop"], ["ext", "ext::sh -c hunter2"], ["a file", "file:///srv/hunter2"], ["a local path", "/srv/hunter2/shop"],
-  ["a parent path", "https://github.com/acme/../shop"], ["no owner", "https://github.com/shop"], ["an encoded path", "https://github.com/acme/%2e%2e"], ["no text", 7],
+  ["a parent path", "https://github.com/acme/../shop"], ["no owner", "https://github.com/shop"], ["an encoded path", "https://github.com/acme/%2e%2e"], ["no text", 7], ["an example address", "https://github.example.com/hunter2/shop"], ["the bare example domain", "git@example.org:hunter2/shop.git"], ["a reserved ending", "https://git.shop.invalid/hunter2/shop"],
 ]) test(`address: refuses ${name} and does not repeat it`, (t) => {
   const r = address(t, [url]);
   assert.equal(r.exit, 1);
   assert.equal(r.addresses[0].refused.length > 0, true);
   assert.doesNotMatch(r.out, /hunter2/);
+});
+
+test("address: a name that only looks like an example is accepted", (t) => {
+  assert.equal(address(t, ["https://example.dev/acme/shop", "https://myexample.com/acme/shop", "https://github.com/example/test"]).exit, 0);
+});
+
+test("address: --into may be missing when its parent is a real folder", (t) => {
+  const dir = temp(t), r = address(t, ["https://github.com/acme/shop.git"], "--into", join(dir, "Projects"));
+  assert.equal(r.addresses[0].target, join(dir, "Projects", "shop"));
+  assert.equal(address(t, ["https://github.com/acme/shop.git"], "--into", join(dir, "a", "b")).exit, 2);
+  symlinkSync(join(dir, "gone"), join(dir, "link"));
+  assert.equal(address(t, ["https://github.com/acme/shop.git"], "--into", join(dir, "link")).exit, 2);
+  assert.equal(address(t, ["https://github.com/acme/shop.git"], "--into", "Projects").exit, 2);
 });
 
 test("address: --into gives a new folder and the exact clone command, and refuses a folder that exists", (t) => {

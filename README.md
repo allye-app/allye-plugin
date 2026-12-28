@@ -51,7 +51,7 @@ Bridge recommends a model for each role within your current company and route. I
 
 Every harness uses one server named `allye`. Tenant selection happens during OAuth consent; the harness owns client registration, token storage and refresh.
 
-**OpenBot:** paste into the chat of any bot: "Set up Allye for my projects: read docs/install-openbot.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step." The bot asks a few questions, shows one plan and creates nothing before your yes. You get one **Commander** bot per project; each spec gets its own thread, its own copy of the code and temporary helpers, so two specs can run at the same time. Your other bots stay as they are. Paste it again into the same bot to add a project, update or go on after a stop.
+**OpenBot:** paste into the chat of any bot: "Set up Allye for my projects: read docs/install-openbot.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step." The bot needs at most three answers from you (what is missing at the start, which projects, one final list) and your Allye sign-in, and creates nothing before your yes to the list. You get one **Commander** bot per project; each spec gets its own thread, its own copy of the code and temporary helpers, so two specs can run at the same time. Your other bots stay as they are. Paste it again into the same bot to add a project, update or go on after a stop.
 
 ### Claude Code
 

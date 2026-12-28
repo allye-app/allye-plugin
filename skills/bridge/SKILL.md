@@ -64,13 +64,13 @@ Before every mode:
 
 ## Output
 
-At the end or on a block:
+At the end or a block:
 
 ```yaml
 role: mothership
 mode: launch|mission|blueprint|dispatch|repair|optimize|shield|inspect|survey
 status: complete|awaiting-approval|published|pending-ci|blocked|failed
-spec: <key|null>
+spec: <key, link|null>
 reviewedAt: <HEAD sha + tree state|null>
 tasks: { passed: [<keys>], blocked: [<keys>], pending: [<keys>] }
 validation: [<command → observed result>]
