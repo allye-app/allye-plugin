@@ -1,3 +1,19 @@
+# [3.3.0](https://github.com/allye-app/allye-plugin/compare/v3.2.0...v3.3.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **setup:** a connection is added only when none is there, and hidden or half-read entries stop the setup (ALY-329) ([8072205](https://github.com/allye-app/allye-plugin/commit/8072205ea96b4557a6fe7542ac36f9681e9327fb))
+* **setup:** escaped names, comments in OpenCode settings, failed lists and open intents (ALY-329.1) ([961d756](https://github.com/allye-app/allye-plugin/commit/961d7563858147510807451871fca74aa9e51aa5))
+* **setup:** no entry can hide behind a comment or a placeholder in OpenCode settings (ALY-329.1) ([84883b0](https://github.com/allye-app/allye-plugin/commit/84883b0214dd2fe7adf4c000534154449d532fe8))
+* **setup:** one tested script looks for Allye, also in project folders; a yes fits only what was shown (ALY-329.1, ALY-329.2) ([a94d475](https://github.com/allye-app/allye-plugin/commit/a94d4754a728ef767bd3376f9f598fe5f3bc1b7b))
+
+
+### Features
+
+* **setup:** guided project setup for Claude Code, Codex, OpenCode, Pi and OMP (ALY-329.1) ([f42c6b0](https://github.com/allye-app/allye-plugin/commit/f42c6b089adc962a39d5117acd86caf2cabd8689))
+* **setup:** the Codex guides ask before they replace an entry named allye (ALY-329) ([caa14e3](https://github.com/allye-app/allye-plugin/commit/caa14e385c064ff7a4ecda05e8e4c8bffbdb9f92))
+
 # [3.2.0](https://github.com/allye-app/allye-plugin/compare/v3.1.0...v3.2.0) (2026-12-28)
 
 
