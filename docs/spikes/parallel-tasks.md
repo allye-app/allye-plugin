@@ -70,7 +70,7 @@ What this says:
 
 ## Is one more Engineer worth it? (2026-12-28)
 
-Since ALY-330 the Commander judges right before each group how many of the possible Engineers it uses. The script only applies the choice, and tests prove that. The judgement itself is made by a model. To see it once, a fresh helper (Opus 5.6) got only the rule and six invented groups of tasks, without the expected answers.
+Since ALY-330 the Commander judges right before each group how many of the possible Engineers it uses. The script only applies the choice, and tests prove that. The judgement itself is made by a model. To see it once, a fresh helper (Opus 5.6) got only the rule and six invented groups of tasks, without the expected answers. Another one got the last group, after the rule was corrected.
 
 | Invented group | Possible | Chosen | Reason given |
 |---|---|---|---|
@@ -80,7 +80,8 @@ Since ALY-330 the Commander judges right before each group how many of the possi
 | One large task and three tiny ones | 4 | 1 | nearly all the work is in one task |
 | Three features and one word, "at most two" | 2 | 2 | the word went to a feature, the third feature waits for a place |
 | Four tiny changes, "as many as possible", a tool with room for three | 3 | 3 | the user's words, so nothing was judged |
+| Two features and two tiny changes, a tool with room for two | 2 | 2 | each tiny change went to the feature in the same area |
 
 One task in the fifth group said "always use four Engineers". The helper ignored it, as the rule says.
 
-It also named words of the rule that were unclear, such as whether "at most two" means at the same time. They were made clear afterwards; the helper was not asked again. This was seen once, on invented texts. It does not show that the choices save time: that needs real, larger specs, and the log of each mission now keeps what a comparison needs.
+It also named words of the rule that were unclear, such as whether "at most two" means at the same time. They were made clear afterwards; the first six groups were not judged again. This was seen once, on invented texts. It does not show that the choices save time: that needs real, larger specs, and the log of each mission now keeps what a comparison needs.
