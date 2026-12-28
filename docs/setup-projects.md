@@ -38,7 +38,7 @@ The address is exactly `https://mcp.allye.app/mcp`.
    - Run exactly the list in `clone`, word for word: the address stands after `--`, and submodules are not fetched. Never type a sign-in for git; if it needs one, the user does it.
    - `setup inspect --repo <target>` lists agent settings, hooks and MCP files. Show the list. **Nobody works in that folder before the user accepts it.** Not accepted: leave the folder where it is, use it for nothing and say so.
 5. Record the folders: the call of step 2 with one `--folder <path>` each.
-6. **Look now for the programs that a build will need later.** Per folder read only the names and version lines of the files at its top, such as `package.json`, lockfiles, `.nvmrc`, `.tool-versions`, `pyproject.toml`, `go.mod`, `Cargo.toml` or a `Dockerfile`: which language, version and package manager? Check each with `command -v` and its version. Run nothing of the repository and install nothing. Read no `.env` file.
+6. **Look now for the programs that a build will need later.** Per folder read only the names and version lines of the files at its top, such as `package.json`, lockfiles, `.nvmrc`, `.tool-versions`, `pyproject.toml`, `go.mod`, `Cargo.toml` or a `Dockerfile`: which language, version and package manager? Check only known program names, never a name or path taken from a file: `command -v <name>`, then its version, always run in `<S>`, never in a repository folder. A version call that would download something: do not run it and write "version not checked". Run nothing of the repository and install nothing. Read no `.env` file.
 
 ## 4. Choose the models
 

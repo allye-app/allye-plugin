@@ -34,7 +34,8 @@ allye_tools; unset -f allye_tools
 ```
 
 - **`TOOLS OK`:** go on with Step 0. Keep each other `missing` line for the plan; it does not stop the setup.
-- **`node` missing:** "Install Node.js" below; it brings `npm` too. The official Docker image of OpenBot comes without Node.js and `gh`.
+- **`node: missing`, but `$HOME/.local/bin/node` is there:** do not install. Put `export PATH="$HOME/.local/bin:$PATH"` before your commands and run the block again.
+- **`node` missing otherwise:** "Install Node.js" below; it brings `npm` too. The official Docker image of OpenBot comes without Node.js and `gh`.
 - **`node` too old or broken:** do not replace it. Say which one it is; the user updates it. Stop.
 - **`git`, `curl`, `tar`, `gzip` or `awk` missing:** say which one and that the owner of the computer has to install it. Stop; nothing has changed.
 
@@ -65,13 +66,16 @@ allye_node_look; unset -f allye_node_look
 ```bash
 NODE_VERSION='' NODE_BUILD='' NODE_SHA=''   # the values the user said yes to
 allye_node() {
-  local name lib bin sum c
+  local name lib bin sum c made=''
   [[ "$NODE_VERSION" =~ ^26\.[0-9]+\.[0-9]+$ && "$NODE_BUILD" =~ ^(linux|darwin)-(x64|arm64)$ && "$NODE_SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "Values missing or wrong." >&2; return 1; }
   name="node-v$NODE_VERSION-$NODE_BUILD"; lib="$HOME/.local/lib/allye-node"; bin="$HOME/.local/bin"
+  mkdir -p "$lib" "$bin" || return 1
+  mkdir "$lib/lock" 2>/dev/null || { echo "Another install runs, or a stopped one left $lib/lock; ask the user before you remove that folder." >&2; return 1; }
+  LOCKN="$lib/lock"
   for c in node npm npx; do
     if [ -e "$bin/$c" ] || [ -L "$bin/$c" ]; then echo "$bin/$c is there already; it stays." >&2; return 1; fi
   done
-  mkdir -p "$lib" "$bin" && TMPN=$(mktemp -d "$lib/tmp.XXXXXX") || return 1
+  TMPN=$(mktemp -d "$lib/tmp.XXXXXX") || return 1
   if [ ! -e "$lib/$name" ]; then
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "https://nodejs.org/dist/v$NODE_VERSION/$name.tar.gz" -o "$TMPN/node.tar.gz" || return 1
     if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum "$TMPN/node.tar.gz"); else sum=$(shasum -a 256 "$TMPN/node.tar.gz"); fi
@@ -80,13 +84,17 @@ allye_node() {
     if [ "$("$TMPN/$name/bin/node" -v)" != "v$NODE_VERSION" ]; then echo "This Node.js does not run here." >&2; return 1; fi
     mv "$TMPN/$name" "$lib/$name" || return 1
   elif [ -L "$lib/$name" ] || [ "$("$lib/$name/bin/node" -v)" != "v$NODE_VERSION" ]; then echo "$lib/$name is there but does not work; look at it first." >&2; return 1; fi
-  for c in node npm npx; do ln -s "../lib/allye-node/$name/bin/$c" "$bin/$c" || return 1; done
+  for c in node npm npx; do
+    if ln -s "$lib/$name/bin/$c" "$bin/$c"; then made="$made $c"; else for c in $made; do rm -f "$bin/$c"; done; return 1; fi
+  done
+  if [ "$("$bin/node" -v)" != "v$NODE_VERSION" ]; then for c in $made; do rm -f "$bin/$c"; done; echo "The links do not work here." >&2; return 1; fi
   echo "Installed Node.js $NODE_VERSION"
 }
-TMPN=''
+TMPN='' LOCKN=''
 allye_node || echo "Stopped; Node.js is not ready." >&2
 [ -z "$TMPN" ] || rm -rf "$TMPN"
-unset -f allye_node; unset TMPN
+[ -z "$LOCKN" ] || rmdir "$LOCKN"
+unset -f allye_node; unset TMPN LOCKN
 ```
 
 4. Run the first block again as a new command. `node: missing` although it was installed: `$HOME/.local/bin` is not on the search path of the bots. Put `export PATH="$HOME/.local/bin:$PATH"` before your commands and go on. A bot with limited access may not write there: then only the user can install it.
@@ -215,9 +223,9 @@ Shared step 9. Each needs its own yes:
 - **Section:** `openbot.delete_section` {sectionId}. Bots in it stay.
 - **Skill:** `openbot.uninstall_skill` {skillId, agentId} per bot of the record. The copy in the shared library stays; the user removes it in OpenBot.
 - **The skill on yourself**, if it is still there: `openbot.uninstall_skill` {skillId}.
-- **Node.js:** only if this guide installed it: the folder `~/.local/lib/allye-node` and the links `node`, `npm` and `npx` in `~/.local/bin` that point into it. Say first that every Commander and maybe other bots need it.
 - **Connection:** only if the record holds it: `openbot.remove_mcp_server` {name: "allye"}. Say first that every bot loses it.
-- **The setup folder** `<S>` in your workspace, with the downloaded release. It holds the record, so it goes last, when nothing else of the record is left. Check that it is a real folder and no link.
+- **The setup folder** `<S>` in your workspace, with the downloaded release. It holds the record, so it goes last of what the record lists, when nothing else of the record is left. Check that it is a real folder and no link.
+- **Node.js:** only if this guide installed it: the folder `~/.local/lib/allye-node` and the links `node`, `npm` and `npx` in `~/.local/bin` that point into it. Say first that every Commander and maybe other bots need it. Last of all, after every `setup` call: the setup needs Node.js itself.
 
 ## What is not checked
 
