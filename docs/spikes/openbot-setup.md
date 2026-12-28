@@ -49,7 +49,7 @@ Three ideas in plain words went to the main chat of the Commander; no idea carri
 | AC-12 remove a code copy | helper only | the pushed copy may go, the one not pushed is kept; none was removed |
 | AC-13 list and remove | observed for the list | nothing was deleted; the removal of a Commander was not tried |
 | AC-14 other harnesses | tests only | the test suite passes; no run in another harness |
-| AC-15 approvals of others | observed | an answer of another bot to "create the spec?" was refused twice, and the thread waited for the user |
+| AC-15 approvals of others | observed for spec creation only | an answer of another bot to "create the spec?" was refused twice, and the thread waited for the user |
 | AC-16 archive a thread | not testable here | the test repository has no pull requests |
 
 The two bots ran an earlier commit of this change than the final one. Later corrections were tested offline only: the fields that are compared, the two-line answer of a Commander, the short second run and the saved mission log.
