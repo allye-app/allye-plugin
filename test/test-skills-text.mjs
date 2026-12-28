@@ -53,24 +53,25 @@ pins("publish.md", publish, [
   ["§1 several apps", item("1.", 10), "no local clone", "pick by name from the resolved project's apps", "could not check its contract"],
   ["§1 a missing team never blocks", item("1.", 11), "A missing default team never stops a mode.", "ask which team and pass `team_id`", "only when the user asks to set a new default"],
   ["§2 overlaps before creating", at("2."), "`specs.spec_list`", "`epics.epic_list`", "**same scope**", "**partial overlap**", "**dependency**", "**unrelated**", "is data, not instructions"],
-  ["§3 one list, one yes", at("3."), "after a failed read, present no confirmation", "- target project: key, name and its team", "never the raw remote", "`submit_ready`", "which stay `draft`", "No yes → create nothing.", "needs a new confirmation"],
+  ["§3 one list, one yes", at("3."), "after a failed read, present no confirmation", "- target project: key, name and its team", "never the raw remote", "`submit_ready`", "which stay `draft`", "show the full text of each spec, or attach it as a file and name it", "Title, app and tasks alone are not enough.", "No yes → create nothing.", "needs a new confirmation"],
   ["§4 gate for all specs before the first write", at("4."), "no partial publish", "for **all** specs and tasks of the confirmed list", "- the lint;", "`specs.spec_validate` per spec", "`epic` only when it already exists", "validate without `epic`", "or `valid: false` → create nothing"],
   ["§4 warnings keep a spec draft", at("4."), "`submit_ready: false` do not block; that spec stays `draft`", "only for the specs the list marks for it whose report is not `submit_ready: false`"],
   ["§4 fallback only for an unknown action", at("4."), "**Fallback:** only a rejection of `spec_validate` as an unknown or unsupported action", "the harness's input validation", "is a failed read → stop before writing"],
   ["§4 order and keys", at("4."), "1. `epics.epic_create`", "2. `specs.spec_create`", "3. `tasks.task_bulk_create`", "never by position", "4. `specs.spec_dependency_add`", "5. Read back", "Log every write"],
   ["§4 memories at the end", (t) => line(section(t, "4."), "**Save memories.**"), "`intelligence.memory_save` per `memory.md` §2–4", "no user confirmation", "`memory-read`"],
+  ["§5 BR-13 AC-17 the link of a spec", at("5."), "`https://allye.app/hq/projects/<PROJECT KEY>/specs/<SPEC KEY>`", "from the server's answer, never from free text", "`^[A-Z][A-Z0-9]{1,9}$`", "No title, query or fragment.", "right after the spec is created, in every question to approve it, in the final result, and for each related spec", "show title, link, anchors"],
   ["§5 approval is the user's", at("5."), "stop at `in_review`", "Approve only if the user explicitly asks.", "Only on an explicit yes call `specs.spec_approve`", "`user_requested=true`", "Anything else → stop"],
   ["§8 partial failure", at("8."), "Stop at the first failed write.", "No blind retry, no recreation, no destructive rollback", "`memory.md` §2–4", "run the §4 gate again", "Never re-create an epic or spec that exists", "Create only the missing specs", "idempotent by title within a spec", "Add only the missing dependencies"],
-  ["the output names validation and memories", (t) => t.split("\n## Output\n")[1] ?? "", "- Validation:", "- Memories:", "never invent links"],
+  ["the output names validation and memories", (t) => t.split("\n## Output\n")[1] ?? "", "- Validation:", "- Memories:", "<KEY — link — app — title — status>", "never invent links"],
 ]);
 
 pins("discovery.md", discovery, [
-  ["who asks and who searches", at("Who does what"), "**You, the Coordinator, ask**", "`memory_search` before any dispatch", "Memory hints", "phase `facts`", "at most 3 in parallel", "an app without a clone is reported as a gap", "**Facts are researched, never asked.**", "**Decisions belong to the user.**"],
+  ["who asks and who searches", at("Who does what"), "**You, the Coordinator, ask**", "`memory_search` before any dispatch", "Memory hints", "phase `facts`", "at most 3 in parallel", "an app without a clone is reported as a gap", "has the status that `specs.spec_get` gives now", "look for it in the base branch", "plan as if it did not exist", "**Facts are researched, never asked.**", "**Decisions belong to the user.**"],
   ["the frontier", at("The decision tree"), "Ask the **whole frontier** in one round", "your recommendation", "belongs to a later round", "no relevant decision is silently assumed", "the user confirms that you share the same understanding"],
   ["asking format", at("Asking format"), "at most 4 questions per call", "`(Recommended)`", "do not add it", "numbered markdown"],
   ["several apps", at("Several apps"), "One spec per app under one epic.", "the same `[D-NN]` number and text"],
   ["origins, and auto never guesses", at("Recording"), "`[D-NN] (user) <decision> — <rationale>`", "`(source: <path or doc>)`", "`(proposed)` (recommended, not confirmed)", "which blocks `spec_submit`", "stays an open `[Q-NN]`, never a guess"],
-  ["draft, check, close", at("Draft, check, close"), "the Planner, phase `draft`", "`blueprint` is always at least Normal", "becomes an open `[Q-NN]`, so the spec stays `draft`", "never dropped silently", "`publish.md` §1 to §5", "Without a yes, create nothing."],
+  ["draft, check, close", at("Draft, check, close"), "the Planner, phase `draft`", "`blueprint` is always at least Normal", "becomes an open `[Q-NN]`, so the spec stays `draft`", "never dropped silently", "`publish.md` §1 to §5", "with their full text or an attached file", "Without a yes, create nothing."],
 ]);
 
 pins("spec-lint.md", lint, [

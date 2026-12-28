@@ -44,6 +44,7 @@ Every mode reads this file, `flow.md` and `memory.md`, then only the files of it
 
 Before every mode:
 
+- No mode named: `discovery.md`.
 - `--flow lean`: go on and say once: "This is the only flow now; you can leave the flag out."
 - `--flow classic`: refuse before anything starts: "The classic flow no longer exists. Nothing was started. Run the same command without `--flow`."
 - Node.js or `<plugin>/install/bridge-check.mjs` missing: refuse, there is no other flow: "Bridge needs Node.js and its check script. Nothing was started. Install Node.js or reinstall the Allye plugin, then run the same command."
@@ -63,13 +64,13 @@ Before every mode:
 
 ## Output
 
-At the end or on a block:
+At the end or a block:
 
 ```yaml
 role: mothership
 mode: launch|mission|blueprint|dispatch|repair|optimize|shield|inspect|survey
 status: complete|awaiting-approval|published|pending-ci|blocked|failed
-spec: <key|null>
+spec: <key, link|null>
 reviewedAt: <HEAD sha + tree state|null>
 tasks: { passed: [<keys>], blocked: [<keys>], pending: [<keys>] }
 validation: [<command → observed result>]

@@ -105,7 +105,8 @@
       "list": "list_models",
       "source": "https://openbot.run/llms.txt",
       "status": "documented",
-      "check": "Set provider, model or reasoningEffort of a task only when the user asked."
+      "observed": "2026-12-27: in two threads of one bot on Claude, general subagents started with model sonnet and opus ran on claude-sonnet-5-6 and claude-opus-5-6. Not observed: other providers, and a model set on a thread.",
+      "check": "Set provider, model or reasoningEffort of a task (a thread) only when the user asked. A thread cannot open threads: its helpers are the subagents of the bot's own provider. Resolve with that provider's entry (Claude: claude-code, OpenAI: codex) and start a general subagent with the role file. On Claude pass it the model of the role: there are no allye:bridge-* agents here. Its tool limits are instructions only."
     }
   }
 }
