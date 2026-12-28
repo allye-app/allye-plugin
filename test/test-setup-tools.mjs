@@ -68,15 +68,31 @@ test("Live: the setup offers pairing, the user does it, and the end never claims
   assert.ok(off < unpair && unpair < device);
 });
 
+test("Live: each path stands once in its own part", () => {
+  const live = section(guide, "Live"), parts = live.split("\n### ");
+  const paths = {
+    "## Live": ["In a later run whose record already holds a project, \"go on with Step 4\" means: go on as \"Run it again\" says.", "No project in the record yet, as in a first setup that goes on in a new conversation: do Step 4."],
+    "1. Look": ["`jq`, or both SHA-256 tools, missing: say which one Live needs, do not offer pairing", "**Not paired:** go on with \"2. Tell and ask\"", "**Paired and off:** say so and name `/allye:hooks live on`", "The user turns it on: go on with point 2 of \"4. Look at Live\"", "The user leaves it off: end with \"Live: off, type `/allye:hooks live on` to turn it on\""],
+    "2. Tell and ask": ["After an earlier `live off` also name `/allye:hooks live on`"],
+    "3. The user pairs": ["Ask it as plain text and **end your turn**, never with the question tool: a question could already be answered from the account that is being checked.", "Until then the state is \"Live: paired and reporting, account not confirmed\"", "After `live off` and `unpair` have both printed their result, end with \"Live: off\": to turn it on, sign in with the right account in `/mcp`, then type `/allye:hooks pair` and `/allye:hooks live on`."],
+    "4. Look at Live": ["The last result still says \"credential rejected\" right after `Paired`: that is the old credential, and it goes away after `live on`. Do not offer pairing again.", "The user leaves it off: end with \"Live: off, type `/allye:hooks live on` to turn it on\"", "Else say \"Live: paired, not seen yet\", with `/allye:hooks live status` as the next check"],
+  };
+  for (const [heading, texts] of Object.entries(paths)) {
+    const own = parts.find((p) => p.trimStart().startsWith(heading));
+    assert.ok(own, `no part ${heading}`);
+    for (const t of texts) assert.equal(own.split(t).length, 2, `${heading}: once: ${t}`);
+  }
+});
+
 test("Live: the user hears every fact before the question", () => {
   const live = section(guide, "Live"), told = live.slice(live.indexOf("**Sent:**"), live.indexOf("\"Yes, turn Live on\""));
   const facts = {
     Sent: ["state, errors, tool names", "helpers and their result", "review gates and counts", "spec and task keys", "pull request number", "Bridge mode", "fingerprint (hash) of each tool call", "at most 140 characters", "file name", "session title", "at most 60", "name of the working folder", "up to 400 characters each", "short activity line and the possible answers", "computer's short name"],
     "Not sent": ["prompts, commands, file contents, full paths and the conversation", "can still mention", "only to find the title and a helper's short result", "guesses a short command exactly", "best-effort basis, with no guarantee"],
     Who: ["not to teammates", "access token", "without the texts", "audit log", "30 days after it ended", "within 12 hours", "about a day", "all your computers"],
-    Answering: ["whoever is signed in to your Allye account can answer", "allow it always, allow a folder or all edits, or switch to auto mode", "recent sign-in for everything except a single yes to a low-risk action", "terminal keeps working", "Pinned preferences load in each new, cleared or compacted session"],
+    Answering: ["whoever is signed in to your Allye account can answer", "allow it always, allow a folder or all edits, or switch to auto mode", "Allye asks for a recent sign-in only when a permission is allowed, and not for a single yes to a low-risk one. It asks for none to refuse or to answer a question, and both can carry typed text that Claude then follows.", "terminal keeps working", "Pinned preferences load in each new, cleared or compacted session"],
     Scope: ["every Claude Code session of this computer user, in any folder", "nothing to do with Allye", "starting with this conversation", "Name the organization", "prints the account's e-mail to check", "cannot be read: say so and do not offer pairing"],
-    Off: ["`/allye:hooks live activity off`", "states, tool names, keys and fingerprints still go", "`/allye:hooks live off`", "preferences still load", "`/allye:hooks unpair`", "Settings → Devices", "none of these commands deletes what Allye already has"],
+    Off: ["`/allye:hooks live activity off`", "states, tool names, keys and fingerprints still go", "`/allye:hooks live off`", "preferences still load", "`/allye:hooks unpair`", "Settings → Devices", "none of these commands deletes what Allye already has", "Detailed Live off deletes the texts; the rest of the session goes 30 days after it ended; the record of the pairing, with the computer's name, stays in the organization's audit log for as long as that log is kept."],
     Until: ["after 90 days, or after 30 days without use"],
   };
   for (const [name, texts] of Object.entries(facts)) for (const t of texts) assert.ok(told.includes(t), `${name}: ${t}`);

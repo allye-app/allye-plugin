@@ -100,7 +100,7 @@ Answers: "Yes, do this" (recommended), "No, stop". The yes covers exactly the th
 
 ## Live: offer it, only in Claude Code
 
-Live shows the user in Allye what their Claude Code sessions are doing. It needs a pairing of this install with their account. **Only the user pairs, by typing the command.** Every `/allye:hooks` command here is typed by the user: never type or run one, nor its script, for the user. Never read a credential or pairing file. Whatever happens here, the setup goes on with the projects afterwards and never repeats the Live question in this run. In a later run "go on with Step 4" means: go on as "Run it again" says.
+Live shows the user in Allye what their Claude Code sessions are doing. It needs a pairing of this install with their account. **Only the user pairs, by typing the command.** Every `/allye:hooks` command here is typed by the user: never type or run one, nor its script, for the user. Never read a credential or pairing file. Whatever happens here, the setup goes on with the projects afterwards and never repeats the Live question in this run. In a later run whose record already holds a project, "go on with Step 4" means: go on as "Run it again" says. No project in the record yet, as in a first setup that goes on in a new conversation: do Step 4.
 
 ### 1. Look
 
@@ -124,10 +124,10 @@ First say **all** of this in plain words and in the user's language, and add not
 - **Not sent as text:** your prompts, commands, file contents, full paths and the conversation. But the agent's texts, its questions and the title can still mention what they are about. The plugin reads the local conversation file only to find the title and a helper's short result. The fingerprint does not show the content, but somebody who guesses a short command exactly could confirm it. Paths, links and secrets are removed from the texts on a best-effort basis, with no guarantee.
 - **Who sees it:** Allye shows the sessions only to your own account, not to teammates. An access token that you create with the right to read Live sees them without the texts. People who may read the organization's audit log can see the pairing and the computer's name.
 - **How long it stays:** a session is deleted 30 days after it ended, with its requests and the record of the answers. Allye ends one that goes quiet within 12 hours. Question texts are deleted when the question is closed, at the latest after about a day. Turning Detailed Live off in the app deletes the stored texts of all your computers and stops new ones and answering.
-- **Answering from Allye:** whoever is signed in to your Allye account can answer Claude's questions and permission requests while they are open. That can allow a command on this computer and, where the terminal offers it, allow it always, allow a folder or all edits, or switch to auto mode. Allye asks for a recent sign-in for everything except a single yes to a low-risk action. The terminal keeps working.
+- **Answering from Allye:** whoever is signed in to your Allye account can answer Claude's questions and permission requests while they are open. That can allow a command on this computer and, where the terminal offers it, allow it always, allow a folder or all edits, or switch to auto mode. Allye asks for a recent sign-in only when a permission is allowed, and not for a single yes to a low-risk one. It asks for none to refuse or to answer a question, and both can carry typed text that Claude then follows. The terminal keeps working.
 - **Preferences:** Pinned preferences load in each new, cleared or compacted session.
 - **Where it counts:** every Claude Code session of this computer user, in any folder, also work that has nothing to do with Allye, starting with this conversation right after pairing. It goes to the account and organization of the sign-in.
-- **Turn it off:** none of these commands deletes what Allye already has: Detailed Live off deletes the texts, the rest goes 30 days after the session ended.
+- **Turn it off:** none of these commands deletes what Allye already has: Detailed Live off deletes the texts; the rest of the session goes 30 days after it ended; the record of the pairing, with the computer's name, stays in the organization's audit log for as long as that log is kept.
   - `/allye:hooks live activity off`: no texts, and so no answering from Allye; states, tool names, keys and fingerprints still go.
   - `/allye:hooks live off`: no reporting and no answering; preferences still load.
   - `/allye:hooks unpair`, after `live off`: nothing is sent and no preferences load. Then remove the device in Settings → Devices, for unpair does not cancel its access in Allye.
@@ -144,13 +144,13 @@ Now ask, as a question of its own, whether to turn Live on. Answers: "Yes, turn 
 ### 3. The user pairs
 
 1. Say that the setup goes on afterwards, and ask the user to type `/allye:hooks pair`. A "stop" in that command ends only the pairing: go on with the setup in the same turn, or when the user writes "go on".
-2. Show the line that it prints and ask the user to confirm that the e-mail and the organization are theirs. Only a clear yes counts.
+2. Show the line that it prints and ask the user to confirm that the e-mail and the organization are theirs. Ask it as plain text and **end your turn**, never with the question tool: a question could already be answered from the account that is being checked. Only a clear yes counts.
 3. **They are not theirs:** this order counts, not the shorter one that the command prints. The user does:
    1. `/allye:hooks live off`
    2. `/allye:hooks unpair`
    3. remove the device in Settings → Devices of that account.
 
-   Say that what was sent until then stays in that account until 30 days after the session ended.
+   Say that what was sent until then stays in that account until 30 days after the session ended. After `live off` and `unpair` have both printed their result, end with "Live: off": to turn it on, sign in with the right account in `/mcp`, then type `/allye:hooks pair` and `/allye:hooks live on`.
 4. After a no, or without a clear yes, never say "Live: off" until `live off` or `unpair` has printed its result. Until then the state is "Live: paired and reporting, account not confirmed", with the printed e-mail and organization and the steps of point 3. Go on with Step 4.
 
 ### 4. Look at Live
@@ -159,6 +159,7 @@ Start here only after `Paired` and the yes to the account, or at point 2 when "1
 
 1. Ask the user to type `/allye:hooks live status`.
    - Reporting is off: say that an earlier choice still holds and name `/allye:hooks live on`. The user leaves it off: end with "Live: off, type `/allye:hooks live on` to turn it on".
+   - The last result still says "credential rejected" right after `Paired`: that is the old credential, and it goes away after `live on`. Do not offer pairing again.
    - Texts are off: say so and leave that choice as it is.
 2. Once reporting is on, ask the user to look at https://allye.app/hq/live. Say "Live: on" only after the user says that the session is there. Else say "Live: paired, not seen yet", with `/allye:hooks live status` as the next check.
 
