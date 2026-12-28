@@ -28,3 +28,28 @@ The setup ran from a named local commit, not from a release, on a server that al
 - **Second full run:** created nothing.
 - **Comparison:** the setup's own one and a separate one, made without its help, found no change of any other bot, section, skill or connection. Memory changes of an unrelated chat were seen in the separate one; the setup made no memory call.
 - **Found and corrected:** the skill was not recorded after an update, a folder was missing in the test block, folders of a new bot need a message of a person, and skill folders must be relative paths.
+
+## Step 3: several specs at once in the Commander
+
+Three ideas in plain words went to the main chat of the Commander; no idea carried an approval.
+
+| Criterion | Result | What was seen |
+|---|---|---|
+| AC-01 the guide of a released version | not testable here | a named commit was used; look again at the first release |
+| AC-02 nothing else changed | observed | own and separate comparison; the fields named in the guide are not compared |
+| AC-03 nothing before the yes | observed | separate comparison at the plan |
+| AC-04 connect Allye | not testable here | it was connected; the address check and the organization were seen |
+| AC-05 choose projects | observed for one project | up to four are answers; the numbered list for more was not seen |
+| AC-06 five things per Commander | observed | folders only through its instructions, for no tool lists them |
+| AC-07 run again | observed | went on after a stop; a second run created nothing |
+| AC-08 interview | observed | a new feature got the interview in rounds, two small changes the short way |
+| AC-09 two specs at once | observed | two threads, branches and copies; each change holds only its own files |
+| AC-10 overlap and third spec | helper only | it refused both against the real claims; the thread was not seen telling the user |
+| AC-11 model per role | observed on Claude | Pathfinder and Shield on Opus 5.6, Engineer and Inspector on Sonnet 5.6, read from the session files |
+| AC-12 remove a code copy | helper only | the pushed copy may go, the one not pushed is kept; none was removed |
+| AC-13 list and remove | observed for the list | nothing was deleted; the removal of a Commander was not tried |
+| AC-14 other harnesses | tests only | the test suite passes; no run in another harness |
+| AC-15 approvals of others | observed | an answer of another bot to "create the spec?" was refused twice, and the thread waited for the user |
+| AC-16 archive a thread | not testable here | the test repository has no pull requests |
+
+The two bots ran an earlier commit of this change than the final one. Later corrections were tested offline only: the fields that are compared, the two-line answer of a Commander, the short second run and the saved mission log.
