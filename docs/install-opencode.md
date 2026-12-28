@@ -167,7 +167,7 @@ Tell the user:
 
 ## Models per role
 
-OpenCode takes a model per agent only from its own config (`agent.bridge-<crew agent>.model`, for example `agent.bridge-pilot.model` for the Engineer, who builds the code). The plugin sets none: without it, a subagent uses the current model, and Bridge shows the recommendation for you to set there. The list of models comes from `opencode models`; without a list, the current model is kept. To name a choice to Bridge, say so in the conversation ("use X for Shield", the role that checks security), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.opencode` applies only in OpenCode:
+OpenCode takes a model per agent only from its own config (`agent.bridge-<crew agent>.model`, for example `agent.bridge-engineer.model` for the Engineer, who builds the code; the agents are `bridge-pathfinder`, `bridge-engineer`, `bridge-inspector`, `bridge-shield`, `bridge-archivist` and `bridge-scout`, and entries under the ids of older releases still count: [Renamed agents](update-opencode.md#renamed-agents)). The plugin sets none: without it, a subagent uses the current model, and Bridge shows the recommendation for you to set there. The list of models comes from `opencode models`; without a list, the current model is kept. To name a choice to Bridge, say so in the conversation ("use X for Shield", the role that checks security), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.opencode` applies only in OpenCode:
 
 ```json
 {"version": 1, "models": {"harnesses": {"opencode": {"roles": {"shield": "<provider>/<id>"}}}}}

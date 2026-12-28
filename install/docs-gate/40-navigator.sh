@@ -8,7 +8,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 R="skills/bridge/roles"
 N="$R/navigator.md"
-NA="agents/bridge-navigator.md"
+NA="agents/bridge-archivist.md"
 
 [ -f "$ROOT/$N" ] || { fail "$N: missing"; finish; }
 text=$(cat "$ROOT/$N")

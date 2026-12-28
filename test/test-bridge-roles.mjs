@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 const root = resolve(import.meta.dirname, "..");
 const read = (path) => readFileSync(join(root, path), "utf8");
 const bridge = "skills/bridge", dir = `${bridge}/roles`;
-const ROLES = { planner: "architect", builder: "pilot", reviewer: "watcher", security: "shield", navigator: "navigator", scout: "recon" };
+const ROLES = { planner: "pathfinder", builder: "engineer", reviewer: "inspector", security: "shield", navigator: "archivist", scout: "scout" };
 const PHASES = {
   planner: ["draft", "tasks", "correct"], builder: ["build", "correct"], reviewer: ["plan", "final", "diagnosis", "review"],
   security: ["plan", "checkpoint", "final", "review"], navigator: ["stage", "publish", "survey"], scout: ["facts", "map"],
@@ -255,12 +255,20 @@ function prepared(t, change = (s) => s, damage = () => {}) {
   sh(process.execPath, ["--experimental-strip-types", "--no-warnings", script], pkg);
   return pkg;
 }
-/** The agents OpenCode gets from a package folder: index.ts itself, with its bun-only parts resolved for node. */
-async function opencodeAgents(pkg) {
+/**
+ * The config OpenCode has after the plugin of a package folder: index.ts itself, with its bun-only parts resolved for node.
+ * OpenCode completes the agent entries before a plugin sees them, so that is done here too. The user's own objects are
+ * frozen: a plugin that changes one in place fails.
+ */
+async function opencodeAgents(pkg, user = {}) {
   const index = join(pkg, "src/index.ts"), code = readFileSync(index, "utf8");
   writeFileSync(index, code.replace('"./agents.generated"', '"./agents.generated.ts"').replace('"./bootstrap.generated"', '"./bootstrap.generated.ts"'));
   const out = sh(process.execPath, ["--experimental-strip-types", "--no-warnings", "--input-type=module", "-e",
-    `const { AllyePlugin } = await import(${JSON.stringify(pathToFileURL(index).href)}); const config = {}; await (await AllyePlugin({})).config(config); console.log(JSON.stringify(config));`], pkg);
+    `const { AllyePlugin } = await import(${JSON.stringify(pathToFileURL(index).href)}); const config = ${JSON.stringify(user)};
+    for (const [id, e] of Object.entries(config.agent ?? {})) if (e && typeof e === "object") config.agent[id] = { ...e, options: e.options ?? {}, permission: e.permission ?? {}, steps: e.steps };
+    const freeze = (v) => { if (v && typeof v === "object") { Object.values(v).forEach(freeze); Object.freeze(v); } };
+    Object.values(config).forEach(freeze);
+    await (await AllyePlugin({})).config(config); console.log(JSON.stringify(config));`], pkg);
   return JSON.parse(out);
 }
 test("OpenCode: the built package has the Bridge files and nothing of the old crew, and the script runs", (t) => {
@@ -285,8 +293,71 @@ test("AC-05, OpenCode: each of the six agents names its role file in the package
     assert.equal(permission.edit, ["builder", "navigator"].includes(role) ? "allow" : undefined);
   }
 });
+const RENAMED = { "bridge-architect": "bridge-pathfinder", "bridge-pilot": "bridge-engineer", "bridge-watcher": "bridge-inspector", "bridge-navigator": "bridge-archivist", "bridge-recon": "bridge-scout" };
+const SIX = Object.values(ROLES).map((a) => `bridge-${a}`).sort();
+
+test("OpenCode: a user's entry under an old id applies to the new agent, and the old one is gone", async (t) => {
+  const pkg = prepared(t), crew = (await opencodeAgents(pkg)).agent;
+  const get = async (agent) => (await opencodeAgents(pkg, { agent })).agent;
+  for (const [old, now] of Object.entries(RENAMED)) {
+    const agents = await get({ [old]: { model: "p/one" } });
+    assert.deepEqual(Object.keys(agents).sort(), SIX, old);
+    assert.deepEqual(agents, { ...crew, [now]: { ...crew[now], model: "p/one" } }, `${old}: only the model changes, the crew's limits stay`);
+  }
+  // The current id without an old entry: OpenCode's empty values take no limit away.
+  assert.deepEqual((await get({ "bridge-shield": { model: "p/one" } }))["bridge-shield"], { ...crew["bridge-shield"], model: "p/one" });
+
+  const all = await get({ "bridge-pilot": { disable: true, prompt: "mine", temperature: 0.2, steps: 7, options: { effort: "high" }, tools: { bash: false }, permission: { bash: "deny" } } });
+  assert.deepEqual(all["bridge-engineer"], { ...crew["bridge-engineer"], disable: true, prompt: "mine", temperature: 0.2, steps: 7, options: { effort: "high" }, tools: { bash: false }, permission: { bash: "deny" } });
+
+  const nothing = await get(Object.fromEntries(Object.keys(RENAMED).map((old, i) => [old, [null, false, "x", 3, []][i]])));
+  assert.deepEqual(nothing, crew, "an old key without fields is dropped");
+  const kept = await get({ mine: { model: "p/m" }, "bridge-medic": { model: "p/x" } });
+  assert.deepEqual(Object.keys(kept).sort(), [...SIX, "bridge-medic", "mine"].sort(), "agents of the user and ids removed earlier are left alone");
+});
+
+test("OpenCode: with both ids set, the new one wins only for the same field or key", async (t) => {
+  const pkg = prepared(t), id = "bridge-inspector";
+  const both = async (old, now) => (await opencodeAgents(pkg, { agent: { "bridge-watcher": old, [id]: now } })).agent[id];
+  const merged = await both(
+    { model: "p/old", temperature: 0.1, permission: { "*": "deny", bash: "deny", read: "allow" }, tools: { bash: false, read: true }, options: { effort: "high", a: 1 } },
+    { model: "p/new", permission: { bash: "ask", edit: "deny" }, tools: { bash: true, grep: true }, options: { effort: "low" } });
+  assert.equal(merged.model, "p/new");
+  assert.equal(merged.temperature, 0.1);
+  assert.deepEqual(Object.entries(merged.permission), [["*", "deny"], ["bash", "ask"], ["read", "allow"], ["edit", "deny"]], "the order decides which rule applies");
+  assert.deepEqual(merged.tools, { bash: true, read: true, grep: true });
+  assert.deepEqual(merged.options, { effort: "low", a: 1 });
+
+  const deny = await both({ permission: { bash: "deny" } }, { model: "p/new" });
+  assert.deepEqual([deny.model, deny.permission], ["p/new", { bash: "deny" }], "the empty permission of the new entry takes no refusal away");
+  assert.equal((await both({ disable: true }, { model: "p/new" })).disable, true);
+  assert.equal((await both({ disable: true }, { disable: false })).disable, false);
+  assert.deepEqual(Object.entries((await both({ permission: "deny" }, { permission: { read: "allow" } })).permission), [["*", "deny"], ["read", "allow"]], "one action for everything");
+  assert.equal((await both({ name: "bridge-watcher", model: "p/old" }, {})).name, undefined, "the old id is no name");
+  assert.equal((await both({ name: "My reviewer" }, {})).name, "My reviewer");
+});
+
+test("OpenCode: task rules, commands and the default agent that name an old id mean the new one", async (t) => {
+  const pkg = prepared(t), get = (user) => opencodeAgents(pkg, user);
+  const rules = { "*": "deny", "bridge-pilot": "allow", "bridge-*": "ask", "bridge-recon": "deny", "bridge-medic": "deny" };
+  const want = [["*", "deny"], ["bridge-engineer", "allow"], ["bridge-*", "ask"], ["bridge-scout", "deny"], ["bridge-medic", "deny"]];
+  const moved = await get({ permission: { bash: "ask", task: rules }, agent: { mine: { permission: { task: rules } }, "bridge-pilot": { permission: { task: rules } } } });
+  assert.equal(moved.permission.bash, "ask");
+  for (const permission of [moved.permission, moved.agent.mine.permission, moved.agent["bridge-engineer"].permission]) assert.deepEqual(Object.entries(permission.task), want);
+
+  const own = await get({ permission: { task: { "bridge-pilot": "allow", "*": "ask", "bridge-engineer": "deny" } } });
+  assert.deepEqual(Object.entries(own.permission.task), [["*", "ask"], ["bridge-engineer", "deny"]], "a rule for the new id keeps its place and value");
+  assert.equal((await get({ permission: { task: "ask" } })).permission.task, "ask");
+  assert.equal((await get({ permission: "ask" })).permission, "ask");
+  assert.ok(!("permission" in (await get({}))), "nothing is added");
+
+  const command = { review: { template: "x", agent: "bridge-watcher" }, other: { template: "y", agent: "bridge-watcher-2" }, plain: { template: "z" } };
+  assert.deepEqual((await get({ command })).command, { ...command, review: { template: "x", agent: "bridge-inspector" } });
+  for (const [old, now] of Object.entries(RENAMED)) assert.equal((await get({ default_agent: old })).default_agent, now);
+  assert.equal((await get({ default_agent: "build" })).default_agent, "build");
+});
 test("OpenCode: a drifted path or a missing role file stops the build", (t) => {
-  const agent = (copy) => join(copy, "agents/bridge-recon.md");
+  const agent = (copy) => join(copy, "agents/bridge-scout.md");
   for (const [damage, words] of [
     [(copy) => writeFileSync(agent(copy), readFileSync(agent(copy), "utf8").replace("${CLAUDE_PLUGIN_ROOT}/", "../")), /must name one role file/],
     [(copy) => writeFileSync(agent(copy), `${readFileSync(agent(copy), "utf8")}\nSee \${CLAUDE_PLUGIN_DATA}.\n`), /must name one role file/],

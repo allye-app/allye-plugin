@@ -1,5 +1,5 @@
 ---
-name: bridge-watcher
+name: bridge-inspector
 description: Only when dispatched by the Bridge Commander — the Inspector reviews plans and whole changes and diagnoses failures and bugs; read-only.
 tools: Read, Grep, Glob, Bash, Skill, mcp__plugin_allye_allye__projects, mcp__plugin_allye_allye__epics, mcp__plugin_allye_allye__specs, mcp__plugin_allye_allye__tasks
 model: sonnet

@@ -630,10 +630,10 @@ test("plugin hash: a changed, added or deleted Allye file changes it", (t) => {
   write(c.root, "hooks/live-report.sh", "1\n");
   let before = c.value();
   const differs = (why) => { const now = c.value(); assert.notEqual(now, before, why); before = now; };
-  for (const p of ["install/docs-check.mjs", "skills/bridge/flow.md", "skills/bridge-extra/SKILL.md", "skills/bridge-new/SKILL.md", "skills/bridge/new.md", "agents/bridge-pilot.md", "bootstrap/allye.md", "hooks/live-report.sh", "hooks/lib/x.sh"]) {
+  for (const p of ["install/docs-check.mjs", "skills/bridge/flow.md", "skills/bridge-extra/SKILL.md", "skills/bridge-new/SKILL.md", "skills/bridge/new.md", "agents/bridge-engineer.md", "bootstrap/allye.md", "hooks/live-report.sh", "hooks/lib/x.sh"]) {
     write(c.root, p, "changed\n"); differs(p);
   }
-  for (const p of ["skills/bridge/new.md", "agents/bridge-pilot.md", "install/docs-check.mjs"]) { rmSync(join(c.root, p)); differs(`deleted ${p}`); }
+  for (const p of ["skills/bridge/new.md", "agents/bridge-engineer.md", "install/docs-check.mjs"]) { rmSync(join(c.root, p)); differs(`deleted ${p}`); }
   writeFileSync(join(c.root, "install/bridge-check.mjs"), "\n", { flag: "a" }); differs("the script");
 });
 

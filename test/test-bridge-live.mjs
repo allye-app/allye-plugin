@@ -12,7 +12,7 @@ const root = resolve(import.meta.dirname, "..");
 const read = (path) => readFileSync(join(root, path), "utf8");
 const template = (role) => read(`skills/bridge/roles/${role}.md`).split("\n## Return\n")[1].match(/```yaml\n([\s\S]*?)```/)[1];
 const SESSION = "lean-session-1";
-const PILOT = "allye:bridge-pilot", WATCHER = "allye:bridge-watcher", SHIELD = "allye:bridge-shield", ARCHITECT = "allye:bridge-architect", NAVIGATOR = "allye:bridge-navigator", RECON = "allye:bridge-recon";
+const ENGINEER = "allye:bridge-engineer", INSPECTOR = "allye:bridge-inspector", SHIELD = "allye:bridge-shield", PATHFINDER = "allye:bridge-pathfinder", ARCHIVIST = "allye:bridge-archivist", SCOUT = "allye:bridge-scout";
 
 /** The role's own template with real values. Every value must have its line in the template, and none may be left open. */
 function report(text, values) {
@@ -62,31 +62,31 @@ const NONE = counts(0, 0, 0, 0, 0), SOME = counts(0, 1, 2, 0, 3);
 
 // [name, role file, agent type, values in the report, what Live must get]
 const cases = [
-  ["Planner, draft ready", "planner", ARCHITECT, { status: "ready", task: "draft", summary: "Draft of the spec is ready", next: "mothership" },
+  ["Planner, draft ready", "planner", PATHFINDER, { status: "ready", task: "draft", summary: "Draft of the spec is ready", next: "mothership" },
     { outcome: "pass", code: "ready", summary: "Draft of the spec is ready", next: "mothership" }],
-  ["Planner, questions", "planner", ARCHITECT, { status: "needs-input", task: "draft", summary: "Draft waits for two answers", next: "mothership" },
+  ["Planner, questions", "planner", PATHFINDER, { status: "needs-input", task: "draft", summary: "Draft waits for two answers", next: "mothership" },
     { outcome: "blocked", summary: "Draft waits for two answers", next: "mothership" }],
-  ["Builder, one task", "builder", PILOT, { status: "passed", task: "ALY-1.2", summary: "Task built and tests pass", attempt: "0", next: "mothership" },
+  ["Builder, one task", "builder", ENGINEER, { status: "passed", task: "ALY-1.2", summary: "Task built and tests pass", attempt: "0", next: "mothership" },
     { outcome: "pass", task: "ALY-1.2", summary: "Task built and tests pass", attempt: 0, next: "mothership" }],
-  ["Builder, several tasks, correction", "builder", PILOT, { status: "failed", task: "global", summary: "Correction round did not pass", attempt: "2", next: "mothership" },
+  ["Builder, several tasks, correction", "builder", ENGINEER, { status: "failed", task: "global", summary: "Correction round did not pass", attempt: "2", next: "mothership" },
     { outcome: "fail", summary: "Correction round did not pass", attempt: 2, next: "mothership" }],
-  ["Reviewer, plan", "reviewer", WATCHER, { status: "passed", task: "global", summary: "Plan check found nothing open", next: "mothership", gate: "null", severity_counts: line(NONE) },
+  ["Reviewer, plan", "reviewer", INSPECTOR, { status: "passed", task: "global", summary: "Plan check found nothing open", next: "mothership", gate: "null", severity_counts: line(NONE) },
     { outcome: "pass", summary: "Plan check found nothing open", next: "mothership", findings: NONE }],
-  ["Reviewer, whole change", "reviewer", WATCHER, { status: "approved", task: "global", summary: "Whole change is approved now", next: "mothership", gate: "WATCHER_APPROVED", checks: "ok=5 run=6", severity_counts: line(NONE) },
+  ["Reviewer, whole change", "reviewer", INSPECTOR, { status: "approved", task: "global", summary: "Whole change is approved now", next: "mothership", gate: "WATCHER_APPROVED", checks: "ok=5 run=6", severity_counts: line(NONE) },
     { outcome: "pass", code: "approved", summary: "Whole change is approved now", next: "mothership", gate: "WATCHER_APPROVED", checks: { ok: 5, run: 6 }, findings: NONE }],
-  ["Reviewer, whole change with findings", "reviewer", WATCHER, { status: "blocked", task: "global", summary: "Whole change needs a correction", next: "pilot-correction", gate: "null", checks: "ok=4 run=6", severity_counts: line(SOME) },
+  ["Reviewer, whole change with findings", "reviewer", INSPECTOR, { status: "blocked", task: "global", summary: "Whole change needs a correction", next: "pilot-correction", gate: "null", checks: "ok=4 run=6", severity_counts: line(SOME) },
     { outcome: "blocked", summary: "Whole change needs a correction", next: "pilot_correction", checks: { ok: 4, run: 6 }, findings: SOME }],
-  ["Reviewer, diagnosis", "reviewer", WATCHER, { status: "passed", task: "global", summary: "Cause of the failed check found", next: "pilot-correction", gate: "null", severity_counts: line(NONE) },
+  ["Reviewer, diagnosis", "reviewer", INSPECTOR, { status: "passed", task: "global", summary: "Cause of the failed check found", next: "pilot-correction", gate: "null", severity_counts: line(NONE) },
     { outcome: "pass", summary: "Cause of the failed check found", next: "pilot_correction", findings: NONE }],
-  ["Reviewer, report without a gate", "reviewer", WATCHER, { status: "passed", task: "global", summary: "Report of the review is complete", next: "mothership", gate: "null", severity_counts: line(SOME) },
+  ["Reviewer, report without a gate", "reviewer", INSPECTOR, { status: "passed", task: "global", summary: "Report of the review is complete", next: "mothership", gate: "null", severity_counts: line(SOME) },
     { outcome: "pass", summary: "Report of the review is complete", next: "mothership", findings: SOME }],
-  ["Navigator, pages staged", "navigator", NAVIGATOR, { status: "passed", task: "ALY-1.3", summary: "Pages are staged for review", attempt: "0", next: "mothership", phase: "stage" },
+  ["Navigator, pages staged", "navigator", ARCHIVIST, { status: "passed", task: "ALY-1.3", summary: "Pages are staged for review", attempt: "0", next: "mothership", phase: "stage" },
     { outcome: "pass", task: "ALY-1.3", summary: "Pages are staged for review", attempt: 0, next: "mothership", phase: "stage" }],
-  ["Navigator, publish stopped", "navigator", NAVIGATOR, { status: "blocked", task: "ALY-1.3", summary: "Publish stopped at a conflict", attempt: "0", next: "mothership", phase: "publish" },
+  ["Navigator, publish stopped", "navigator", ARCHIVIST, { status: "blocked", task: "ALY-1.3", summary: "Publish stopped at a conflict", attempt: "0", next: "mothership", phase: "publish" },
     { outcome: "blocked", task: "ALY-1.3", summary: "Publish stopped at a conflict", attempt: 0, next: "mothership", phase: "publish" }],
-  ["Navigator, survey", "navigator", NAVIGATOR, { status: "passed", task: "global", summary: "Proposal of the survey is ready", attempt: "0", next: "mothership", phase: "survey" },
+  ["Navigator, survey", "navigator", ARCHIVIST, { status: "passed", task: "global", summary: "Proposal of the survey is ready", attempt: "0", next: "mothership", phase: "survey" },
     { outcome: "pass", summary: "Proposal of the survey is ready", attempt: 0, next: "mothership" }],
-  ["Scout, facts", "scout", RECON, { status: "passed", task: "global", summary: "Question answered with evidence", next: "mothership" },
+  ["Scout, facts", "scout", SCOUT, { status: "passed", task: "global", summary: "Question answered with evidence", next: "mothership" },
     { outcome: "pass", summary: "Question answered with evidence", next: "mothership" }],
   ["Security, plan", "security", SHIELD, { status: "blocked", task: "global", summary: "Plan check found open points", next: "mothership", gate: "null", severity_counts: line(SOME) },
     { outcome: "blocked", summary: "Plan check found open points", next: "mothership", findings: SOME }],
@@ -97,6 +97,13 @@ const cases = [
 ];
 for (const [name, role, type, values, want] of cases) test(`Live reads the report: ${name}`, (t) => {
   assert.deepEqual(sandbox(t).stop(type, report(template(role), values)), { id: "agent-1", type, ...want });
+});
+
+// ALY-359: a session of an older release still sends the old id; Live reads it like the current one.
+const OLD = { [PATHFINDER]: "allye:bridge-architect", [ENGINEER]: "allye:bridge-pilot", [INSPECTOR]: "allye:bridge-watcher", [ARCHIVIST]: "allye:bridge-navigator", [SCOUT]: "allye:bridge-recon" };
+test("an old id gives the same result as the current one, and each type is sent as it came", (t) => {
+  for (const [name, role, type, values, want] of cases.filter(([, , type]) => OLD[type]))
+    assert.deepEqual(sandbox(t).stop(OLD[type], report(template(role), values)), { id: "agent-1", type: OLD[type], ...want }, name);
 });
 
 test("the values used here are the ones the templates allow", () => {
@@ -128,12 +135,12 @@ test("task keys: the dispatch description of one task, or the Builder's own star
     assert.ok(sub.desc.startsWith(description.split(" ")[0]), "Live gets the shown name in the description");
     return sub.task;
   };
-  assert.equal(dispatch("one", PILOT, "Engineer ALY-1.2 · build the task"), "ALY-1.2");
-  assert.equal(dispatch("review", WATCHER, "Inspector ALY-1 · review the whole change"), undefined);
+  assert.equal(dispatch("one", ENGINEER, "Engineer ALY-1.2 · build the task"), "ALY-1.2");
+  assert.equal(dispatch("review", INSPECTOR, "Inspector ALY-1 · review the whole change"), undefined);
   assert.equal(dispatch("safe", SHIELD, "Shield ALY-1 · review the whole change"), undefined);
-  assert.equal(dispatch("plan", ARCHITECT, "Pathfinder · draft the spec now"), undefined);
-  assert.equal(dispatch("all", PILOT, "Engineer ALY-1 · build all the tasks"), undefined);
-  s.fire({ hook_event_name: "PreToolUse", tool_name: "mcp__plugin_allye_allye__tasks", tool_use_id: "toolu_s", tool_input: { action: "task_start", task: "ALY-1.1" }, agent_id: "all", agent_type: PILOT });
+  assert.equal(dispatch("plan", PATHFINDER, "Pathfinder · draft the spec now"), undefined);
+  assert.equal(dispatch("all", ENGINEER, "Engineer ALY-1 · build all the tasks"), undefined);
+  s.fire({ hook_event_name: "PreToolUse", tool_name: "mcp__plugin_allye_allye__tasks", tool_use_id: "toolu_s", tool_input: { action: "task_start", task: "ALY-1.1" }, agent_id: "all", agent_type: ENGINEER });
   assert.equal(s.events().find((e) => e.type === "sub_tool" && e.sub.id === "all").sub.task, "ALY-1.1");
 });
 

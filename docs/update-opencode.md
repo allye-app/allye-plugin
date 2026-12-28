@@ -143,8 +143,31 @@ if [ "$N" = "allye-opencode@$VERSION" ]; then echo "OK: configured pin is $N"; e
 
 It must print `OK: configured pin is allye-opencode@<VERSION>`: exactly one Allye plugin entry, equal to the `$VERSION` from Step 1. Earlier versions registered six Allye agents (Allye, Plan, Orchestrator, Build, Review, Deliver); they disappear after the update, replaced by the Bridge skill.
 
-Bridge now has six subagents: `bridge-architect`, `bridge-pilot`, `bridge-watcher`, `bridge-shield`, `bridge-navigator` and `bridge-recon`. The user's own entries for the removed ones have no effect on Bridge any more: `agent.bridge-armorer`, `agent.bridge-strategist`, `agent.bridge-dispatcher`, `agent.bridge-copilot`, `agent.bridge-medic` and `agent.bridge-optimizer` in `opencode.json`. The update leaves them as they are. If one is there, name it to the user and offer to remove it; for a model per role, see "Models per role" in the [install guide](install-opencode.md#models-per-role).
+Bridge has six subagents: `bridge-pathfinder`, `bridge-engineer`, `bridge-inspector`, `bridge-shield`, `bridge-archivist` and `bridge-scout`. Five of them had another id before: see [Renamed agents](#renamed-agents), and never offer to remove an entry under one of those five old ids, for it still counts.
+
+Earlier releases removed six other subagents. The user's own entries for the removed ones have no effect on Bridge any more: `agent.bridge-armorer`, `agent.bridge-strategist`, `agent.bridge-dispatcher`, `agent.bridge-copilot`, `agent.bridge-medic` and `agent.bridge-optimizer` in `opencode.json`. The update leaves them as they are. If one is there, name it to the user and offer to remove it; for a model per role, see "Models per role" in the [install guide](install-opencode.md#models-per-role).
 
 ## Step 5: Confirm
 
 > Allye plugin updated to version **{version}** (pinned as `allye-opencode@{version}`; previous config saved at {backup path}). Restart OpenCode to load it.
+
+## Renamed agents
+
+Five agent ids now follow the names Bridge shows: `bridge-architect` → `bridge-pathfinder`, `bridge-pilot` → `bridge-engineer`, `bridge-watcher` → `bridge-inspector`, `bridge-navigator` → `bridge-archivist`, `bridge-recon` → `bridge-scout`. `bridge-shield` stays. Finish or pause a running Bridge mission before the update: it was started with the old ids.
+
+**OpenCode: nothing to do.** The plugin reads the settings for an old id as settings for the new one, in memory; it never writes to a config file.
+
+- Every field of an `agent.<old id>` entry applies to the new agent, also `permission`, `tools` and `disable`. The old id is no agent any more.
+- With entries under both ids, they are joined field by field, and `permission`, `tools` and `options` key by key. The new id wins only where both set the same field or key.
+- A rule in `permission.task` (for all agents or for one), the `agent` of a command and `default_agent` that name exactly an old id mean the new one. A task rule keeps its place, unless there is already one for the new id. Patterns such as `bridge-*` stay as written: check one that matched only an old id, such as `bridge-pi*`.
+
+Tell the user which old ids their config still names, and offer to rename them; it is not needed.
+
+**Claude Code: the user must rename them.** The plugin cannot carry these over, so an old id there matches nothing any more, without a message. The agents are `allye:bridge-<id>`; rename the id in:
+
+- permission rules in `permissions` (`allow`, `ask`, `deny`), such as `Agent(allye:bridge-engineer)`: **a `deny` rule with an old id no longer blocks anything**;
+- hook matchers of `SubagentStart` and `SubagentStop`;
+- the `agent` setting, `--agent` in scripts, and `@` mentions of an agent in saved prompts;
+- the user's own agent files named after an old id, both the file name and its `name`.
+
+**Going back to an older release.** That release knows only the old ids. Before it is installed, rename what stands under a new id back to the old one, in OpenCode and in Claude Code; else those settings have no effect there.

@@ -153,7 +153,7 @@ tool, sub_tool or sub_start after `waiting_input` (BR-14).
   ones are ambiguous and give nothing (this replaces "the first key wins"). A bare key is completed with the project prefix of the strongest
   binding and only when exactly one project is bound (the held binding in `$HASH.bind` plus the keys of `$HASH.touch`): no binding or several
   projects give nothing. A full key of another project than the single bound one gives nothing (prefix mismatch). The dispatcher, recon,
-  strategist, architect and armorer roles give nothing, and a spec key alone (no dotted part) is no task key. The metadata file is read ONCE
+  strategist, architect and armorer roles give nothing, nor do `bridge-pathfinder` and `bridge-scout` (with or without `allye:`), and a spec key alone (no dotted part) is no task key. The metadata file is read ONCE
   per agent id: `$HASH.tkmem` (JSON `[[id, task or "", tried 0|1]]`, newest 64, 0600, private regular file of at most 8192 bytes, no text;
   absent, corrupt or off-shape entries count as empty, so old installs work) records the attempt whether or not it worked, so a failure is
   final for that id ("unreadable then readable" keeps no key). `sub.task` goes on the `sub_tool` only when it differs from the value already
@@ -190,7 +190,7 @@ tool, sub_tool or sub_start after `waiting_input` (BR-14).
   (previous events are unchanged when none of the new lines exist). A lone `summary:` at column 0 inside a code fence matches.
 - `summary` goes through `actphrase(140)` and is sent only when the cleaner keeps it and texts are on (`$txt == "1"`); it is the only
   message text that leaves. `attempt` 0-2; `next` lowercased, `-` to `_`, one of reviewers|pilot_correction|mothership|watcher|done;
-  `gate` only for type shield (SHIELD_CLEAR) or watcher (WATCHER_APPROVED), `null` ignored; `checks {ok,run}` and
+  `gate` only for type shield (SHIELD_CLEAR) or watcher, or exactly `(allye:)bridge-inspector` (WATCHER_APPROVED), `null` ignored; `checks {ok,run}` and
   `findings {critical,high,medium,low,info}` (all five keys, once, in that order). Integers 0-99 with no sign, decimal point or
   leading zero; any deviation or trailing junk omits the field (checks/findings all or nothing).
 - ALY-263.12 (AC-14): `phase:` (same whole-line rule; value exactly `stage` or `publish`, anything else omitted) goes on `sub.phase`;
@@ -256,7 +256,7 @@ is ever emitted, and templates skip the 3-word minimum. Since ALY-263.13 the mai
 | Edit, MultiEdit, NotebookEdit | `Edit <basename>`, else `Edit a file` |
 | Write | `Write <basename>`, else `Edit a file` |
 | Grep / Glob | `Search the code` / `Find files` |
-| Skill | `Load the <role> skill` for `allye:bridge-<role>` or `bridge-<role>` with one of the 12 crew roles; else no phrase |
+| Skill | `Load the <role> skill` for `allye:bridge-<role>` or `bridge-<role>` with one of the 12 crew roles; a current id gives the phrase of its old one (engineer: pilot, inspector: watcher, pathfinder: architect, archivist: navigator, scout: recon); else no phrase |
 | Allye MCP (server `allye` or `*_allye`), suffix + `action` | `__tasks`: task_start / task_submit / task_complete -> `Start|Submit|Complete task KEY`; `__specs`: spec_get / spec_context -> `Read spec KEY`; `__kb`: kb_read / kb_search / kb_tree -> `Read a KB page`, kb_update / kb_section / kb_create -> `Update a KB page`. KEY must match `^[A-Z][A-Z0-9]{1,9}-\d+(\.\d+)?$`, else `Start a task`, `Submit a task`, `Complete a task`, `Read a spec`. Every other MCP tool and every unknown tool: no phrase |
 | Bash without a description | leading `VAR=value` words dropped unread; then by argv0 (its basename) and a fixed word: `vitest` -> `Run vitest`; `jest` -> `Run jest`; `eslint`, `lint` -> `Lint`; `tsc`, `typecheck` -> `Typecheck`; `tsc -b`/`--build`, `build`, `make build` -> `Build`; `git diff` -> `Read the diff`; `git status` -> `Check git status`; `node --test*` -> `Run tests`; `npm|pnpm|yarn|bun [run] test|lint|typecheck|build|vitest|jest|eslint|tsc` (and `npx|bunx|pnpx <tool>`) by the same words; the strict segment classifier adds constant words for git (`Commit to git`, `Push to git`, `Merge in git`, `Fetch from git`, `Read the history`), `gh pr` (`Open the PR`, `Merge the PR`, `Check the PR`), the heavy lock (`Check the heavy lock`) and the mission log (`Update the mission log`); anything else (any pipe, redirect, chain with an unknown part, long command), and any command holding a secret -> `Run a command`; no argument, branch, remote, message, path or flag value is sent. Fixtures: `activity-bash-chain`, `-pipe`, `-git-push`, `-gh-pr`, `-hostile`, `activity-glob-ext` (`Find .<ext> files`), `activity-monitor`, `mcp-allye-task-update`, `mcp-allye-task-start-subagent-late` (the task key of a subagent's own `task_start`) |
 

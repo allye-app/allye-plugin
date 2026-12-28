@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url"
 import { join } from "node:path"
 import { AGENTS } from "./agents.generated"
 import { BOOTSTRAP } from "./bootstrap.generated"
+import { registerCrew, type AgentConfig } from "./renamed-agents.ts"
 import { mergeSkillsPaths, skillsPaths } from "./skills-paths.ts"
 
 // dist/index.js -> ../skills (copied by scripts/prepare.ts at build time)
@@ -89,13 +90,8 @@ export const AllyePlugin: Plugin = async () => ({
   config: async (config) => {
     const target = config as typeof config & SkillsConfig
     target.skills = { ...target.skills, paths: mergeSkillsPaths(target.skills?.paths, skillsPaths(SKILLS_DIR)) }
-    // Fields the user sets on a crew agent in opencode.json win over the bundled defaults.
-    const agents: Record<string, object | undefined> = { ...target.agent }
-    for (const [name, crew] of Object.entries(crewAgents())) {
-      const own = agents[name]
-      agents[name] = own && typeof own === "object" ? { ...crew, ...own } : crew
-    }
-    target.agent = agents as typeof target.agent
+    // Fields the user sets on a crew agent in opencode.json, also under its old id, win over the bundled defaults.
+    registerCrew(target as AgentConfig, crewAgents())
   },
   "experimental.chat.system.transform": async (_input, output) => {
     if (!output.system.includes(BOOTSTRAP)) output.system.push(BOOTSTRAP)
