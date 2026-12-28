@@ -321,8 +321,8 @@ test("package: builds the folder with the plugin's layout, and the same hash eve
   const r = run("package", "--plugin", p, "--out", out, "--commit", A);
   assert.equal(r.exit, 0);
   assert.match(r.hash, /^[0-9a-f]{64}$/);
-  for (const f of ["SKILL.md", "skills/bridge/SKILL.md", "skills/bridge/references/parallel.md", "crew/models.json", "templates/git-docs/README.md", "manifests/openbot/AGENTS.md",
-    ...["bridge-check", "crew-models", "docs-check", "running", "setup"].map((s) => `install/${s}.mjs`)]) assert.ok(lstatSync(join(out, f)).isFile(), f);
+  for (const f of ["SKILL.md", "skills/bridge/SKILL.md", "skills/bridge/references/parallel.md", "skills/bridge/references/tracks.md", "crew/models.json", "templates/git-docs/README.md", "manifests/openbot/AGENTS.md",
+    ...["bridge-check", "crew-models", "docs-check", "running", "setup", "tracks"].map((s) => `install/${s}.mjs`)]) assert.ok(lstatSync(join(out, f)).isFile(), f);
   assert.ok(!existsSync(join(out, "install/lib.sh")) && !existsSync(join(out, "package.json")));
   assert.deepEqual(JSON.parse(readFileSync(join(out, "release.json"), "utf8")), { version: "3.1.0", commit: A });
   assert.equal(run("package", "--plugin", p, "--out", `${out}-2`, "--commit", A).hash, r.hash);
@@ -336,9 +336,14 @@ test("package: refuses links and missing files, and leaves no half folder", (t) 
   symlinkSync("/etc/hostname", join(p, "crew/link.json"));
   assert.equal(run("package", "--plugin", p, "--out", out).exit, 1);
   assert.ok(!existsSync(out));
-  rmSync(join(p, "crew/link.json")); rmSync(join(p, "install/running.mjs"));
-  assert.equal(run("package", "--plugin", p, "--out", out).exit, 1);
-  assert.ok(!existsSync(out));
+  rmSync(join(p, "crew/link.json"));
+  for (const path of ["install/running.mjs", "install/tracks.mjs", "skills/bridge/references/tracks.md"]) {
+    const kept = readFileSync(join(p, path));
+    rmSync(join(p, path));
+    assert.equal(run("package", "--plugin", p, "--out", out).exit, 1, path);
+    assert.ok(!existsSync(out), path);
+    writeFileSync(join(p, path), kept);
+  }
 });
 
 for (const [name, damage, reason] of [

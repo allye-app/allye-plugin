@@ -23,7 +23,10 @@ const returned = (t) => t.split("\n## Return\n")[1]?.match(/```yaml\n([\s\S]*?)`
 // [role, name, the exact text of each rule]
 const rules = [
   ["planner", "the existing templates, thin tasks and the lint", "`../references/spec-template.md`", "`../references/spec-template-minimal.md`", "Each criterion is in at least one task.", "Run every item of `../references/spec-lint.md`, then `specs.spec_validate`.", "`files` lists every path you expect, with tests and docs: the lane depends on it."],
-  ["planner", "D-07: order in the notes, a dependency only for a separately checked task", "Use a dependency only when a task must wait for a separately checked one; order alone goes in the notes."],
+  ["planner", "BR-02: every real order is a dependency, never a note", "Notes never give an order.", "Every real order between tasks is a `dependsOn`: a task that needs another's result, contract or file waits for it.", "An order that is only a wish or a habit is not one.", "The last task, \"Update documentation\", which the template asks for, depends on every other."],
+  ["planner", "AC-01: all files, one by one, so tracks can be trusted", "List new, test, docs and generated files one by one, with no patterns, and no folders where the files are known.", "Tasks with separate files can run at the same time; two tasks that change one file cannot.", "Never split a task only for speed."],
+  ["planner", "D-01: the tasks that run alone and their marker", "A task runs alone when it changes the database, sign-in, permissions, payments, dependencies or their lockfile, CI or generated files, or when its checks need a `.env` file.", "Its `notes` start with the line `Runs alone: <reason>`, and it is in `risky`.", "Every task in `risky` has that line.", "next to each other in the list; this is never a dependency."],
+  ["planner", "Plan: tracks only after the check, never added to an approved spec", "Only when item 10 of the lint holds, write the line `Plan: tracks` right under the title of the spec, else leave it out.", "A Small spec needs no such line.", "Run steps 5 and 6 again.", "Never add the line `Plan: tracks` here: it changes the approved spec. If it is missing, say so in `risks`."],
   ["planner", "the user decides, and the Planner writes nothing to Allye", "Never decide a question of product, cost or lost data for the user.", "Never write to Allye: the Coordinator creates what the user confirmed.", "Never submit or approve a spec."],
   ["planner", "several apps: epic, order and shared decisions", "several apps also get an epic with the shared outcome and order, each spec says which other it waits for, and a shared `[D-NN]` has the same number and text in each spec.", "dependsOnSpecs: [<title>]"],
   ["planner", "no code, no files", "You write no code and no files."],
@@ -52,6 +55,7 @@ const rules = [
   ["reviewer", "BR-06: a review without a build is a report", "Report only: the user decides what follows. No receipt is expected; nothing goes to Allye.", "Compare the target with its spec, or without one with the intent in the packet", "also read the untracked files the packet lists"],
   ["reviewer", "focus simplify: four kinds, each with its invariant", "**Focus `simplify`:**", "`REMOVE`: nothing needs it.", "`SIMPLIFY`: a smaller form with the same contract.", "`KEEP`: a criterion, rule or caller needs it; name it.", "`LATER`: real, but outside the target; never applied now.", "the invariant that must stay the same", "kind: REMOVE|SIMPLIFY|KEEP|LATER"],
   ["reviewer", "focus simplify: no invented helper or speed", "No new helper only to tidy up. A claim about speed needs a measurement the repository can make."],
+  ["reviewer", "BR-02: the plan check finds a wrong order, file or marker", "Also a finding: an order only in notes or prose, a missing `dependsOn` (a task uses another's work), a file two tasks change but not both list, a task that must run alone without the line `Runs alone:`, or `Plan: tracks` despite one of these."],
   ["reviewer", "a draft with two readings", "a text from which two competent builders could build different things"],
   ["reviewer", "a second copy is low", "A second copy of something the repository already has is `low`."],
   ["reviewer", "the gate", "`gate: WATCHER_APPROVED` with `approved` only in `final`, when no critical, high or medium finding is open, every criterion is `satisfied` or `ci-pending`, and `laneRequest` is null.", "In `plan`, `diagnosis` and `review` always `gate: null`"],
@@ -112,6 +116,24 @@ for (const role of Object.keys(text)) test(`${role}: every rule stands, and a co
   for (const [, name, ...parts] of rules.filter(([r]) => r === role)) for (const part of parts) {
     assert.ok(missing(role, text[role].replaceAll(part instanceof RegExp ? new RegExp(part.source, "g") : part, "")).includes(name), `${name}: ${part}`);
   }
+});
+
+const lint = read(`${bridge}/references/spec-lint.md`);
+const LINT_10 = [
+  "every real order between tasks is a `dependsOn`, never only a note or prose",
+  "`files` lists each path one by one",
+  "a task that must run alone (`../roles/planner.md`, step 4) starts its `notes` with `Runs alone: <reason>` and is in `risky`",
+  "The line `Plan: tracks` right under the title stands only when all of this holds.",
+  "A Small spec needs no such line: it always has one Engineer.",
+  "A spec without the line is valid and is built by one Engineer.",
+  "The Planner corrects a failure before it returns; in phase `tasks` it reports a missing line in `risks`. The Reviewer reports a failure as a finding of phase `plan`.",
+];
+const lint10 = (t) => t.match(/^10\. \*\*Order and tracks\*\* .*$/m)?.[0] ?? "";
+const lintMissing = (t) => LINT_10.filter((part) => !lint10(t).includes(part));
+test("spec-lint.md: item 10 has order, files, marker and `Plan: tracks`, and a copy without them fails", () => {
+  assert.deepEqual(lintMissing(lint), []);
+  assert.match(lint, /^9\. \*\*ADR marker\*\*.*\n10\. \*\*Order and tracks\*\*/m);
+  for (const part of LINT_10) assert.ok(lintMissing(lint.replaceAll(part, "")).includes(part), part);
 });
 
 /** Limits and references of the role files, given as { role: text }. */
@@ -289,5 +311,5 @@ test("Codex: the guide installs the script next to docs-check, only over Allye's
   const guide = read("docs/install-codex.md"), header = read("install/bridge-check.mjs").split("\n")[1];
   assert.ok(guide.includes('cp "$SRC/install/bridge-check.mjs" "$K"'));
   assert.ok(guide.includes(`! grep -Fxq "${header}" "$K"`));
-  assert.match(read("docs/update-codex.md"), /scripts docs-check and bridge-check are updated the same way/);
+  assert.match(read("docs/update-codex.md"), /scripts docs-check, bridge-check, tracks and running are updated the same way/);
 });

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// running: places of the specs that run at the same time in one workspace, and the check before a code copy is removed.
+// running: places of the specs that run at the same time in one workspace, the track copies of each of them, and the
+// check before a code copy is removed.
 // Offline, no dependencies. It reads no credentials, runs git without a shell and never deletes a code copy.
 //
 //   claim    --dir <workspace>/running --key <KEY> --branch <branch> --copy <workspace>/copies/<KEY>/<repository>
@@ -7,16 +8,25 @@
 //            takes a place; with --id it adds paths to an own claim. --third: only after the user's yes to one more spec
 //   list     --dir <dir>                               running specs, copies kept after a release, broken files, a lock
 //   release  --dir <dir> --key <KEY> --id <id>         frees the place; the claim still names the copy for `leftover`
+//   track    --dir <dir> --key <KEY> --id <id> --repo <checkout> --branch <branch> --start <commit>
+//            records the next track copy <workspace>/copies/<KEY>/tracks/<n> before it is made; `make` is the command
 //   unlock   --dir <dir> --user-said-yes               removes a lock that a crash left: only after the user's yes
 //   leftover --dir <dir> --key <KEY> --id <id> --repo-copy <path> --log-copy <saved mission folder>
 //            [--remote-head <sha>] [--merged-head <sha>] [--allow <package folder>]...
 //            says removable or keep, with every reason; without a commit: keep
+//   leftover --dir <dir> --key <KEY> --id <id> --track <n> --repo-copy <path> [--allow <package folder>]...
+//            [--user-said-yes]
+//            the same for a track copy; the proof is the claim's branch. --user-said-yes: a committed track that
+//            is not joined may go, its branch stays
+//   shared   --repo <dir> [--branch <name>]...         one hash for what all copies of a repository share
+//   workspace --repo <checkout> [--key <KEY>]          makes and names the workspace of a harness without its own
 //
 // One JSON object on stdout. Exit: 0 done or removable, 1 refused or keep, 2 wrong call.
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // --- shared with setup.mjs -----------------------------------------------------
@@ -193,6 +203,7 @@ function claim(args) {
   if (!Array.isArray(list) || !list.length) throw usage("--paths must be a JSON file with a list of planned paths, not empty");
   const paths = [...new Set(list.map(plannedPath))];
   const copy = copyPath(place(o, false), key, o.copy);
+  if (fold(basename(copy)) === "tracks") throw usage("the repository folder cannot be named tracks: copies/<KEY>/tracks holds the track copies");
   const at = place(o, true);
   return locked(at.lock, () => {
     const { found, broken } = claims(at.dir);
@@ -224,7 +235,17 @@ function claim(args) {
 function list(args) {
   const at = place(options(args, { dir: "value" }), false);
   const now = claims(at.dir), old = claims(join(at.dir, "released"));
-  return { ok: true, running: now.found, kept: old.found.filter((c) => stat(c.copy)), broken: [...now.broken, ...old.broken.map((f) => `released/${f}`)], lock: lockInfo(at.lock) };
+  const records = allTracks(at), tracks = [];
+  for (const [claimed, running] of [[now.found, true], [old.found, false]]) {
+    for (const { key, id } of claimed) {
+      for (const t of records.found.find((r) => r.key === key && r.id === id)?.tracks ?? []) {
+        const copy = trackCopy(at, key, t.n), there = !!stat(copy);
+        if (running || there) tracks.push({ key, id, n: t.n, copy, branch: t.branch, start: t.start, there });
+      }
+    }
+  }
+  const broken = [...now.broken, ...old.broken.map((f) => `released/${f}`), ...records.broken];
+  return { ok: true, running: now.found, kept: old.found.filter((c) => stat(c.copy)), tracks, broken, lock: lockInfo(at.lock) };
 }
 
 function release(args) {
@@ -240,7 +261,7 @@ function release(args) {
     if (!own) return refuse({ reason: "no-claim", key });
     if (own.id !== o.id) return refuse({ reason: "wrong-id", key });
     renameSync(join(at.dir, `${key}.json`), join(at.dir, "released", `${key}.${own.id}.json`));
-    return { ok: true, released: key, copy: own.copy, copyStillThere: !!stat(own.copy) };
+    return { ok: true, released: key, copy: own.copy, copyStillThere: !!stat(own.copy), tracksStillThere: tracksThere(at, key, own.id) };
   });
 }
 
@@ -253,7 +274,90 @@ function unlock(args) {
   return { ok: true, unlocked: info };
 }
 
+// --- track copies of one claim -----------------------------------------------------
+// Their records lie beside the claim file, which keeps exactly its fields.
+
+const trackCopy = ({ ws }, key, n) => join(ws, "copies", key, "tracks", String(n));
+const recordFile = ({ dir }, key, id) => join(dir, "tracks", `${key}.${id}.json`);
+const plainBranch = (b) => matches(BRANCH, b) && !b.split("/").some((s) => s.endsWith(".lock"));
+const fieldsAre = (o, ...names) => !!o && typeof o === "object" && Object.keys(o).sort().join() === names.sort().join();
+
+function validRecord(r, key, id) {
+  return fieldsAre(r, "version", "key", "id", "tracks") && r.version === 1 && r.key === key && r.id === id && matches(KEY, key) && matches(ID, id)
+    && Array.isArray(r.tracks) && r.tracks.length > 0
+    && r.tracks.every((t, i) => fieldsAre(t, "n", "branch", "start") && Number.isSafeInteger(t.n) && t.n > (i ? r.tracks[i - 1].n : 0) && plainBranch(t.branch) && matches(SHA, t.start))
+    && new Set(r.tracks.map((t) => t.branch)).size === r.tracks.length;
+}
+/** The track copies of one claim: [] without a record file, null when it cannot be trusted. */
+function readTracks(at, key, id) {
+  const folder = stat(join(at.dir, "tracks"));
+  if (!folder) return [];
+  if (!folder.isDirectory()) return null;
+  const file = recordFile(at, key, id), s = stat(file);
+  if (!s) return [];
+  try {
+    const r = s.isFile() ? JSON.parse(readFileSync(file, "utf8")) : null;
+    return validRecord(r, key, id) ? r.tracks : null;
+  } catch { return null; }
+}
+function allTracks(at) {
+  const found = [], broken = [], folder = join(at.dir, "tracks"), s = stat(folder);
+  if (!s) return { found, broken };
+  if (!s.isDirectory()) return { found, broken: ["tracks"] };
+  for (const file of readdirSync(folder).filter((f) => f.endsWith(".json")).sort()) {
+    const [key, id] = file.split(".");
+    const tracks = file === `${key}.${id}.json` ? readTracks(at, key, id) : null;
+    if (tracks) found.push({ key, id, tracks }); else broken.push(`tracks/${file}`);
+  }
+  return { found, broken };
+}
+/** The track copies of a claim that are on disk; with a broken record, everything where they would be. */
+function tracksThere(at, key, id) {
+  const tracks = readTracks(at, key, id), folder = join(at.ws, "copies", key, "tracks");
+  if (tracks) return tracks.map((t) => trackCopy(at, key, t.n)).filter((p) => stat(p));
+  try { return readdirSync(folder).sort().map((n) => join(folder, n)); } catch (e) { if (e.code === "ENOENT" || e.code === "ENOTDIR") return []; throw e; }
+}
+
+function track(args) {
+  const o = options(args, { dir: "value", key: "value", id: "value", repo: "value", branch: "value", start: "value" });
+  need(o, "id", "repo", "branch", "start");
+  const key = claimKey(o), at = place(o, false);
+  if (!plainBranch(o.branch)) throw usage("not a plain branch name");
+  if (!matches(SHA, o.start)) throw usage("--start must be a full commit id");
+  if (!isAbsolute(o.repo) || CONTROL.test(o.repo)) throw usage("--repo must be a full path");
+  const repo = resolve(o.repo);
+  if (!stat(at.dir)) return refuse({ reason: "no-claim", key });
+  place(o, true);
+  return locked(at.lock, () => {
+    const { found, broken } = claims(at.dir);
+    if (broken.includes(`${key}.json`)) return refuse({ reason: "broken-claim", file: `${key}.json` });
+    const own = found.find((c) => c.key === key);
+    if (own?.id !== o.id) {
+      const released = claims(join(at.dir, "released")).found.some((c) => c.key === key && c.id === o.id);
+      return refuse({ reason: released ? "released" : own ? "wrong-id" : "no-claim", key });
+    }
+    const tracks = readTracks(at, key, own.id);
+    if (!tracks) return refuse({ reason: "broken-tracks", file: recordFile(at, key, own.id) });
+    const folder = join(at.dir, "tracks"), copies = join(at.ws, "copies", key, "tracks");
+    for (const p of [dirname(dirname(copies)), dirname(copies), copies]) if (stat(p) && !stat(p).isDirectory()) return refuse({ reason: "link", path: p });
+    // Also past the numbers of an earlier claim of this spec, whose copies may still be there.
+    const used = [...allTracks(at).found.filter((r) => r.key === key).flatMap((r) => r.tracks.map((t) => t.n)), ...(stat(copies) ? readdirSync(copies).filter((f) => /^[1-9][0-9]{0,14}$/.test(f)).map(Number) : [])];
+    const n = Math.max(0, ...used) + 1, copy = trackCopy(at, key, n);
+    if (o.branch === own.branch) return refuse({ reason: "claim-branch", branch: o.branch });
+    if (tracks.some((t) => t.branch === o.branch)) return refuse({ reason: "branch-used", branch: o.branch });
+    try { git(repo, ["rev-parse", "--git-dir"]); } catch { return refuse({ reason: "not-a-repository", repo }); }
+    try { git(repo, ["cat-file", "-e", `${o.start}^{commit}`]); } catch { return refuse({ reason: "no-start", start: o.start }); }
+    if (git(repo, ["for-each-ref", "--format=%(refname)", `refs/heads/${o.branch}`])) return refuse({ reason: "branch-exists", branch: o.branch });
+    if (!stat(folder)) mkdirSync(folder, { mode: 0o700 });
+    writeWhole(recordFile(at, key, own.id), `${JSON.stringify({ version: 1, key, id: own.id, tracks: [...tracks, { n, branch: o.branch, start: o.start }] }, null, 1)}\n`);
+    return { ok: true, n, copy, branch: o.branch, start: o.start, make: command(repo, "worktree", "add", "--no-track", "-b", o.branch, copy, o.start) };
+  });
+}
+
 // --- may a code copy go? -----------------------------------------------------------
+
+/** A git command for the caller to run: no hook and no monitor of the repository. */
+const command = (repo, ...args) => ["git", "-C", repo, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args];
 
 const PACKAGES = ["node_modules", ".venv", "venv", "vendor", ".bundle", "Pods"];
 
@@ -284,13 +388,17 @@ function looseCommits(copy, gitDir) {
 }
 
 function leftover(args) {
-  const o = options(args, { dir: "value", key: "value", id: "value", "repo-copy": "value", "remote-head": "value", "merged-head": "value", "log-copy": "value", allow: "list" });
-  need(o, "id", "repo-copy", "log-copy");
+  const o = options(args, { dir: "value", key: "value", id: "value", track: "value", "repo-copy": "value", "remote-head": "value", "merged-head": "value", "log-copy": "value", allow: "list", "user-said-yes": "flag" });
+  const ofTrack = o.track !== undefined;
+  need(o, "id", "repo-copy", ...(ofTrack ? [] : ["log-copy"]));
+  if (ofTrack && !matches(/^[1-9][0-9]{0,14}$/, o.track)) throw usage("--track must be the number that track gave");
+  if (ofTrack && (o["remote-head"] ?? o["merged-head"]) !== undefined) throw usage("a track copy is proved by the claim's branch: no --remote-head or --merged-head");
+  if (!ofTrack && o["user-said-yes"]) throw usage("--user-said-yes is only for --track");
   const key = claimKey(o), at = place(o, false);
   for (const f of ["remote-head", "merged-head"]) if (o[f] !== undefined && !matches(SHA, o[f])) throw usage(`--${f} must be a full commit id`);
   const allow = (o.allow ?? []).map(plannedPath);
   for (const a of allow) if (!PACKAGES.includes(basename(a))) throw usage(`--allow takes only package folders (${PACKAGES.join(", ")})`);
-  if (!isAbsolute(o["repo-copy"]) || !isAbsolute(o["log-copy"])) throw usage("--repo-copy and --log-copy must be full paths");
+  if (!isAbsolute(o["repo-copy"]) || (o["log-copy"] !== undefined && !isAbsolute(o["log-copy"]))) throw usage("--repo-copy and --log-copy must be full paths");
 
   const reasons = [], keep = (reason, detail) => reasons.push({ reason, ...detail });
   const answer = (more) => ({ ok: !reasons.length, verdict: reasons.length ? "keep" : "removable", copy: o["repo-copy"], reasons, ...(reasons.length ? {} : more) });
@@ -298,13 +406,21 @@ function leftover(args) {
   // The claim, running or released, names exactly this folder.
   const own = [...claims(at.dir).found, ...claims(join(at.dir, "released")).found].find((c) => c.key === key && c.id === o.id);
   if (!own) { keep("claim", { say: "no claim with this key and id" }); return answer(); }
-  const copy = own.copy;
+  let copy = own.copy, recorded = null;
+  if (ofTrack) {
+    const tracks = readTracks(at, key, own.id);
+    if (!tracks) { keep("broken-tracks", { file: recordFile(at, key, own.id) }); return answer(); }
+    recorded = tracks.find((t) => t.n === Number(o.track));
+    if (!recorded) { keep("track", { say: "no track copy with this number is recorded" }); return answer(); }
+    copy = trackCopy(at, key, recorded.n);
+  }
   if (resolve(o["repo-copy"]) !== copy) {
     let same = false;
-    try { same = join(realpathSync(resolve(o["repo-copy"], "../../..")), ...resolve(o["repo-copy"]).split(sep).slice(-3)) === copy; } catch { /* not the same */ }
+    const parts = relative(at.ws, copy).split(sep);
+    try { same = join(realpathSync(resolve(o["repo-copy"], ...parts.map(() => ".."))), ...resolve(o["repo-copy"]).split(sep).slice(-parts.length)) === copy; } catch { /* not the same */ }
     if (!same) { keep("claim", { say: "the claim names another folder", claimed: copy }); return answer(); }
   }
-  for (const p of [join(at.ws, "copies"), join(at.ws, "copies", key), copy]) {
+  for (const p of [join(at.ws, "copies"), join(at.ws, "copies", key), ...(ofTrack ? [dirname(copy)] : []), copy]) {
     const s = stat(p);
     if (!s) { keep("missing", { path: p }); return answer(); }
     if (!s.isDirectory()) { keep("link", { path: p }); return answer(); }
@@ -320,13 +436,23 @@ function leftover(args) {
     main = realpathSync(common);
   } catch { keep("not-a-copy"); return answer(); }
 
-  // The last commit is safe elsewhere.
+  // The last commit is safe elsewhere: on the remote, or for a track copy on the claim's branch.
+  const expected = recorded?.branch ?? own.branch;
   const branch = git(copy, ["symbolic-ref", "-q", "HEAD"], [0, 1]).trim();
-  if (branch !== `refs/heads/${own.branch}`) keep("head", { say: branch ? "HEAD is on another branch" : "HEAD is on no branch", expected: own.branch });
+  if (branch !== `refs/heads/${expected}`) keep("head", { say: branch ? "HEAD is on another branch" : "HEAD is on no branch", expected });
   const head = git(copy, ["rev-parse", "--verify", "HEAD^{commit}"]).trim(), given = [o["remote-head"], o["merged-head"]].filter(Boolean);
-  if (!given.length) keep("no-remote-commit");
-  // 128: a commit that is not in this repository proves nothing.
-  else if (!given.some((sha) => sha === head || isAncestor(copy, head, sha))) keep("not-pushed", { head });
+  let joined = false;
+  if (ofTrack) {
+    joined = isAncestor(copy, head, `refs/heads/${own.branch}`);
+    // Still at its start: nothing was built.
+    if (!joined && head !== recorded.start && !o["user-said-yes"]) keep("not-joined", { head, into: own.branch });
+  } else {
+    const there = tracksThere(at, key, own.id);
+    if (there.length) keep("tracks", some(there));
+    if (!given.length) keep("no-remote-commit");
+    // 128: a commit that is not in this repository proves nothing.
+    else if (!given.some((sha) => sha === head || isAncestor(copy, head, sha))) keep("not-pushed", { head });
+  }
 
   const loose = looseCommits(copy, gitDir);
   if (loose.length) keep("loose-commits", { count: loose.length, commits: loose.slice(0, 20) });
@@ -357,6 +483,8 @@ function leftover(args) {
   let saved = null;
   try { saved = realpathSync(o["log-copy"]); if (!stat(resolve(o["log-copy"])).isDirectory() || within(saved, copy)) saved = null; } catch { /* no copy */ }
   const logFile = (path) => {
+    // A track copy has no log of its own to save: a mission file there is unknown.
+    if (ofTrack && o["log-copy"] === undefined) { ignored.push(path); return; }
     let same = false;
     try {
       const twin = saved && join(saved, path.slice(mission.length + 1));
@@ -388,11 +516,93 @@ function leftover(args) {
     else ignored.push(path);
   }
   for (const [reason, paths] of Object.entries({ changed, untracked, ignored, log, submodule: nested, "outside-link": outside, "private-file": secret, unreadable: closed })) if (paths.length) keep(reason, some(paths));
-  return answer({ head, remove: ["git", "-C", main, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "worktree", "remove", copy] });
+  const remove = command(main, "worktree", "remove", copy);
+  if (!ofTrack) return answer({ head, remove });
+  if (!joined) return answer({ head, remove, branchStays: recorded.branch });
+  const checkout = checkoutOf(copy, own.branch);
+  return answer({ head, remove, removeBranch: checkout && command(checkout, "branch", "-d", recorded.branch) });
+}
+/** The checkout that has this branch checked out, or null. */
+function checkoutOf(repo, branch) {
+  for (const entry of git(repo, ["worktree", "list", "--porcelain"]).split("\n\n")) {
+    const lines = entry.split("\n"), path = lines[0].slice("worktree ".length);
+    if (lines.includes(`branch refs/heads/${branch}`) && stat(path)) return path;
+  }
+  return null;
 }
 const some = (paths) => ({ count: paths.length, paths: paths.slice(0, 20) });
 function isAncestor(repo, older, newer) {
   try { git(repo, ["merge-base", "--is-ancestor", older, newer]); return true; } catch { return false; }
 }
 
-cli(import.meta.url, { claim, list, release, unlock, leftover });
+// --- what all copies of a repository share -------------------------------------------
+
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+const repository = (o) => {
+  need(o, "repo");
+  if (!isAbsolute(o.repo) || CONTROL.test(o.repo)) throw usage("--repo must be a full path");
+  return realpathSync(git(o.repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trimEnd());
+};
+
+/** Name, mode and content or link target of a file or folder and everything in it; only hashed, never shown. */
+function contents(root) {
+  const entry = (name) => {
+    const path = join(root, name), s = stat(path);
+    if (!s) return [name, "none"];
+    if (s.isSymbolicLink()) {
+      let text = null;
+      try { if (statSync(path).isFile()) text = sha256(readFileSync(path)); } catch { /* it points to nothing */ }
+      return [name, "link", readlinkSync(path), text];
+    }
+    return [name, s.mode, s.isFile() ? sha256(readFileSync(path)) : null];
+  };
+  const closed = [], top = stat(root), folder = top?.isDirectory() || (top?.isSymbolicLink() && statSync(root, { throwIfNoEntry: false })?.isDirectory());
+  const all = folder ? walk(root, closed).map((f) => f.path).sort() : [];
+  if (closed.length) throw usage(`cannot read a folder below ${root}`);
+  return [entry(""), ...all.map(entry)];
+}
+
+function shared(args) {
+  const o = options(args, { repo: "value", branch: "list" }), branches = [...new Set(o.branch ?? [])].sort();
+  if (!branches.every(plainBranch)) throw usage("not a plain branch name");
+  const common = repository(o);
+  // Without the settings of this script itself: they would hide the hooks folder of the repository.
+  const values = git(common, ["config", "--show-scope", "-z", "--get-all", "core.hooksPath"]).split("\0");
+  const hooksPath = values.flatMap((v, i) => (i % 2 && values[i - 1] !== "command" ? [v] : [])).at(-1) ?? null;
+  const stashed = git(common, ["for-each-ref", "refs/stash"]) ? git(common, ["rev-list", "--walk-reflogs", "refs/stash"]) : "";
+  const parts = Object.fromEntries(Object.entries({
+    config: [contents(join(common, "config")), contents(join(common, "config.worktree"))],
+    hooks: [contents(join(common, "hooks")), hooksPath],
+    info: contents(join(common, "info")),
+    stash: stashed,
+    branches: branches.map((b) => [b, git(common, ["for-each-ref", "--format=%(refname) %(objectname)", `refs/heads/${b}`])]),
+  }).map(([name, value]) => [name, sha256(JSON.stringify(value))]));
+  return { ok: true, hash: sha256(JSON.stringify(parts)), parts };
+}
+
+// --- the workspace of a harness without one ------------------------------------------
+
+function workspace(args) {
+  const o = options(args, { repo: "value", key: "value" });
+  const key = o.key === undefined ? null : claimKey(o), common = repository(o);
+  // The first is the main checkout, also when --repo is a linked worktree.
+  const checkouts = git(common, ["worktree", "list", "--porcelain"]).split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
+  const name = basename(checkouts[0]);
+  if (CONTROL.test(name) || (key && (!FOLDER.test(name) || fold(name) === "tracks"))) return refuse({ reason: "repository-name", name });
+  let path = realpathSync(homedir());
+  const parts = [".allye", "workspaces", `${name}-${sha256(common).slice(0, 8)}`], folder = join(path, ...parts);
+  const inside = [common, ...checkouts.map((c) => { try { return realpathSync(c); } catch { return resolve(c); } })].find((c) => within(folder, c));
+  if (inside) return refuse({ reason: "inside-checkout", path: folder, checkout: inside });
+  for (const part of [...parts, "running"]) {
+    path = join(path, part);
+    if (part !== "running" && !stat(path)) try { mkdirSync(path, { mode: 0o700 }); } catch (e) { if (e.code !== "EEXIST") throw e; }
+    const s = stat(path);
+    if (!s) continue;
+    if (!s.isDirectory()) return refuse({ reason: "link", path });
+    if (process.getuid && s.uid !== process.getuid()) return refuse({ reason: "owner", path });
+    if (process.platform !== "win32" && s.mode & 0o022) return refuse({ reason: "writable", path });
+  }
+  return { ok: true, workspace: folder, dir: join(folder, "running"), ...(key ? { copy: join(folder, "copies", key, name) } : {}) };
+}
+
+cli(import.meta.url, { claim, list, release, unlock, leftover, track, shared, workspace });

@@ -19,6 +19,8 @@
     "install/docs-check.mjs",
     "install/bridge-check.mjs",
     "install/crew-models.mjs",
+    "install/tracks.mjs",
+    "install/running.mjs",
     "crew",
     "docs/install-pi.md",
     "docs/install-omp.md",
@@ -58,7 +60,7 @@
     "test:guides": "node test/test-install-guides.mjs",
     "test:openbot": "node --test test/test-running.mjs test/test-setup.mjs test/test-openbot-package.mjs",
     "test:docs-gate": "bash install/test-docs-gate.sh",
-    "test:lean": "node --test \"test/test-bridge-*.mjs\" test/test-symlinked-scripts.mjs",
+    "test:lean": "node --test \"test/test-bridge-*.mjs\" test/test-symlinked-scripts.mjs test/test-tracks.mjs test/test-parallel-join.mjs",
     "test:skills": "node test/test-skills-text.mjs && node test/test-ci-workflows.mjs && node --test test/test-no-classic.mjs",
     "test": "npm run test:bootstrap && npm run test:hooks && npm run test:agents && npm run test:guides && npm run test:openbot && npm run test:skills && npm run test:installer && npm run test:pi && npm run test:opencode && npm run test:lean"
   },

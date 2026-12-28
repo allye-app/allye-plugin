@@ -371,8 +371,8 @@ function inspect(args) {
 
 const FOLDERS = ["skills/bridge", "crew", "templates"];
 const FILES = [["manifests/openbot/SKILL.md", "SKILL.md"], ["manifests/openbot/AGENTS.md", "manifests/openbot/AGENTS.md"],
-  ...["bridge-check", "crew-models", "docs-check", "running", "setup"].map((s) => [`install/${s}.mjs`, `install/${s}.mjs`])];
-const NEEDED = [...FILES.map(([, to]) => to), "release.json", "skills/bridge/SKILL.md", "skills/bridge/flow.md", "skills/bridge/references/parallel.md", "crew/models.json", "crew/harnesses.json"];
+  ...["bridge-check", "crew-models", "docs-check", "running", "setup", "tracks"].map((s) => [`install/${s}.mjs`, `install/${s}.mjs`])];
+const NEEDED = [...FILES.map(([, to]) => to), "release.json", "skills/bridge/SKILL.md", "skills/bridge/flow.md", "skills/bridge/references/parallel.md", "skills/bridge/references/tracks.md", "crew/models.json", "crew/harnesses.json"];
 
 /** Every file below a folder as "a/b", and every entry that is neither a file nor a folder. */
 function tree(dir, rel = "", out = { files: [], links: [] }) {

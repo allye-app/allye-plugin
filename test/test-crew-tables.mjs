@@ -104,3 +104,37 @@ test("the harness table covers every harness with a way, a source and a status (
   assert.match(harnesses.omo.source, /^https:\/\/github\.com\/code-yeongyu\/oh-my-openagent/);
   assert.deepEqual(harnesses.antigravity.levels, ["inherit", "flash", "pro"]);
 });
+
+/** Every problem of the entries about helpers at the same time (ALY-328: AC-05, AC-10, D-10). */
+function parallelProblems(harnesses) {
+  const out = [];
+  for (const [name, { parallel: p }] of Object.entries(harnesses)) {
+    if (!p) continue; // unknown: one Engineer
+    if (!["observed", "documented", "not possible"].includes(p.status)) out.push(`${name} status`);
+    if (!p.note) out.push(`${name} note`);
+    if (p.status === "not possible") { if ("limit" in p) out.push(`${name} limit`); continue; }
+    if (!(p.limit === null || (Number.isInteger(p.limit) && p.limit > 0))) out.push(`${name} limit`);
+    if (p.status === "observed" && !/\d{4}-\d{2}-\d{2}/.test(p.note ?? "")) out.push(`${name} is observed without a date`);
+    if (p.status === "documented" && !(/^https:\/\//.test(p.source ?? "") && /Not observed\.$/.test(p.note ?? ""))) out.push(`${name} is documented without a source, or claims more`);
+  }
+  return out;
+}
+test("ALY-328 D-10: every supported harness says whether several helpers run at once, and only what was seen is observed", () => {
+  const { harnesses } = load("harnesses");
+  assert.deepEqual(parallelProblems(harnesses), []);
+  const status = Object.fromEntries(Object.entries(harnesses).map(([n, h]) => [n, h.parallel?.status]));
+  assert.deepEqual(status, { "claude-code": "observed", codex: "documented", opencode: "documented", pi: "not possible", omp: "documented", openbot: "observed",
+    omo: undefined, cursor: undefined, "windsurf-devin": undefined, antigravity: undefined, "gemini-cli": undefined });
+  for (const [change, expected] of [
+    [(h) => (h.codex.parallel.status = "yes"), "codex status"],
+    [(h) => (h.omp.parallel.limit = 0), "omp limit"],
+    [(h) => delete h.codex.parallel.source, "codex is documented without a source, or claims more"],
+    [(h) => (h.openbot.parallel.note = "seen"), "openbot is observed without a date"],
+    [(h) => (h.pi.parallel.limit = 1), "pi limit"],
+    [(h) => delete h.opencode.parallel.note, "opencode note"],
+  ]) {
+    const copy = load("harnesses").harnesses;
+    change(copy);
+    assert.ok(parallelProblems(copy).includes(expected), expected);
+  }
+});
