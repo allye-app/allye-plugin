@@ -218,3 +218,28 @@ test("Codex: folders of the user with Allye's names stay as they are", () => {
   for (const [p, t] of Object.entries(mine)) assert.equal(readFileSync(at(p), "utf8"), t, p);
   assert.match(r.all, /Skipped .*skills\/bridge/);
 });
+
+test("Codex: an entry named allye is replaced only after a yes, and the look shows no value", () => {
+  const step = section(read("docs/install-codex.md"), "Step 1"), [look, replace] = blocks(step);
+  assert.equal(blocks(step).length, 2);
+  assert.ok(!/mcp (add|remove|logout)/.test(look));
+  assert.match(replace, /mcp remove allye/);
+  assert.ok(step.indexOf("Only after a yes to exactly that") < step.indexOf(replace) && step.includes("A no: stop; nothing has changed."));
+  assert.match(read("docs/update-codex.md"), /only after the user's yes to exactly that/);
+  const see = (entry, toml = "") => {
+    const h = home();
+    put(join(h, "config.toml"), toml);
+    put(join(h, "entry"), typeof entry === "string" ? entry : JSON.stringify({ name: "allye", transport: entry }));
+    command(h, "codex", typeof entry === "string" ? `cat "$HOME/entry" >&2; exit 1` : `[ "$*" = "mcp get allye --json" ] && cat "$HOME/entry"`);
+    const r = run(look, { HOME: h, PATH: join(h, "bin"), CODEX_HOME: h });
+    assert.ok(!r.all.includes(KEY), r.all);
+    return r.out.split("\n");
+  };
+  const url = (u) => ({ type: "streamable_http", url: u });
+  assert.deepEqual(see("Error: No MCP server named 'allye' found."), ["none"]);
+  assert.deepEqual(see(`Error: broken ${KEY}`), ["cannot tell"]);
+  assert.deepEqual(see(url(ADDRESS), `[mcp_servers.allye]\nurl = "${ADDRESS}"\n[mcp_servers.other]\nbearer_token_env_var = "X"\n`), ["address: right"]);
+  assert.deepEqual(see(url(`https://old.example/${KEY}?k=${KEY}`), `[mcp_servers."allye"]\nurl = "https://old.example"\nhttp_headers = { K = "${KEY}" }\n[mcp_servers.allye.oauth]\nclient_id = "${KEY}"\n[mcp_servers.allyeold]\nx = 1\n`), ["address: another one, host old.example", "setting: http_headers", "setting: oauth"]);
+  assert.deepEqual(see(url(`https://me:${KEY}@old.example/mcp`), `mcp_servers.allye = { url = "x" }\n`), ["address: another one, with sign-in data in it", "settings: not in the usual form, cannot be read"]);
+  assert.equal(see({ type: "stdio", command: KEY })[0], "address: none, it starts a program or cannot be read");
+});

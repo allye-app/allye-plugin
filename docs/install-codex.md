@@ -20,14 +20,23 @@ Tell the user the version. If no valid version resolves, stop here: nothing has 
 
 ## Step 1: Configure the MCP server
 
-Add one server named `allye` through Codex's native MCP command:
+First look whether an entry named `allye` is there. `codex mcp add` replaces an entry of that name without asking, and the plain output of `codex mcp get` can hold keys, so run this block, which shows only the host and the names of settings:
 
 ```bash
-codex mcp add allye --url https://mcp.allye.app/mcp
-codex mcp get allye
+if ENTRY=$(codex mcp get allye --json 2>&1); then
+  printf '%s' "$ENTRY" | jq -r '(.transport.url? // "") as $u | if $u == "https://mcp.allye.app/mcp" then "address: right" elif $u == "" then "address: none, it starts a program or cannot be read" elif ($u | contains("@")) then "address: another one, with sign-in data in it" else "address: another one, host " + ($u | sub("^[A-Za-z]+://"; "") | sub("[/?#].*$"; "")) end' 2>/dev/null || echo "address: cannot be read"
+  awk '/^[ \t]*\[/ { t = $0; gsub(/[ \t"\047]/, "", t); on = t ~ /^\[mcp_servers\.allye[].]/; if (t ~ /^\[mcp_servers\.allye\./) { sub(/^\[mcp_servers\.allye\./, "", t); sub(/[].].*$/, "", t); print "setting: " t; on = 0 }; next }
+    on && match($0, /^[ \t]*[A-Za-z_]+[ \t]*[.=]/) { k = substr($0, RSTART, RLENGTH); gsub(/[ \t.=]/, "", k); if (k != "url") print "setting: " k; seen = 1 }
+    END { if (!seen) print "settings: not in the usual form, cannot be read" }' "${CODEX_HOME:-$HOME/.codex}/config.toml" 2>/dev/null || echo "settings: cannot be read"
+elif [[ "$ENTRY" == *"No MCP server named"* ]]; then echo "none"
+else echo "cannot tell"; fi
+unset ENTRY
 ```
 
-If `allye` already exists with a different URL, fixed headers or fixed OAuth client metadata, replace that entry alone:
+- `none`: add it with `codex mcp add allye --url https://mcp.allye.app/mcp`.
+- `address: right`, and no setting named `http_headers`, `env_http_headers`, `bearer_token_env_var` or one that starts with `oauth`: keep it as it is.
+- `cannot tell`: stop; nothing has changed. Tell the user.
+- Everything else, also something that cannot be read: it may be the user's own. Say the host and the names of the settings, never a value, and that a replacement signs this entry out and drops all its settings. Ask whether to replace exactly this entry. **Only after a yes to exactly that** run the block below. A no: stop; nothing has changed.
 
 ```bash
 codex mcp logout allye

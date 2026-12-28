@@ -18,11 +18,7 @@ Repeat Step 3 of [install-codex.md](install-codex.md): it replaces only the Ally
 
 ## Step 4: Verify the MCP entry
 
-```bash
-codex mcp get allye
-```
-
-The entry must be named `allye`, point to `https://mcp.allye.app/mcp`, and have no fixed headers or OAuth client metadata. If it is stale, replace only it (see Step 1 of the install guide) and run `codex mcp login allye`.
+Run the first block of Step 1 of [install-codex.md](install-codex.md); it shows no values. The entry must be named `allye`, point to `https://mcp.allye.app/mcp`, and have no fixed headers or OAuth client metadata. Something else: ask as that step says. Replace only this entry, only after the user's yes to exactly that, and then run `codex mcp login allye`.
 
 ## Step 5: Confirm
 

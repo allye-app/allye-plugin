@@ -300,7 +300,7 @@ for (const sample of GOOD) {
 }
 
 // Real guides.
-const guides = readdirSync(docsDir).filter((n) => /^(install|update)-.+\.md$/.test(n)).sort();
+const guides = readdirSync(docsDir).filter((n) => /^((install|update)-.+|setup-tools)\.md$/.test(n)).sort();
 if (guides.length === 0) fail("docs/ has no install-*.md or update-*.md guides");
 const texts = {};
 const code = {}; // fenced, non-comment logical lines per guide
