@@ -42,3 +42,26 @@ Before the build, a planner and a security reviewer checked the design for any n
 - A memory measurement on an unchanged commit never ran.
 - An approval for one package installation could have been used after the lockfile changed.
 - A stop between a commit and its log line could not be resumed.
+
+## One Engineer against several on the same tasks (2026-12-28)
+
+An invented repository without packages, one spec with eight small tasks, the same start commit, the same packets and models (Engineers and Inspector on Sonnet 5.6, Shield on Opus 5.6), both runs at the same time on one computer. The script gave five tracks for the first wave and one track for the last two tasks.
+
+| | One Engineer | Five, then one |
+|---|---|---|
+| Work time of the Engineers, one after another in the chain | 125 s | 44 s, then about 40 s |
+| Checks and joins | 5 s | 16 s |
+| **Build time without the pauses between steps** | **130 s** | **about 100 s** |
+| Time on the clock from launch to the last checked commit | 144 s | 167 s |
+| Hand-offs (Engineers and two reviews) | 3 | 8 |
+| Usage of the Engineers, as the tool counts tokens | 59,000 | 264,000 |
+| Findings: critical, high, medium, low | 0, 0, 5, 5 | 0, 0, 3, 9 |
+
+What this says:
+
+- No work was lost, no join failed and no serious finding came with several Engineers. Both results had the same number of findings in all, and most were the same ones.
+- **For tasks of less than a minute it does not pay on the clock.** The Commander needed longer between the steps than the Engineers saved. Each Engineer also reads the rules and the spec again, so the usage was about four times as high.
+- The time from launch to the push proposal was not measured to its end: both runs stopped after the reviews, which took about 70 to 90 seconds in both. Nothing was pushed.
+- This is one run of each kind. It is evidence, not a promise.
+
+**Larger tasks, from the build of this feature itself.** Three independent tasks were built at the same time by three Engineers. They took 10, 5 and 2 minutes: the wave was over after 10 minutes, where one Engineer would have needed about 18. There was no run with one Engineer to compare with, so this is a sum, not a measurement.
