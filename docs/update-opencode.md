@@ -35,6 +35,7 @@ echo "npm has allye-opencode@$NPMV"
 Safety rules the block implements:
 
 - OpenCode 2 is refused, because a plugin for version 1 does not run there.
+- It asks before something of the user is lost: the block names it, without values, and changes nothing. Only after a yes to exactly that, set `ALLYE_REPLACE` to the shown text and run the block again.
 - If there is no `opencode.json` (or only `opencode.jsonc`), it stops and reports to the user (a jsonc config must be migrated or edited by hand); it never creates a second config next to `opencode.jsonc`.
 - The config is validated first: invalid JSON leaves the file byte-for-byte unchanged, nothing is backed up, and you report the parse error.
 - The config directory is `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is an absolute path other than `/`; an empty, relative or all-slash value counts as unset (trailing slashes are stripped first) and falls back to `~/.config/opencode`.
@@ -44,13 +45,13 @@ Safety rules the block implements:
 - The pin replaces the existing `allye-opencode` entry in place (same position; appended only when absent). jq rewrites the file, so its formatting is normalised and large numbers or duplicate keys may be normalised too; the backup has the original bytes. Only the file mode is preserved, not ownership or group.
 - If the configured pin is newer than `$VERSION`, the block stops before any write (also when the versions cannot be compared, e.g. a `sort` without `-V`); only after the user confirms the downgrade, set `ALLYE_ALLOW_DOWNGRADE=1` and rerun. After a write, the backup is the rollback.
 - Any other `allye-opencode` plugin entry (unpinned, another version, or array form `["allye-opencode", {...}]`) is replaced by the pin; an array-form entry keeps its options and only its first element is re-pinned. The config ends with exactly one `allye-opencode@$VERSION` plugin entry; unrelated entries are untouched.
-- The `allye` MCP entry is set only when it is missing; when it differs from the Allye default it is left as is and the block reports it, so tell the user. The legacy `allye-mcp` entry is dropped (one with an address or fields that are not Allye's only after the user's yes, with `ALLYE_REPLACE=1`), and `opencode mcp logout allye-mcp` runs after the config was replaced when it was present; a logout failure is reported to the user and is not fatal. The `MCP entry` line prints only booleans, the JSON type of `enabled` and the extra key names, never values (a url or headers may carry secrets).
+- The `allye` MCP entry is set only when it is missing; when it differs from the Allye default it is left as is and the block reports it, so tell the user. The legacy `allye-mcp` entry is dropped (one with an address or fields that are not Allye's only after the user's yes), and `opencode mcp logout allye-mcp` runs after the config was replaced when it was present; a logout failure is reported to the user and is not fatal. The `MCP entry` line prints only booleans, the JSON type of `enabled` and the extra key names, never values (a url or headers may carry secrets).
 
 ```bash
 : "${VERSION:?run the version step first}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
 OCV=$(opencode --version 2>/dev/null || :)
-if [[ "$OCV" =~ (^|[^0-9.])([0-9]+)\.[0-9]+\.[0-9]+ ]] && [ "${BASH_REMATCH[2]}" -ge 2 ]; then
+if [[ "$OCV" =~ (^|[^0-9.])([0-9]+)\.[0-9]+ ]] && [ "${BASH_REMATCH[2]}" -ge 2 ]; then
   echo "This is OpenCode ${BASH_REMATCH[2]}. The Allye plugin runs only in OpenCode 1; nothing was changed." >&2
   exit 1
 fi
@@ -73,9 +74,15 @@ if [[ "$CUR" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$CUR" != "$VERSION" ] && [ "${
     exit 1
   fi
 fi
-OLD=$(jq -r '(if (.mcp | type) == "object" then .mcp["allye-mcp"] else null end) | if . == null then "none" elif (type == "object" and ((keys - ["type", "url", "enabled", "oauth"]) == []) and ((.url // "") | tostring | test("^https://([a-z0-9-]+\\.)*(allye|devshire)\\.app(/[^?#]*)?$"))) then "allye" else "other" end' "$CFG") || OLD=other
-if [ "$OLD" = other ] && [ "${ALLYE_REPLACE:-}" != 1 ]; then
-  echo "Nothing was changed: the entry allye-mcp has another address or other fields and would be removed. Show it to the user; only after a yes to exactly this, set ALLYE_REPLACE=1 and run this block again." >&2
+# What would be lost, without any value of the file: only the user may agree to it. A newer version has its own question above.
+LOST=$(jq -r '
+  [ ((if (.mcp | type) == "object" then .mcp["allye-mcp"] else null end) | select(. != null) | if (type == "object" and ((keys - ["type", "url", "enabled", "oauth"]) == []) and ((.url // "") | tostring | test("^https://([a-z0-9-]+\\.)*(allye|devshire)\\.app(/[^?#]*)?$"))) then empty else "the entry allye-mcp has another address or other fields and would be removed" end),
+    (if ([.plugin[]? | if type == "array" then .[0] else . end | select(type == "string" and startswith("allye-opencode")) | select(test("^allye-opencode(@[0-9]+\\.[0-9]+\\.[0-9]+)?$") | not)] | length) > 0 then "an allye-opencode entry from another source or without a plain version" else empty end),
+    (if ([.plugin[]? | select(type == "array" and (.[0] | type == "string" and startswith("allye-opencode")) and length > 1)] | length) > 1 then "the options of a second allye-opencode entry" else empty end)
+  ] | join("; ")' "$CFG") || { echo "opencode.json has an unexpected shape; left unchanged" >&2; exit 1; }
+if [ -n "$LOST" ] && [ "${ALLYE_REPLACE:-}" != "$LOST" ]; then
+  echo "Nothing was changed, for this would be lost: $LOST" >&2
+  echo "Show it to the user; only after a yes to exactly this, set ALLYE_REPLACE to that text, word for word, and run this block again." >&2
   exit 1
 fi
 BD="$HOME/.allye/backups/opencode"

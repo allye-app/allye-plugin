@@ -1,0 +1,234 @@
+#!/usr/bin/env node
+// setup-look: what the guided setup (docs/setup-tools.md) finds of Allye in one tool, without a value of anybody else.
+// It changes nothing and opens no connection itself; it runs only the tool's own version and list commands.
+// Settings files can hold keys: nothing of them is printed but the fixed words, host names and versions below.
+//
+//   tool    <tool> --release <x.y.z> [--commit <sha>]    the tool, its Allye plugin and every connection named allye that counts here
+//   folder  <tool> --path <code folder>                  only the connections named allye that this folder brings
+//   <tool>: claude-code, codex, opencode, pi, omp
+//
+// One JSON object on stdout. Exit: 0 go on, 1 stop and show it, 2 wrong call.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { cli, matches, need, options, SHA, stat, usage } from "./running.mjs";
+
+const ADDRESS = "https://mcp.allye.app/mcp", V = "value";
+const TOOLS = ["claude-code", "codex", "opencode", "pi", "omp"];
+const RELEASE = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
+const HOME = homedir(), env = process.env;
+const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const own = (x, k) => (isObject(x) && Object.hasOwn(x, k) ? x[k] : undefined);
+const list = (x) => (Array.isArray(x) ? x : []);
+
+/** undefined: not there. null: there, but no plain JSON. */
+function json(file) {
+  if (!stat(file)) return undefined;
+  try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; }
+}
+function run(command, ...args) {
+  const r = spawnSync(command, args, { encoding: "utf8", timeout: 60_000, maxBuffer: 32 << 20, stdio: ["ignore", "pipe", "ignore"] });
+  return r.error?.code === "ENOENT" ? { missing: true } : { out: r.status === 0 ? r.stdout : null };
+}
+function runJson(...call) {
+  const r = run(...call);
+  if (r.missing) return undefined;
+  try { return JSON.parse(r.out); } catch { return null; }
+}
+
+// --- connections -----------------------------------------------------------------------
+
+// Fields that name no other server and no way to sign in. Any other field stops the setup; only known names are printed.
+const HARMLESS = ["type", "url", "enabled", "transport", "description", "timeout", "exposure", "toolExposure"];
+const KNOWN = ["headers", "http_headers", "env_http_headers", "http_headers_helper", "bearer_token_env_var", "headersHelper", "auth", "oauth", "command", "args", "env", "cwd", "disabled"];
+const REMOTE = [undefined, "http", "remote", "streamable_http", "streamable-http"];
+
+/** Is this entry exactly the connection to Allye? The reasons hold no value of the entry but the host. */
+function judge(tool, c) {
+  if (c === null || !isObject(c)) return ["cannot be read"];
+  const why = [];
+  if (c.url !== ADDRESS) {
+    let host = "no web address";
+    try { host = new URL(c.url).hostname || host; } catch { /* not an address */ }
+    why.push(`another address, at ${/^[a-z0-9.-]{1,100}$/.test(host) || host === "no web address" ? host : "an unusual host"}`);
+  }
+  if (!REMOTE.includes(c.type) || !REMOTE.includes(c.transport)) why.push("another kind of connection");
+  if (Object.hasOwn(c, "enabled") && c.enabled !== true) why.push("switched off");
+  const signedIn = tool === "omp" && isObject(c.auth) && c.auth.type === "oauth" && Object.keys(c.auth).every((k) => ["type", "credentialId"].includes(k)); // what OMP itself writes after a sign-in
+  const extra = Object.keys(c).filter((k) => !HARMLESS.includes(k) && !(k === "auth" && signedIn));
+  if (extra.length) why.push(`other settings: ${[...new Set(extra.map((k) => (KNOWN.includes(k) ? k : "one more")))].join(", ")}`);
+  return why;
+}
+
+/** The folder and all above it: the tools differ in how far up they look for project settings, so look everywhere. */
+function above(folder) {
+  const dirs = [resolve(folder)];
+  while (dirname(dirs[0]) !== dirs[0]) dirs.unshift(dirname(dirs[0]));
+  return dirs.reverse();
+}
+const claudeFile = () => join(env.CLAUDE_CONFIG_DIR || HOME, ".claude.json");
+const openCodeDir = () => join(isAbsolute(env.XDG_CONFIG_HOME ?? "") ? env.XDG_CONFIG_HOME : join(HOME, ".config"), "opencode");
+const piDir = () => env.PI_CODING_AGENT_DIR || join(HOME, ".pi/agent");
+
+/** Every entry named allye that the tool would read here, as [where, entry]. */
+function entries(tool, folder, withUser) {
+  const found = [], dirs = above(folder);
+  const add = (where, file, pick) => {
+    const j = json(file);
+    if (j === undefined) return;
+    if (!isObject(j)) { found.push([where, null]); return; }
+    for (const c of pick(j)) if (c !== undefined) found.push([where, c]);
+  };
+  const servers = (j) => [own(own(j, "mcpServers"), "allye")];
+  const openCode = (j) => { const m = own(j, "mcp"); return [own(m, "allye"), own(own(m, "servers"), "allye")]; };
+  if (tool === "claude-code") {
+    add("local settings of a folder", claudeFile(), (j) => dirs.flatMap((d) => servers(own(own(j, "projects"), d))));
+    for (const d of dirs) add("project file .mcp.json", join(d, ".mcp.json"), servers);
+    if (withUser) add("your settings", claudeFile(), servers);
+  }
+  if (tool === "opencode") {
+    for (const d of dirs) for (const f of ["opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"]) if (join(d, f) !== join(openCodeDir(), f)) add(`project file ${f}`, join(d, f), openCode);
+    if (withUser) for (const f of ["opencode.json", "opencode.jsonc"]) add(`your ${f}`, join(openCodeDir(), f), openCode);
+    if (withUser && env.OPENCODE_CONFIG) add("the file in OPENCODE_CONFIG", resolve(env.OPENCODE_CONFIG), openCode);
+  }
+  if (tool === "pi" || tool === "omp") {
+    for (const d of dirs) for (const f of tool === "pi" ? [".pi/mcp.json"] : [".omp/mcp.json", ".mcp.json"]) add(`project file ${f}`, join(d, f), servers);
+    if (withUser) add("your settings", tool === "pi" ? join(piDir(), "mcp.json") : join(HOME, ".omp/agent/mcp.json"), servers);
+  }
+  if (tool === "codex") {
+    for (const d of dirs) {
+      const file = join(d, ".codex/config.toml");
+      if (d === HOME || !stat(file)) continue;
+      let text = null;
+      try { text = readFileSync(file, "utf8"); } catch { /* cannot be read */ }
+      if (text === null || (/mcp_servers/.test(text) && /allye/i.test(text))) found.push(["project file .codex/config.toml", null]);
+    }
+    if (withUser) {
+      const all = runJson("codex", "mcp", "list", "--json");
+      if (!Array.isArray(all)) found.push(["your settings", null]);
+      else for (const x of all.filter((s) => own(s, "name") === "allye")) {
+        const t = Object.fromEntries(Object.entries(own(x, "transport") ?? {}).filter(([, v]) => v !== null)); // Codex lists unused fields as null
+        found.push(["your settings", { ...t, enabled: x.enabled }]);
+      }
+    }
+  }
+  return found;
+}
+function connection(tool, folder, withUser) {
+  const all = entries(tool, folder, withUser).map(([where, c]) => ({ where, why: judge(tool, c) })), wrong = all.filter((e) => e.why.length);
+  if (wrong.length) return { state: "stop", wrong };
+  return { state: all.length ? "ready" : "missing", ...(all.length && { where: [...new Set(all.map((e) => e.where))] }) };
+}
+
+// --- plugin ------------------------------------------------------------------------------
+
+const byVersion = (a, b) => { const [x, y] = [a, b].map((v) => v.split(".").map(Number)); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };
+const stop = (why) => ({ state: "stop", why });
+function against(release, version) {
+  if (!matches(RELEASE, version)) return stop("an Allye plugin without a plain version, or from another source");
+  const d = byVersion(version, release);
+  return { state: d < 0 ? "older" : d > 0 ? "newer" : "current", version };
+}
+const files = (dir, rel = "") => readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(dir, `${rel}${e.name}/`) : [`${rel}${e.name}`])).sort();
+const print = (dir) => { const h = createHash("sha256"); for (const f of files(dir)) h.update(`${f}\0`).update(readFileSync(join(dir, f))).update("\0"); return h.digest("hex"); };
+
+const PLUGIN = {
+  "claude-code"({ release, commit }) {
+    const installed = list(own(own(json(join(env.CLAUDE_CONFIG_DIR || join(HOME, ".claude"), "plugins/installed_plugins.json")), "plugins"), "allye@allye-marketplace"));
+    const listed = runJson("claude", "plugin", "list", "--json");
+    const all = listed === undefined ? installed.map((p) => ({ id: "allye@allye-marketplace", version: own(p, "version"), enabled: true })) : listed; // a desktop app without the command
+    if (!Array.isArray(all)) return stop("the list of plugins cannot be read");
+    const mine = all.filter((p) => /^allye@/.test(own(p, "id") ?? ""));
+    if (mine.some((p) => p.id !== "allye@allye-marketplace")) return stop("a plugin named allye from another marketplace");
+    const market = list(runJson("claude", "plugin", "marketplace", "list", "--json")).find((m) => own(m, "name") === "allye-marketplace");
+    if (market && !(market.source === "github" && market.repo === "allye-app/allye-plugin")) return stop("a marketplace named allye-marketplace from another source");
+    if (!mine.length) return { state: "missing" };
+    if (mine.some((p) => p.enabled !== true)) return stop("the Allye plugin is switched off");
+    const versions = mine.map((p) => against(release, p.version)), first = versions.find((v) => v.state !== "current") ?? versions[0];
+    if (first.state !== "current") return first;
+    const same = !!commit && installed.length > 0 && installed.every((p) => own(p, "gitCommitSha") === commit);
+    return { ...first, commit: same ? "same as the release" : "not verified" };
+  },
+  codex() {
+    if (env.CODEX_HOME && resolve(env.CODEX_HOME) !== join(HOME, ".codex")) return stop("CODEX_HOME names another folder than ~/.codex, which the install guide does not support");
+    const skill = join(HOME, ".codex/skills/bridge"), notes = join(HOME, ".codex/AGENTS.md"), release = join(import.meta.dirname, "../skills/bridge");
+    let text = "";
+    try { if (stat(notes)) text = readFileSync(notes, "utf8"); } catch { return stop("~/.codex/AGENTS.md cannot be read"); }
+    const count = (line) => text.split(/\r?\n/).filter((l) => l === line).length, begin = count("<!-- allye:begin -->"), end = count("<!-- allye:end -->");
+    if (begin !== end || begin > 1) return stop("the Allye marks in ~/.codex/AGENTS.md are not one pair");
+    if (!stat(skill)) return { state: begin ? "older" : "missing" };
+    let theirs = !stat(skill).isDirectory();
+    try { theirs ||= !/^name: bridge$/m.test(readFileSync(join(skill, "SKILL.md"), "utf8")); } catch { theirs = true; }
+    if (theirs) return stop("~/.codex/skills/bridge is not Allye's");
+    return { state: begin && print(skill) === print(release) ? "current" : "older" };
+  },
+  opencode({ release }) {
+    const specs = [];
+    for (const f of ["opencode.json", "opencode.jsonc"]) {
+      const j = json(join(openCodeDir(), f));
+      if (j === undefined) continue;
+      if (f === "opencode.jsonc") return stop("there is an opencode.jsonc, which this setup cannot change");
+      if (!isObject(j)) return stop("opencode.json cannot be read");
+      for (const key of ["plugin", "plugins"]) specs.push(...list(own(j, key)).map((p) => (Array.isArray(p) ? p[0] : own(p, "package") ?? p)).filter((s) => typeof s === "string" && /(^|[/:@])allye-(opencode|plugin)/.test(s)));
+    }
+    if (!specs.length) return { state: "missing" };
+    if (specs.length > 1) return stop("more than one Allye plugin entry");
+    return specs[0] === "allye-opencode" ? { state: "older" } : against(release, specs[0].match(/^allye-opencode@(.+)$/)?.[1]);
+  },
+  pi({ release }) {
+    const j = json(join(piDir(), "settings.json"));
+    if (j === undefined) return { state: "missing" };
+    if (!isObject(j)) return stop("the settings of Pi cannot be read");
+    const specs = list(j.packages).map((p) => own(p, "source") ?? p).filter((s) => typeof s === "string" && /allye-(pi|plugin)/.test(s));
+    if (!specs.length) return { state: "missing" };
+    if (specs.length > 1) return stop("more than one Allye package");
+    if (specs[0] === "npm:allye-pi") return { state: "older", source: specs[0] };
+    const m = specs[0].match(/^(?:npm:allye-pi@|git:github\.com\/allye-app\/allye-plugin@v)(\d+\.\d+\.\d+)$/);
+    return m ? { ...against(release, m[1]), source: specs[0] } : stop("an Allye package from another source");
+  },
+  omp({ release }) {
+    const j = runJson("omp", "plugin", "list", "--json");
+    if (!isObject(j) || !Array.isArray(j.npm)) return stop("the list of plugins cannot be read");
+    const mine = [...j.npm, ...list(j.marketplace)].filter((p) => /allye-(pi|plugin)/.test(`${own(p, "name") ?? ""} ${own(p, "id") ?? ""}`));
+    if (!mine.length) return { state: "missing" };
+    if (mine.length > 1 || mine[0].name !== "allye-pi") return stop("more than one Allye plugin, or one from another source");
+    return mine[0].enabled === false ? stop("the Allye plugin is switched off") : against(release, mine[0].version);
+  },
+};
+
+// --- the tool itself -----------------------------------------------------------------------
+
+const COMMAND = { "claude-code": "claude" };
+function version(tool) {
+  const r = run(COMMAND[tool] ?? tool, "--version"), v = r.out?.match(/(?:^|[^\d.])(\d+)\.(\d+)(?:\.\d+)?/);
+  if (r.missing) return tool === "claude-code" ? { state: "no-command" } : { state: "stop", why: `the command ${tool} is not found here` };
+  if (!v) return { state: "unknown" };
+  const [major, minor] = [+v[1], +v[2]], at = `${major}.${minor}`;
+  if (tool === "opencode" && major !== 1) return { state: "stop", version: at, why: "the Allye plugin runs only in OpenCode 1" };
+  if (tool === "pi" && major === 0 && minor < 99) return { state: "stop", version: at, why: "this setup needs Pi 0.99 or newer" };
+  return { state: "ok", version: at };
+}
+
+function toolName(args) {
+  if (!TOOLS.includes(args[0])) throw usage(`the tool is one of ${TOOLS.join(", ")}`);
+  return [args[0], args.slice(1)];
+}
+function look(args) {
+  const [name, rest] = toolName(args), o = options(rest, { release: V, commit: V });
+  need(o, "release");
+  if (!matches(RELEASE, o.release) || (o.commit !== undefined && !matches(SHA, o.commit))) throw usage("--release needs x.y.z and --commit a full commit id");
+  const found = { tool: version(name), plugin: PLUGIN[name](o), connection: connection(name, process.cwd(), true) };
+  if (name === "claude-code" && found.connection.state === "missing" && !["missing", "stop"].includes(found.plugin.state)) found.connection = { state: "ready", where: ["the plugin, as plugin:allye:allye"] };
+  return { ok: Object.values(found).every((x) => x.state !== "stop"), ...found };
+}
+function folder(args) {
+  const [name, rest] = toolName(args), o = options(rest, { path: V });
+  need(o, "path");
+  if (!isAbsolute(o.path) || !stat(o.path)?.isDirectory()) throw usage("--path must be the full path of a real folder");
+  const c = connection(name, realpathSync(o.path), false);
+  return { ok: c.state !== "stop", connection: c };
+}
+
+cli(import.meta.url, { tool: look, folder });
