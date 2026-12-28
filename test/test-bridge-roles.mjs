@@ -335,6 +335,11 @@ test("OpenCode: with both ids set, the new one wins only for the same field or k
     assert.deepEqual(Object.entries((await both({ permission: { bash: "deny" } }, { permission: now })).permission), [["*", action], ["bash", "deny"]]);
   assert.deepEqual(Object.entries((await both({ permission: { bash: "deny", edit: "deny" } }, { permission: { "*": "ask", bash: "allow" } })).permission),
     [["*", "ask"], ["bash", "allow"], ["edit", "deny"]], "the new value still wins for the same key");
+  for (const [old, now, want] of [
+    [{ "allye_*": "allow" }, { "*": "ask", allye_specs: "deny" }, [["*", "ask"], ["allye_*", "allow"], ["allye_specs", "deny"]]],
+    [{ allye_tasks: "deny" }, { "allye_*": "allow" }, [["allye_*", "allow"], ["allye_tasks", "deny"]]],
+    [{ "allye_*": "deny" }, { "*": "ask", allye_kb: "allow" }, [["*", "ask"], ["allye_*", "deny"], ["allye_kb", "allow"]]],
+  ]) assert.deepEqual(Object.entries((await both({ permission: old }, { permission: now })).permission), want, "new patterns, then the old rules, then the other new rules");
   assert.equal((await both({ steps: 7 }, { model: "p/new" })).steps, 7, "steps: undefined of the new entry is no choice");
   assert.equal((await both({ disable: true }, { model: "p/new" })).disable, true);
   assert.equal((await both({ disable: true }, { disable: false })).disable, false);

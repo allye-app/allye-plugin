@@ -51,9 +51,9 @@ function mergeFields(old: Fields, current: Fields): Fields {
   for (const key of ["permission", "tools", "options"]) {
     const [before, after] = [old[key], current[key]]
     if (!isFields(before) || !isFields(after)) continue
-    // The last matching rule wins: a new "*" goes before the old rules it would otherwise cancel.
-    const newFirst = Object.hasOwn(after, "*") && !Object.hasOwn(before, "*")
-    merged[key] = newFirst ? { ...after, ...before, ...after } : { ...before, ...after }
+    // The last matching rule wins: new patterns first, so they cancel no old rule; then the old keys; then the other new ones.
+    const patterns = Object.entries(after).filter(([name]) => name.includes("*") && !Object.hasOwn(before, name))
+    merged[key] = { ...Object.fromEntries(patterns), ...before, ...after }
   }
   return merged
 }

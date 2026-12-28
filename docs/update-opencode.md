@@ -143,7 +143,7 @@ if [ "$N" = "allye-opencode@$VERSION" ]; then echo "OK: configured pin is $N"; e
 
 It must print `OK: configured pin is allye-opencode@<VERSION>`: exactly one Allye plugin entry, equal to the `$VERSION` from Step 1. Earlier versions registered six Allye agents (Allye, Plan, Orchestrator, Build, Review, Deliver); they disappear after the update, replaced by the Bridge skill.
 
-Bridge has six subagents: `bridge-pathfinder`, `bridge-engineer`, `bridge-inspector`, `bridge-shield`, `bridge-archivist` and `bridge-scout`. Five of them had another id before: see [Renamed agents](#renamed-agents), and never offer to remove an entry under one of those five old ids, for it still counts.
+Bridge has six subagents: `bridge-pathfinder`, `bridge-engineer`, `bridge-inspector`, `bridge-shield`, `bridge-archivist` and `bridge-scout`. Five of them had another id before: see [Renamed agents](#renamed-agents), and never offer to remove an entry under one of those five old ids before its settings stand under the new id, for it still counts.
 
 Earlier releases removed six other subagents. The user's own entries for the removed ones have no effect on Bridge any more: `agent.bridge-armorer`, `agent.bridge-strategist`, `agent.bridge-dispatcher`, `agent.bridge-copilot`, `agent.bridge-medic` and `agent.bridge-optimizer` in `opencode.json`. The update leaves them as they are. If one is there, name it to the user and offer to remove it; for a model per role, see "Models per role" in the [install guide](install-opencode.md#models-per-role).
 
@@ -161,7 +161,7 @@ Five agent ids now follow the names Bridge shows: `bridge-architect` → `bridge
 - With entries under both ids, they are joined field by field, and `permission`, `tools` and `options` key by key. The new id wins only where both set the same field or key.
 - A rule in `permission.task` (for all agents or for one), the `agent` of a command and `default_agent` that name exactly an old id mean the new one. A task rule keeps its place, unless there is already one for the new id. Patterns such as `bridge-*` stay as written: check one that matched only an old id, such as `bridge-pi*`.
 
-Tell the user which old ids their config still names, and offer to rename them; it is not needed.
+Tell the user which old ids their config still names, and offer to rename them; it is not needed. Once an entry under the new id is written, remove the old one.
 
 **Claude Code: the user must rename them.** The plugin cannot carry these over, so an old id there matches nothing any more, without a message. The agents are `allye:bridge-<id>`; rename the id in:
 
