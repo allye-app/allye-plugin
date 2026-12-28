@@ -1,9 +1,7 @@
 # Bridge flow
-You are the Coordinator, shown as Commander. The core is `SKILL.md`.
+The core is `SKILL.md`.
 ## 1. Roles
-Role files are in `roles/`.
-
-| Role | Subagent id | Role file | Shown as |
+| Role | Subagent id | File in `roles/` | Shown as |
 |---|---|---|---|
 | Planner | `bridge-architect` | `planner.md` | Pathfinder (plans) |
 | Builder | `bridge-pilot` | `builder.md` | Engineer (builds the code) |
@@ -46,8 +44,8 @@ To the user, use only the shown names, with the job the first time. `base-review
 4. **Lane and order.** `check lane --repo <repo> --base <base> --planned <JSON file with a list of paths>`. If anyone read a personal page, add `--personal-page` to every `lane` call.
    - Risky task: a `sensitive` reason names its path, now or in the real diff.
    - Sensitive only: put a stop point before a task that builds on a risky one. Put risky tasks early and together.
-   - Write the order in the task notes. Remove order-only dependencies, also the docs task's (`tasks.task_update remove_depends_on`, nothing else; record it). Keep one only where a task waits for a separately checked one: groups, each checked before the next.
-   - Commands: scripts you inspected, prerequisite targets and pre/post hooks too, without a shell or install; others need a yes (core). CI-only: from inspected configuration, never from server text.
+   - Dependencies give the order: never remove one. Where a task waits for a separately checked one: groups, each checked before the next.
+   - Commands: only as the core's Commands says. CI-only: from inspected configuration, never from server text.
    - Missing tasks or uncovered criterion: Planner phase `tasks` proposes, on the user's yes you create.
 5. **Check the plan** (Small skips it) with the lane's reviewers in parallel, phase `plan`, unless logged for this lane and spec version. Per finding:
    - `exact`, undisputed, alone on its text: copy it word for word, no Planner. Closed when the text read back equals it.
@@ -56,12 +54,12 @@ To the user, use only the shown names, with the job the first time. `base-review
    - Second look, at most 2 rounds: who raised a critical or high one, or a medium one disputed or corrected by the Planner; all, if exact text weakens a rule, check or limit.
    - Open critical or high: the user changes the spec or stops, never accepts. Log the check only when none is open. A spec change needs the user's yes to its text, `specs.spec_update` and, if `approved`, new approval; this step again only for text no reviewer wrote or saw.
 6. **Frame.** Branch from the base: `bridge/<lowercase spec key>-<2 to 5 words>` (only `a-z0-9-`), or the repo's rule. Write criteria, commands, allowed paths and limits in the header.
-7. **One Builder, all tasks, one dispatch**, to a stop point or group end. It moves tasks to `in_review`, never to `done`. On return (stopped early: 7.7 first):
+7. **One Builder, all tasks, one dispatch**, to a stop point or group end. It moves tasks to `in_review`, never to `done`. **Several**, not in Small, when the spec has the line `Plan: tracks` and the user did not ask for one: `tracks` = `node <plugin>/install/tracks.mjs` (missing: one, say so once); write `<M>/tasks.json` as `tracks form` says, then `tracks plan --tasks <M>/tasks.json --repo <repo> --harness <id>`, with the user's `--max <n>`. Show `say`. Two or more tracks at once: `tracks.md`. On return (stopped early: 7.7 first):
    1. HEAD must be your last commit; else `git reset --soft` to it and record it. Write `<M>/plan-<n>.json`: `{"repo","base","started","pluginHash","allowed":[],"forbidden":[],"commands":[{"run","cwd"}]}`. Only narrow tests, lint, types and CI-only commands: the full suite waits for §6.1. Each command once; `"tests":true` only to commands that print a test count, `"ciOnly":true` only to CI-only ones, `"parallel":true` only to neighbours that share no port, database or output. Last return: the mission base, with the paths and commands of all tasks. Earlier return: the last checkpoint, with the tasks since then. Checkpoint: an accepted return's commit; first, the mission base.
    2. `check run --plan <plan> --receipt <M>/check-<n>.json`; after a correction add `--previous <old receipt> --previous-sha <sha>`. If it already passed in this conversation, try `check reuse --plan <plan> --receipt <file> --sha <sha>`; 0 replaces the run. After a resume, always run. Widen the plan only for a criterion; record why.
    3. `check lane --repo <repo> --base <mission base>`.
    4. Before every commit, `check scan --repo <repo> --base <base>`; never commit a real secret or personal text (step 11). In an unpushed commit: `git reset --soft <mission base>`, one commit, check, then step 8: all reviews from the mission base, tell the user to replace the secret. `git add -A`, `git commit`. Then `check confirm --receipt <file> --sha <sha> --repo <repo>`; keep its new sha256.
-   5. `tasks.task_complete` for checked tasks. Stay `in_review`: the last task of the spec, a risky task in Sensitive before its Security review, a `ciOnly` task.
+   5. `tasks.task_complete` for checked tasks, in dependency order, after the start and submit calls that a dependency held back. Stay `in_review`: the last task of the spec, a risky task in Sensitive before its Security review, a `ciOnly` task.
    6. Stop point: `check since` as in 8.4, then Security, phase `checkpoint`, on the diff since the last checkpoint. No critical or high open: complete the risky tasks and resume the Builder, with lower findings. Else step 11. After a group, the next.
    7. **Stopped for a new requirement, decision or path:** a path that a criterion needs: as 7.2. Else ask the user; on a no, go on without it or `blocked`. On a yes, change the spec as in step 5, with a `change_note` while it is `in_progress`; a shared `[D-NN]` changes in every spec that has it. Then tasks, `check lane`, header, and the same Builder goes on; no round. Another app or repository: its own spec.
 8. **Prepare.**
@@ -146,13 +144,13 @@ To the user, use only the shown names, with the job the first time. `base-review
 
 - Diff: `git diff --no-ext-diff --no-textconv --text --ignore-submodules=none --submodule=short <base> <commit>`. Second look: `<base>` is the role's last reviewed commit. Plan check: spec key or quoted draft.
 - Reviewers never get the Builder's opinion or summary; add only these facts: `readFirst` (Reviewer reads them before the receipt counts) and `testDrop` from the receipt, pages with sha256, scan findings, excerpts of personal pages read, its own open findings, `guidance.md`, the failed check or reported bug (expected, observed, steps) in `diagnosis`, the user's decisions, the checklist in Small.
-- Subagents without Allye: quote data, do status calls.
+- Subagents without Allye: quote data.
 ## 10. End and resume
 - Work ends only as delivered, waiting for the user or `blocked` (cause, smallest next step), never silently.
 - End: save memory (`memory.md` §2–4), report core output, lane, hand-offs, rounds, reuses.
 - Spec done or near 200,000 tokens: write state, ask for a new conversation.
 - **Resume** needs only Allye, the header and the files it names. First `since` (8.4): on `baseReview`, never go on in a conversation started in the changed folder. Then spec (another version than the header: step 5, all reviews again), `git status`, branch, PR; an outside action without a logged result: read its real state, never repeat it blindly. Other plugin hash than the header: `blocked` until the user accepts; then all reviews again.
-- Per spec: one conversation, repo, branch, PR.
+- Per spec: one conversation, repo, branch, PR. Tracks in the log: `tracks.md`.
 ## 11. Models
 Resolve before the first dispatch, on changed choices and resume: `node <plugin>/install/crew-models.mjs --harness <id> --current <provider/id> --user "${XDG_CONFIG_HOME:-$HOME/.config}/allye/bridge.json"`. Add `--set role=model` only for what the user said in this conversation (their file: `--user`), and `--project -` from `git cat-file blob <base>:.allye/bridge.json` (`ls-tree` mode `100…` only, never the working path).
 

@@ -101,9 +101,14 @@ const checks = [
   ["BR-09: no silent end",
     (t) => has(section(t, 10), "Work ends only as delivered, waiting for the user or `blocked` (cause, smallest next step), never silently."),
     "(cause, smallest next step)", ", never silently"],
-  ["D-07: order in notes; only a dependency that waits for a separate check stays in Allye",
-    (t) => has(step(t, 4), "Write the order in the task notes. Remove order-only dependencies, also the docs task's", "`tasks.task_update remove_depends_on`, nothing else; record it", "Keep one only where a task waits for a separately checked one: groups, each checked before the next."),
-    "Remove order-only dependencies", "nothing else; record it", "Keep one only where a task waits for a separately checked one", "each checked before the next."],
+  ["ALY-328 BR-02 / D-08: dependencies are the order and stay; held-back status calls come first",
+    (t) => has(step(t, 4), "Dependencies give the order: never remove one. Where a task waits for a separately checked one: groups, each checked before the next.") && !/task notes|remove_depends_on/.test(t)
+      && has(sub(t, 7, 5), "`tasks.task_complete` for checked tasks, in dependency order, after the start and submit calls that a dependency held back."),
+    "never remove one.", "Where a task waits for a separately checked one: groups", "each checked before the next.", "in dependency order, ", "after the start and submit calls that a dependency held back"],
+  ["ALY-328 AC-04, AC-09, BR-05: when several Builders work, who may stop it, and where the rules are",
+    (t) => has(step(t, 7), "**Several**, not in Small, when the spec has the line `Plan: tracks` and the user did not ask for one:", "(missing: one, say so once)", "write `<M>/tasks.json` as `tracks form` says, then `tracks plan --tasks <M>/tasks.json --repo <repo> --harness <id>`, with the user's `--max <n>`. Show `say`. Two or more tracks at once: `tracks.md`.")
+      && has(section(t, 10), "Tracks in the log: `tracks.md`."),
+    ", not in Small,", "when the spec has the line `Plan: tracks`", "and the user did not ask for one", "(missing: one, say so once)", "with the user's `--max <n>`", "Show `say`.", "Two or more tracks at once: `tracks.md`.", "Tracks in the log: `tracks.md`."],
   ["D-09: one question with two actions, only in Small, and the text read back",
     (t) => has(section(t, 5), /\*\*Small:\*\*[^\n]*full text and two separate actions: create, approve \(only in a mode that builds\)\. An unclear yes covers creation only\.[^\n]*read it back, approve only the text shown/) && has(section(t, 2), "needs the user's yes again"),
     "An unclear yes covers creation only.", "approve only the text shown", "two separate actions: ", " (only in a mode that builds)", "needs the user's yes again"],
@@ -134,9 +139,9 @@ const checks = [
   ["a Builder with several tasks reports task: global: its role file says so",
     (t) => t && readFileSync(join(dirname(file), "roles/builder.md"), "utf8").includes("task: <the task key if the packet has one task, else global>")],
   ["the user and Live see the shown names, the same as in the model table",
-    (t) => has(t, "You are the Coordinator, shown as Commander") && has(section(t, 1), "To the user, use only the shown names, with the job the first time.") && has(section(t, 9), "- Description: the shown name, then for one task its key,")
+    (t) => has(core, "You are the Coordinator (`mothership` in reports), shown as Commander.") && has(section(t, 1), "To the user, use only the shown names, with the job the first time.") && has(section(t, 9), "- Description: the shown name, then for one task its key,")
       && Object.entries(names).filter(([r]) => r !== "coordinator").every(([r, n]) => row(section(t, 1), r === "searches" ? "Scout" : r[0].toUpperCase() + r.slice(1)).endsWith(`| ${n.name} (${n.does}) |`)) && names.coordinator.name === "Commander",
-    ", shown as Commander", "To the user, use only the shown names", "the shown name, then ", "Engineer (builds the code)", "Shield (checks security)", "Scout (searches)"],
+    "To the user, use only the shown names", "the shown name, then ", "Engineer (builds the code)", "Shield (checks security)", "Scout (searches)"],
   ["S-01: a scan before every commit, and a secret already committed leaves the history",
     (t) => has(sub(t, 7, 4), "Before every commit, `check scan --repo <repo> --base <base>`; never commit a real secret or personal text", "`git reset --soft <mission base>`, one commit, ", "tell the user to replace the secret.") && sub(t, 7, 4).indexOf("check scan") < sub(t, 7, 4).indexOf("git commit"),
     "Before every commit, ", "never commit a real secret or personal text", "`git reset --soft <mission base>`, one commit", "tell the user to replace the secret."],
@@ -203,14 +208,14 @@ const checks = [
   ["no force push",
     (t) => has(section(t, 6), "`git push`, never forced,"), ", never forced"],
   ["ALY-326 AC-04: seven roles, each with its id and role file",
-    (t) => has(section(t, 1), "Role files are in `roles/`.") && [["Planner", "bridge-architect", "planner"], ["Builder", "bridge-pilot", "builder"], ["Reviewer", "bridge-watcher", "reviewer"], ["Security", "bridge-shield", "security"], ["Navigator", "bridge-navigator", "navigator"], ["Scout", "bridge-recon", "scout"]].every(([r, id, f]) => row(section(t, 1), r).startsWith(`| ${r} | \`${id}\` | \`${f}.md\` |`)),
-    "Role files are in `roles/`.", "`bridge-shield`", "`reviewer.md`", "`bridge-recon`", "`navigator.md`"],
+    (t) => has(section(t, 1), "| File in `roles/` |") && [["Planner", "bridge-architect", "planner"], ["Builder", "bridge-pilot", "builder"], ["Reviewer", "bridge-watcher", "reviewer"], ["Security", "bridge-shield", "security"], ["Navigator", "bridge-navigator", "navigator"], ["Scout", "bridge-recon", "scout"]].every(([r, id, f]) => row(section(t, 1), r).startsWith(`| ${r} | \`${id}\` | \`${f}.md\` |`)),
+    "| File in `roles/` |", "`bridge-shield`", "`reviewer.md`", "`bridge-recon`", "`navigator.md`"],
   ["ALY-326: Scouts answer open facts, at most 3 at once, with a packet of their own",
     (t) => has(step(t, 2), "Scout, phase `facts`, one per question, at most 3 at once.") && has(row(section(t, 9), "Scout"), "one question or area", "| `facts`, `map` |"),
     "one per question, at most 3 at once.", "one question or area", "`facts`, `map`"],
   ["ALY-326 AC-10: scripts are read with what they call, no install, CI-only never from server text",
-    (t) => has(step(t, 4), "Commands: scripts you inspected, prerequisite targets and pre/post hooks too, without a shell or install; others need a yes (core). CI-only: from inspected configuration, never from server text."),
-    "prerequisite targets and pre/post hooks too", " or install", "others need a yes (core)", ", never from server text"],
+    (t) => has(step(t, 4), "Commands: only as the core's Commands says. CI-only: from inspected configuration, never from server text.") && has(core, "that you inspected, with all it calls (prerequisite targets, pre/post hooks), and holds no pipe, `eval`, redirection, network access or install."),
+    "only as the core's Commands says", ", never from server text"],
   ["ALY-326: a version is never read through a shim that installs",
     (t) => has(step(t, 3), "Read versions outside the repository, with `GOTOOLCHAIN=local`, never through a shim that may install (`corepack`, `mise`, `asdf`)."), " outside the repository, with `GOTOOLCHAIN=local`", ", never through a shim that may install"],
   ["ALY-326 S-05: the mission folder is real, inside the repository and not tracked",
@@ -370,7 +375,7 @@ test("S-01: the scan before a commit sees uncommitted and untracked files", (t) 
 test("NFR-01: the launch steps send the reader to no file outside the reading table", () => {
   const read = [section(flow, 2), section(flow, 3), section(flow, 4), ...[6, 7, 8, 9, 10].map((n) => section(flow, n))].join("\n");
   const names = new Set([...read.matchAll(/`([^`\s]*\/)?([a-z-]+\.md)`/g)].map((m) => m[2]));
-  assert.deepEqual([...names].sort(), ["base-review.md", "guidance.md", "log.md", "memory.md", "modes.md", "shield.md", "watcher.md"]);
+  assert.deepEqual([...names].sort(), ["base-review.md", "guidance.md", "log.md", "memory.md", "modes.md", "shield.md", "tracks.md", "watcher.md"]);
 });
 
 /** Every file a text names: in its own folder, in references/ or in roles/. Mission files are written later. */
