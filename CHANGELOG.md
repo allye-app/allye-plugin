@@ -1,3 +1,17 @@
+# [3.5.0](https://github.com/allye-app/allye-plugin/compare/v3.4.1...v3.5.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **opencode:** a new pattern under the new id cancels no narrower old rule (ALY-359) ([14951eb](https://github.com/allye-app/allye-plugin/commit/14951ebebff0c0d00d263c6caf54d99b528df2a3))
+* **opencode:** a wildcard under the new id no longer overrides an old specific permission (ALY-359) ([cf1bbde](https://github.com/allye-app/allye-plugin/commit/cf1bbde716cd43de3a203e672cdd27ca310d6f5d))
+* **opencode:** keep narrower rules when both ids set permissions (ALY-359) ([dce8435](https://github.com/allye-app/allye-plugin/commit/dce84353d0f190813c88c51669df6262d6662311))
+
+
+### Features
+
+* **crew:** name the Bridge agent ids after the crew names users see (ALY-359) ([cee3134](https://github.com/allye-app/allye-plugin/commit/cee313449244d853fd994fc290f4745bb3bcc3b9))
+
 ## [3.4.1](https://github.com/allye-app/allye-plugin/compare/v3.4.0...v3.4.1) (2026-12-28)
 
 
