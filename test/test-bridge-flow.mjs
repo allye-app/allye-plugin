@@ -385,7 +385,7 @@ const worthChecks = [
     (t) => has(worth(t), "against the start of one more Engineer", "**Signs, provisional:**", "never use a number as a limit", "- Small: ", "- Large: ", "- One track holds nearly all the work", "or no clear sign: its own Engineer", "All small: one Engineer."),
     ", provisional:", "never use a number as a limit", ", or no clear sign", "- One track holds nearly all the work", "All small: one Engineer."],
   ["BR-05, AC-05: the user's words win, and no other text sets the number",
-    (t) => has(t, "\"One Engineer\" or \"at most 3\" holds for this mission", "\"As many as possible\" switches off only the judging below, for this mission: `Judging: off` in the header.", "The maximum, the harness, memory and lost places still hold", "· Judging: <on|off> ·") && has(worth(t), "Not when the user asked for one Engineer or for as many as possible", "it never sets the number"),
+    (t) => has(t, "\"One Engineer\" or \"at most 3\" (at the same time) holds for this mission", "\"As many as possible\" switches off only the judging below, for this mission: `Judging: off` in the header.", "The maximum, the harness, memory and lost places still hold", "· Judging: <on|off> ·") && has(worth(t), "Not when the user asked for one Engineer or for as many as possible", "it never sets the number"),
     "`Judging: off` in the header", "The maximum, the harness, memory and lost places still hold", "it never sets the number", "Not when the user asked for one Engineer or for as many as possible", " · Judging: <on|off>"],
   ["BR-06: no question, helper, check or command to judge",
     (t) => has(worth(t), "no question, no helper, no check, no command on file names from a task"), "no command on file names from a task", "no question, no helper"],
