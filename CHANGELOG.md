@@ -1,3 +1,21 @@
+# [3.1.0](https://github.com/allye-app/allye-plugin/compare/v3.0.1...v3.1.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **openbot:** check all tools first and offer to install Node.js ([8e0943b](https://github.com/allye-app/allye-plugin/commit/8e0943bd9aae2ed2dec9c2dac82eb751c8d347ac))
+* **openbot:** close the review and first-run findings ([2805bf6](https://github.com/allye-app/allye-plugin/commit/2805bf6e016aec130f1faacd84bd2e16b2d9cc48))
+* **openbot:** close the review findings of the Node.js install ([2069309](https://github.com/allye-app/allye-plugin/commit/2069309e30f1b1122ed5798f2e5edf048a97e33e))
+* **openbot:** compare the connections of each bot and name what is not compared ([315da8b](https://github.com/allye-app/allye-plugin/commit/315da8bbea3efc4c033fc2b864c8aa5cd16b6fd1))
+* **openbot:** follow what the first full setup run showed ([e99a583](https://github.com/allye-app/allye-plugin/commit/e99a58392c8fa1dc26b06ee5525474e8aa694cd5))
+* **openbot:** stopped or refused clones, links of other projects, clearer first answer ([da39803](https://github.com/allye-app/allye-plugin/commit/da39803abe7ff1b5fd18bef7c9cd766cd7c2a10f))
+
+
+### Features
+
+* **openbot:** set up one Commander per project, one thread per spec ([3e92c81](https://github.com/allye-app/allye-plugin/commit/3e92c81daaf93d670ddf17d61adfcab14ced7d13))
+* **openbot:** shorter setup with three answers, spec links and real spec status ([f705c2d](https://github.com/allye-app/allye-plugin/commit/f705c2de9cd594cc97791a470b6dea48b1e0afa3))
+
 ## [3.0.1](https://github.com/allye-app/allye-plugin/compare/v3.0.0...v3.0.1) (2026-12-27)
 
 
