@@ -1,3 +1,16 @@
+# [3.4.0](https://github.com/allye-app/allye-plugin/compare/v3.3.0...v3.4.0) (2026-12-28)
+
+
+### Bug Fixes
+
+* **bridge:** a lower number after the measurement is said and logged again; clearer words of the choice (ALY-330.2) ([e2a0133](https://github.com/allye-app/allye-plugin/commit/e2a0133ae9fdfab9134eaf392f86f6724e25e844))
+
+
+### Features
+
+* **bridge:** the Commander judges before each wave how many Engineers are worth it (ALY-330.2) ([95bc840](https://github.com/allye-app/allye-plugin/commit/95bc840d49bf51dd4dcc03db5e8d46c7b7bf8602))
+* **tracks:** put tracks of a wave together for one Engineer (ALY-330.1) ([050d61f](https://github.com/allye-app/allye-plugin/commit/050d61fe62573b0ec184501931bacc23eb1a272e))
+
 # [3.3.0](https://github.com/allye-app/allye-plugin/compare/v3.2.0...v3.3.0) (2026-12-28)
 
 
