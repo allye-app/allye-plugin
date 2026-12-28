@@ -181,6 +181,64 @@ test("plan: one Engineer gives one track per wave and one dispatch, and says why
   assert.match(s.plan(tasks, "--no-harness").places.note, /harness/);
 });
 
+// --- the choice before a wave (ALY-330): the script only applies it -----------
+
+const once = (r) => r.waves[0].tracks.flatMap((x) => x.tasks).sort();
+
+test("plan --together: all tiny, all large and mixed; every task stays in exactly one track", (t) => {
+  const s = spec(t), tasks = [task(1), task(2), task(3), task(4, { deps: [3] }), task(5), task(6, { deps: [1, 2] })];
+  const free = s.plan(tasks);
+  assert.deepEqual([shape(free), free.engineers, free.possible], [["1 | 2 | 3>4 | 5", "6"], 4, 4]);
+  const cases = [
+    [["all"], ["1>2>3>4>5", "6"], 1],
+    [[`${K(5)},${K(1)}`], ["1>5 | 2 | 3>4", "6"], 3],
+    [[`${K(2)},${K(4)}`], ["1 | 2>3>4 | 5", "6"], 3],
+    [[`${K(2)},${K(3)}`, `${K(5)},${K(1)}`], ["1>5 | 2>3>4", "6"], 2],
+  ];
+  for (const [choice, waves, engineers] of cases) {
+    const r = s.plan(tasks, ...choice.flatMap((c) => ["--together", c]));
+    assert.deepEqual([r.exit, shape(r), r.engineers, r.possible], [0, waves, engineers, 4], choice.join(" "));
+    assert.deepEqual(once(r), once(free));
+    assert.equal(r.waves[0].tracks.length, engineers);
+  }
+  const one = s.plan(tasks, "--together", "all");
+  assert.deepEqual([one.waves.map((w) => w.dispatch), one.one, one.waves[0].tracks[0].files], [[1, 1], null, ["f1.js", "f2.js", "f3.js", "f4.js", "f5.js"]]);
+  assert.equal(one.say[0], "1 Engineer builds ABC-1.1, then ABC-1.2, then ABC-1.3, then ABC-1.4, then ABC-1.5.");
+});
+
+test("plan --together: a maximum, the harness, memory and lost places stay the upper bound", (t) => {
+  const s = spec(t), pair = ["--together", `${K(1)},${K(4)}`];
+  const max = s.plan(four, "--max", "2", ...pair);
+  assert.deepEqual([shape(max), max.engineers, max.possible, max.waves[0].tracks.map((x) => x.waits)], [["1>4 | 2 | 3"], 2, 2, [undefined, undefined, "limit"]]);
+  const fits = s.plan(four, "--max", "3", ...pair);
+  assert.deepEqual([fits.engineers, fits.possible, fits.say.some((l) => /^Only/.test(l))], [3, 3, false]);
+  assert.equal(s.plan(four, "--harness", "openbot", "--lost", "1", ...pair).places.count, 3, "lost places count from the wave without the choice");
+  for (const args of [["--harness", "pi"], ["--one"], ["--max", "3", "--lost", "2"], ["--harness", "claude-code", "--need", "1000000000"]]) {
+    const { waves, engineers, possible, places } = s.plan(four, ...args, ...pair), plain = s.plan(four, ...args);
+    assert.deepEqual({ waves, engineers, possible, count: places.count }, { waves: plain.waves, engineers: 1, possible: 1, count: 1 }, args.join(" "));
+  }
+});
+
+test("plan --together: a wrong choice is refused with the reason and without a plan", (t) => {
+  const s = spec(t), tasks = [task(1), task(2, { deps: [1] }), task(3), task(4), task(5, { deps: [3, 4] })];
+  const bad = [
+    [[`${K(1)},${K(5)}`], /1\.5 is not in the first wave/], [[`${K(1)},${K(9)}`], /1\.9 is not in the first wave/],
+    [[`${K(1)},${K(3)}`, `${K(2)},${K(4)}`], /1\.2 is named more than once/], [[`${K(1)},${K(2)}`], /named more than once/], [[`${K(1)},${K(1)}`], /named more than once/],
+    [[K(1)], /only one track/], [["all", "all"], /stands alone/], [["all", `${K(1)},${K(3)}`], /stands alone/], [[`all,${K(1)}`], /not a task key/],
+    [[""], /not a task key/], [[`${K(1)},`], /"" is not a task key/], [["a\u001b[2J,b"], /"a\\u\{?0*1b\}?\[2J" is not a task key/i],
+  ];
+  for (const [choice, why] of bad) {
+    const r = s.plan(tasks, ...choice.flatMap((c) => ["--together", c]));
+    assert.deepEqual([r.exit, r.ok, r.waves, r.reasons?.[0].reason], [1, false, undefined, "together"], JSON.stringify(choice));
+    assert.match(r.reasons[0].say, why);
+  }
+  for (const [name, one] of [["a chain", [task(1), task(2, { deps: [1] })]], ["a sensitive task", [task(1, { risky: true }), task(2), task(3)]], ["nothing open", [task(1, { status: "done" })]]]) {
+    const r = s.plan(one, "--together", "all");
+    assert.deepEqual([r.exit, r.waves], [1, undefined], name);
+    assert.match(r.reasons[0].say, /no two tracks/);
+  }
+});
+
 test("plan: without a readable table of harnesses one Engineer builds", (t) => {
   const s = spec(t), bare = join(s.dir, "bare");
   for (const f of ["tracks", "running"]) put(join(bare, `install/${f}.mjs`), read(fileURLToPath(new URL(`../install/${f}.mjs`, import.meta.url))));
