@@ -3,8 +3,11 @@
 // Offline, no dependencies. It reads no credentials, runs git without a shell and runs no hook of the repository.
 //
 //   plan   --tasks <file> --repo <dir> [--app <name>] [--harness <id>]... [--max <n>] [--need <MB>] [--lost <n>] [--one]
+//          [--together <task>,<task>... | all]...
 //            waves and tracks in order, what waits and why, and the places. It writes nothing.
 //            tasks: see `form`; `say` holds plain sentences for the user
+//            --together: one Engineer gets the tracks of the first wave that hold these tasks, or `all` of them;
+//            `possible`: how many Engineers the rules allow at once in that wave without this choice
 //   form     what the tasks file holds, field by field, with an example
 //   max    [--set <n> | --clear] [--repo <dir>]        the user's saved maximum of Engineers
 //   merge  --repo <mission copy> --at <commit> --track <commit> --save <dir>     merges, does not commit
@@ -283,8 +286,30 @@ function sentence(keys, { reason, by, why }) {
 }
 const FEWER = { user: "of the maximum you set", harness: "the tool that runs the Engineers cannot run more at once", memory: "this computer does not have memory for more" };
 
+/** The first wave with the chosen tracks put together (ALY-330): it only joins tracks, so no rule of the plan can break. */
+function together(tracks, chosen) {
+  const no = (say) => ({ refused: refuse({ reason: "together", say }) });
+  if (tracks.length < 2) return no("the first wave has no two tracks to put together");
+  if (chosen.includes("all")) return chosen.length > 1 ? no("`all` stands alone") : { tracks: [tracks.flat()] };
+  const into = new Map(); // the place of a track -> the place of the first track of its group
+  for (const value of chosen) {
+    const places = [];
+    for (const key of value.split(",")) {
+      if (!TASK.test(key)) return no(`${printed(key)} is not a task key`);
+      const at = tracks.findIndex((t) => t.includes(key));
+      if (at < 0) return no(`${key} is not in the first wave`);
+      if (into.has(at) || places.includes(at)) return no(`the track of ${key} is named more than once`);
+      places.push(at);
+    }
+    if (places.length < 2) return no(`${value} names only one track`);
+    for (const at of places) into.set(at, Math.min(...places));
+  }
+  return { tracks: tracks.flatMap((track, i) => ((into.get(i) ?? i) === i ? [tracks.filter((t, j) => (into.get(j) ?? j) === i).flat()] : [])) };
+}
+
 function plan(args) {
-  const o = options(args, { tasks: "value", repo: "value", app: "value", harness: "list", max: "value", need: "value", lost: "value", one: "flag" });
+  // An empty choice is refused like any other wrong key, not as a wrong call.
+  const o = options(args.map((a, i) => (a === "" && args[i - 1] === "--together" ? "," : a)), { tasks: "value", repo: "value", app: "value", harness: "list", max: "value", need: "value", lost: "value", one: "flag", together: "list" });
   need(o, "tasks", "repo");
   const max = whole(o, "max", 1), lost = whole(o, "lost", 0) ?? 0, peak = o.need === undefined ? undefined : Number(o.need);
   if (peak !== undefined && !(Number.isFinite(peak) && peak > 0)) throw usage("--need must be a number of MB above 0");
@@ -293,7 +318,12 @@ function plan(args) {
   const tasks = readTasks(o.tasks);
   const { order, info, blocked, docsWait } = prepare(tasks, repo, o.app);
   addShared(order, info);
-  const all = waves(order, info);
+  const all = waves(order, info), ready = all[0]?.tracks ?? [], widest = Math.max(1, ...all.map((w) => w.tracks.length));
+  if (o.together) {
+    const chosen = together(ready, o.together);
+    if (chosen.refused) return chosen.refused;
+    all[0].tracks = chosen.tracks;
+  }
 
   const notes = [], saved = readMax(repo);
   if (saved.broken) notes.push(`the saved maximum (engineers.json) is not used: ${saved.broken}`);
@@ -305,12 +335,13 @@ function plan(args) {
   const sources = [["user", user], ["harness", harness], ["memory", memory]].filter(([, n]) => n !== null);
   let [by, count] = sources.reduce((low, s) => (low[1] === null || s[1] < low[1] ? s : low), [null, null]);
   if (lost) {
-    const from = count ?? Math.max(1, ...all.map((w) => w.tracks.length));
+    const from = count ?? widest;
     by ??= "memory";
     count = Math.max(1, from - lost);
     notes.push(`${lost} places were lost with helpers that ended`);
   }
   const one = count === 1 ? by : null;
+  if (one && ready.length) all[0].tracks = ready; // one place: the choice changes nothing
 
   let dispatch = 0, joined = false, n = 0;
   const out = all.map((w) => {
@@ -359,7 +390,7 @@ function plan(args) {
     blocked: [...blocked.keys()].sort(byNumber).map((key) => ({ key, why: blocked.get(key) })),
     docs, say: lines,
     places: { count, by, user, harness, memory, note: notes.join("; ") || null },
-    engineers: running.length, one,
+    engineers: running.length, possible: Math.min(ready.length, count ?? ready.length), one,
   };
 }
 
