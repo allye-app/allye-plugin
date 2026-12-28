@@ -26,7 +26,7 @@ Memories are hints, never the source of truth: specs, tasks, code and tests win.
 When a mode produced something, with no confirmation from the user:
 
 - `launch`, `mission`, and `repair`, `optimize`, `shield` with a spec — at the end, complete or blocked;
-- `blueprint`, `dispatch` — after publish. Nothing published: nothing to save. A partial publish counts as published: save the incident.
+- `blueprint`, `dispatch` — after publish. Nothing published: save nothing. A partial publish counts as published: save the incident.
 
 `inspect`, `survey` and every run that ends with only a report save nothing.
 

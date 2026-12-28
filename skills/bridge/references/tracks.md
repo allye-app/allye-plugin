@@ -4,6 +4,8 @@ Read only when `tracks plan` gives a wave of two or more tracks (flow §4 step 7
 
 A **track** is a list of tasks for one Engineer, in order. A **wave** is the tracks that run together. There is no fixed number of Engineers: 2, 4, 6 or more, as the tasks allow. Only the user's maximum, the harness and the available memory lower it.
 
+**Waves in order.** Waves with the same `dispatch` in the plan have one track each: they go to one Engineer in the mission copy, in one dispatch up to a stop point, as in flow §4 step 7. Only a wave of two or more tracks uses copies and this file. After each dispatch or wave is checked and committed: `tracks plan` again. In `tasks.json` every task that the log holds as joined, `replaced` or checked gets the status `done`, whatever Allye says, so nobody builds it again; Allye itself is not changed. Tasks in `blocked` are in no wave: stop at the end, name them with the reason and ask.
+
 `tracks` = `node <plugin>/install/tracks.mjs`, `running` = `node <plugin>/install/running.mjs`. `<W>`: your workspace; if your instructions name none, `running workspace --repo <repo> --key <KEY>` gives and makes it. `<repo>` is the mission copy: the checkout with the mission branch.
 
 ## The user's words
@@ -14,12 +16,12 @@ A **track** is a list of tasks for one Engineer, in order. A **wave** is the tra
 ## Before a wave
 
 1. **Claim** once per mission. Your standing instructions name `parallel.md`: the spec has its claim. Else `running claim --dir <W>/running --key <KEY> --branch <mission branch> --copy <copy of running workspace> --paths <file>`; that copy is never made. Refused: read `running list`; a claim whose pull request is merged or closed: `running release --dir <W>/running --key <that key> --id <its id>`, and claim again. Still refused, or no workspace: one Engineer, say why once.
-2. **Memory.** The highest `peakMb` in the receipts of this mission goes to `tracks plan` as `--need`. None yet: `check run` with `"measure":true` in the plan and the commands of the wave, or the nearest existing check of the same kind where files do not exist yet. It is a number, never a check. Do this while nothing else runs. Then `tracks plan` again: `places` holds for this wave.
+2. **Memory.** The highest `peakMb` in the receipts of this mission goes to `tracks plan` as `--need`. None yet: `check run` with `"measure":true` in the plan and the commands of the wave, or the nearest existing check of the same kind where files do not exist yet. It is a number, never a check. Do this while nothing else runs. Then `tracks plan` again, with `--lost <n>` when the header has lost places: `places` holds for this wave.
 3. **Commands.** Inspect each one. An Engineer may run only those that surely share no port, database, service, container name or output outside the copy. The others you run yourself, one track at a time. A check that needs a `.env` file: its task runs alone in the mission copy.
 4. **Copies**, one per track, all from the same commit, the last one of the mission branch: `running track --dir <W>/running --key <KEY> --id <id> --repo <repo> --branch <new name, such as <mission branch>-t<number>> --start <commit>`, log the track as `waiting`, then exactly its `make`. Never reuse a folder.
-5. **Packages.** One question for all copies of the wave, with command, folder, runtime, reason, source and the sha256 of lockfile, manifest, package settings and runtime pin. Compare these right before each install: a difference needs a new question. No answer or a no: one Engineer in the mission copy, without asking again. One install fails: that track is built after the wave by one Engineer in the mission copy. Never link or share package folders. `.env` files are never copied, linked or read.
+5. **Packages.** One question before the first wave for all copies of all planned waves, with command, folder, runtime, reason, source and the sha256 of lockfile, manifest, package settings and runtime pin. Compare these right before each install: a difference or a folder that was not listed needs a new question. Copies behind a task that changes dependencies are asked for only after that task is joined. No answer or a no: one Engineer in the mission copy, without asking again. One install fails: that track is built after the wave by one Engineer in the mission copy. Never link or share package folders. `.env` files are never copied, linked or read.
 6. `running shared --repo <repo> --branch <each branch of this mission>` before each install and before the wave. After the install and after the wave the hash must be the same, except for branches you made. Else join nothing, restore nothing, show it and ask.
-7. Read the tasks again: another status (except your own changes), dependency, file, note, `verify` or spec version means stop, compute the tracks again and follow flow §4 step 7.7.
+7. Read the tasks again, before every wave, every later start and every join, and compare them with `tasks.json` (its sha256 stands in the header): another status (except your own changes), dependency, file, note, `verify` or spec version means stop, compute the tracks again and follow flow §4 step 7.7.
 8. Every track is in the log (below), then `check hash --mission <M>`.
 
 ## Start
@@ -27,14 +29,14 @@ A **track** is a list of tasks for one Engineer, in order. A **wave** is the tra
 - All Engineers in one step, as many as `places` allows. The packet: flow §9 with this track's tasks, its copy as the repository, its branch and start commit, only its files as allowed paths, and which commands it may run. "Change nothing outside this copy, not through git either."
 - More tracks than places: the next one starts when a place gets free, from the same start commit. A refused start waits the same way. Nothing runs and a start is refused again: parallel work ends.
 - **A helper returns** or is lost: `check tree --repo <copy>`, keep the answer in this conversation; compare the mission hash, write state and time, start the next one, take the new hash. Write nothing else in `<M>` while a wave runs, and do not work in the mission copy.
-- Lost without a return, or a command ended by signal 9 or exit 137: count it as lack of memory. One place fewer for the rest of the mission, never under one; the same packet again in the same copy when a place is free. The disk is full: start nothing more, keep all copies, join what returned, say so.
+- Lost without a return, or a command ended by signal 9 or exit 137: count it as lack of memory. One place fewer for the rest of the mission, never under one (`Places: … (lost <n>)`, `--lost <n>` in every later plan); the same packet again in the same copy when a place is free. The disk is full: start nothing more, keep all copies, join what returned, say so.
 - Hand-offs: each track start and each track correction that one Engineer would not need raises the limit of the lane by one. A repeated start does not. Say the new limit.
 
 ## Join
 
 Only when no track of the wave waits or builds. Steps 1 and 2 for all tracks first; their failures go out as **one** correction round, each to its own Engineer in its own copy. Then steps 3 to 5, one track at a time, in the order of the script.
 
-1. Nothing runs in the track copy. HEAD is its start commit, and `check tree` gives what it gave at the return; after a resume without that value, tell the reviewers. Else stop, show the difference, ask.
+1. The tasks are unchanged (Before a wave, 7). Nothing runs in the track copy. HEAD is its start commit, and `check tree` gives what it gave at the return; after a resume without that value, tell the reviewers. Else stop, show the difference, ask.
 2. In the track copy: `check run` (base: its start commit; allowed: its files; its commands and those only you may run), `check lane`, `check scan`. Good: exit 0 or 3, a lane, no real secret or personal text; other scan findings go to the reviewers. An ignored file that the track made is listed; a check needs it: do not join. Then commit in the copy with `git -c core.hooksPath=/dev/null -c core.fsmonitor=false`, `check confirm`, log the commit.
    - **A path outside its files:** not joined yet. Decide it as in flow §4 step 7.7 and compare it with every other track. Yes: widen, record why, check again. Another track has or changed that path: parallel work ends. No: the same Engineer takes its own change back.
    - **A new `sensitive` reason:** parallel work ends; this track is joined last and in Sensitive gets its Security stop point before anything builds on it.
@@ -46,13 +48,13 @@ Only when no track of the wave waits or builds. Steps 1 and 2 for all tracks fir
 
 An Engineer that needs a file of another track stops. Join the others, then one Engineer finishes its track in the mission copy, as above. The next wave may start.
 
-After the last join: `tracks plan` again for the next wave, from the new commit. No wave crosses a stop point. All later corrections: one Engineer in the mission copy, all findings in one message. Full check, final reviews and gates are on the whole change, as in the flow.
+After the last join: `tracks plan` again for the next wave, from the new commit, with the joined tasks as `done`. No wave crosses a stop point. All later corrections: one Engineer in the mission copy, all findings in one message. Full check, final reviews and gates are on the whole change, as in the flow.
 
 A secret in a mission commit (flow 7.4 rewrites the commits): log joined tracks as `replaced` with the new commit. Never merge a track with an older start commit after that.
 
 ## Log
 
-In the header: `- Tracks: wave <n> · Maximum: <n|none> · Harness limit: <n|none> · peakMb: <n|unknown> · Places: <n> (lost <n>) · Claim: <id> · Workspace: <W> · Parallel: <on|ended>`, and a table:
+In the header: `- Tracks: wave <n> · Maximum: <n|none> · Harness limit: <n|none> · peakMb: <n|unknown> · Places: <n> (lost <n>) · Claim: <id> · Workspace: <W> · Parallel: <on|ended> · Tasks: <sha256 of tasks.json>`, and a table:
 
 | Track | Tasks | State | Copy | Branch | Start | Track commit | Receipt sha256 | Join commit |
 |---|---|---|---|---|---|---|---|---|
@@ -61,7 +63,7 @@ States: `waiting`, `building`, `returned`, `stopped`, `joined`, `replaced`. One 
 
 ## Resume
 
-First `running list`, the log, and for each track its copy and branch. Nothing joined is built again.
+First `running list`, the log, and for each track its copy and branch. Nothing joined is built again: before a new plan, joined and `replaced` tasks are `done` in `tasks.json`.
 
 - **Joined** only if its logged commit is an ancestor of the mission branch, **replaced** only if its logged checked commit is.
 - `join-start` without `joined`: `tracks where` with the two logged commits.

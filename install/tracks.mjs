@@ -12,6 +12,7 @@
 //   where  --repo <dir> --at <commit> --track <commit>    not-begun, open, open-changed, committed or other
 //   undo   --repo <dir> --at <commit> --track <commit> --save <dir> [--made <path>]...
 //            takes back exactly this merge; --made names each file a check changed or made: saved first
+//            it knows only a push that refs/remotes records: after any other push, ask
 // --save is created when it is missing and its parent is a real folder.
 //
 // One JSON object on stdout. Exit: 0 done, 1 refused, 2 wrong call.
@@ -42,7 +43,7 @@ function whole(o, name, least) {
 const FIELDS = {
   version: "Always 1; the file is {version, tasks}.",
   key: "The task key, such as ABC-1.2.",
-  status: `One of ${STATUS.join(", ")}; only done and cancelled count as finished.`,
+  status: `One of ${STATUS.join(", ")}; only done and cancelled are finished. Also done here: a task already joined or checked, whatever Allye says.`,
   dependsOn: "The keys of the tasks that must be finished before this one.",
   files: "The files and folders the task may change, from the root of the repository.",
   alone: 'The reason after "Runs alone:" in the notes of the task, or null.',
@@ -347,7 +348,7 @@ function plan(args) {
   }
   for (const g of groups.values()) lines.push(sentence(g.keys, g));
   if (count !== null && all.some((w) => w.tracks.length > count)) { // said once
-    const why = o.one ? "you asked for one" : FEWER[by];
+    const why = o.one ? "you asked for one" : by === "user" && saved.broken && max === undefined ? "your saved maximum cannot be read" : FEWER[by];
     lines.push(`Only ${engineers(count)} ${count === 1 ? "works" : "work"} at a time, because ${why}.`);
   }
   for (const [key, why] of [...blocked].sort((a, b) => byNumber(a[0], b[0]))) lines.push(`${key} cannot be planned: ${why.replace("it is in a dependency cycle", "it waits for itself through other tasks").replace(/^unknown dependency (.*)$/, "it waits for $1, which does not exist")}.`);
@@ -471,7 +472,9 @@ function state({ repo, at, track }) {
     if (!tree || !indexIs(repo, tree)) return other();
     return changed.length || made.length ? { state: "open-changed", changed, made } : { state: "open" };
   }
-  return parents(repo).join() === [at, track].join() && !mergeHead.length && !entries.length ? { state: "committed", commit: head } : other();
+  // An amended commit has the same parents: only the merged tree makes it ours.
+  const ours = parents(repo).join() === [at, track].join() && !mergeHead.length && !entries.length && git(repo, ["rev-parse", "HEAD^{tree}"]).trim() === mergedTree(repo, at, track);
+  return ours ? { state: "committed", commit: head } : other();
 }
 
 function where(args) {
@@ -611,7 +614,11 @@ function undo(args) {
   // What the merge removed comes back: an ignored file at such a place would be overwritten.
   const current = was === "committed" ? "HEAD" : git(repo, ["write-tree"]).trim();
   const way = inTheWay(repo, paths(repo, "A", current, at), new Set([...paths(repo, "D", current, at), ...(now.made ?? [])]));
+  // Something else, an ignored file too, may lie where a check moved a tracked file away.
+  if (files.length) way.push(...inTheWay(repo, now.changed, new Set(files)));
   if (way.length) return refuse({ reason: "in-the-way", paths: way });
+  const run = drivers(repo, now.changed ?? []);
+  if (run.length) return refuse({ reason: "driver", paths: run });
 
   let saved;
   if (files.length) {

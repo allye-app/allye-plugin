@@ -106,9 +106,9 @@ const checks = [
       && has(sub(t, 7, 5), "`tasks.task_complete` for checked tasks, in dependency order, after the start and submit calls that a dependency held back."),
     "never remove one.", "Where a task waits for a separately checked one: groups", "each checked before the next.", "in dependency order, ", "after the start and submit calls that a dependency held back"],
   ["ALY-328 AC-04, AC-09, BR-05: when several Builders work, who may stop it, and where the rules are",
-    (t) => has(step(t, 7), "**Several**, not in Small, when the spec has the line `Plan: tracks` and the user did not ask for one:", "(missing: one, say so once)", "write `<M>/tasks.json` as `tracks form` says, then `tracks plan --tasks <M>/tasks.json --repo <repo> --harness <id>`, with the user's `--max <n>`. Show `say`. Two or more tracks at once: `tracks.md`.")
+    (t) => has(step(t, 7), "**Several**, not in Small, when the spec has the line `Plan: tracks` and the user did not ask for one:", "(missing: one, say so once)", "write `<M>/tasks.json` as `tracks form` says, then `tracks plan --tasks <M>/tasks.json --repo <repo> --app <app> --harness <id>`, with the user's `--max <n>`. Show `say`. Two or more tracks at once: `tracks.md`.")
       && has(section(t, 10), "Tracks in the log: `tracks.md`."),
-    ", not in Small,", "when the spec has the line `Plan: tracks`", "and the user did not ask for one", "(missing: one, say so once)", "with the user's `--max <n>`", "Show `say`.", "Two or more tracks at once: `tracks.md`.", "Tracks in the log: `tracks.md`."],
+    ", not in Small,", "when the spec has the line `Plan: tracks`", "and the user did not ask for one", "(missing: one, say so once)", "--app <app> ", "with the user's `--max <n>`", "Show `say`.", "Two or more tracks at once: `tracks.md`.", "Tracks in the log: `tracks.md`."],
   ["D-09: one question with two actions, only in Small, and the text read back",
     (t) => has(section(t, 5), /\*\*Small:\*\*[^\n]*full text and two separate actions: create, approve \(only in a mode that builds\)\. An unclear yes covers creation only\.[^\n]*read it back, approve only the text shown/) && has(section(t, 2), "needs the user's yes again"),
     "An unclear yes covers creation only.", "approve only the text shown", "two separate actions: ", " (only in a mode that builds)", "needs the user's yes again"],

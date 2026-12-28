@@ -560,3 +560,41 @@ test("commit: needs a message and an open merge", (t) => {
   assert.equal(r.go("commit").exit, 2);
   assert.equal(r.go("nothing").exit, 2);
 });
+
+test("undo: an ignored file that lies where a check moved a tracked file away is never lost", (t) => {
+  for (const [name, change, place] of [
+    ["a folder in the place of a file", (r) => { unlinkSync(join(r.dir, "a.txt")); put(join(r.dir, "a.txt/user.log"), "mine\n"); }, "a.txt/user.log"],
+    ["an ignored file in the place of a folder", (r) => { rmSync(join(r.dir, "x.log"), { recursive: true }); put(join(r.dir, "x.log"), "mine\n"); }, "x.log"],
+  ]) {
+    const r = pair(t, { "a.txt": "A\n", "n.txt": "n\n" }, { "mine.txt": "m\n" });
+    if (place === "x.log") { r.git("checkout", "-q", "track"); put(join(r.dir, "x.log/f"), "f\n"); r.git("add", "-f", "x.log/f"); r.git("commit", "-qm", "f"); r.track = r.git("rev-parse", "HEAD"); r.git("checkout", "-q", "main"); }
+    const go = (cmd, ...more) => cli(r.config, cmd, "--repo", r.dir, "--at", r.at, "--track", r.track, ...more);
+    assert.equal(go("merge", "--save", r.save).state, "open", name);
+    change(r);
+    const now = go("where");
+    const u = go("undo", "--save", r.save, ...[...(now.changed ?? []), ...(now.made ?? [])].flatMap((p) => ["--made", p]));
+    assert.deepEqual([u.exit, u.reasons[0].reason], [1, "in-the-way"], `${name}: ${JSON.stringify(u)}`);
+    assert.equal(read(join(r.dir, place)), "mine\n", name);
+  }
+});
+
+test("where and undo: an amended join commit is not ours", (t) => {
+  const r = pair(t);
+  r.merge(); r.join();
+  put(join(r.dir, "user.txt"), "mine\n"); r.git("add", "-A"); r.git("commit", "-q", "--amend", "--no-edit");
+  const head = r.git("rev-parse", "HEAD");
+  assert.equal(r.where().state, "other");
+  assert.deepEqual([r.undo().exit, r.git("rev-parse", "HEAD"), read(join(r.dir, "user.txt"))], [1, head, "mine\n"]);
+});
+
+test("plan: a saved maximum that cannot be read is told as that, and a joined task is not planned again", (t) => {
+  const s = spec(t), file = join(s.config, "allye/engineers.json"), two = [task(1), task(2)];
+  put(file, "broken");
+  assert.match(s.plan(two).say.join(" "), /only 1 Engineer.*your saved maximum cannot be read/i);
+  assert.match(s.plan(two, "--max", "1").say.join(" "), /maximum you set/);
+  unlinkSync(file);
+  // Task 1 waits for CI in Allye; the mission joined it, so the file says done.
+  const next = [{ ...task(1), status: "done" }, task(2, { deps: [1] }), task(3)];
+  assert.deepEqual(shape(s.plan(next)), ["2 | 3"]);
+  assert.match(cli(s.config, "form").fields.status, /already joined or checked, whatever Allye says/);
+});
