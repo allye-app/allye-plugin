@@ -49,7 +49,7 @@ allye_tools; unset -f allye_tools
    - **Node.js:** what "Install Node.js" point 2 says;
    - **Allye:** connect this server to `https://mcp.allye.app/mcp`. **Every bot of this OpenBot server gets this access**; the user can limit it in Marketplace, Apps. A Sign in card follows.
 
-   Answers: "Yes, do this" (recommended) and "No, stop". **The yes covers exactly the things shown, nothing else.** The user wants only one of them: do that one, say what will not work and stop there. A no: stop; nothing has changed.
+   Answers: "Yes, do this" (recommended) and "No, stop". **The yes covers exactly the things shown, nothing else.** Only Node.js: install it, say what will not work and stop. Only Allye while Node.js is missing: change nothing, for the setup needs Node.js to record it, and stop. A no: stop; nothing has changed.
 5. Install Node.js now. Connect Allye in Step 2 by the same yes; do not ask again. An install that fails: stop and do not connect.
 
 ### Install Node.js
@@ -73,7 +73,7 @@ allye_node_look() {
 allye_node_look; unset -f allye_node_look
 ```
 
-2. The question shows the version (Node.js 26, a long-term support version), the source, the folder and the three commands, and says: no admin rights are needed; every bot of this computer can use it; the file is compared with the checksum that nodejs.org publishes, which comes from the same site and is no signature; nothing updates it by itself. **Only a yes to exactly this installs it.** No second question.
+2. The question shows the version (Node.js 26, a long-term support version), the source, the folder, the checksum (`NODE_SHA`) and the three commands, and says: no admin rights are needed; every bot of this computer can use it; the file is compared with the checksum that nodejs.org publishes, which comes from the same site and is no signature; nothing updates it by itself. **Only a yes to exactly this installs it.** No second question.
 3. After the yes set the three printed values and run:
 
 ```bash

@@ -349,7 +349,10 @@ function inspect(args) {
   need(o, "repo");
   const repo = realFolder(o.repo, "--repo"), found = { agents: [], hooks: [], mcp: [], submodules: [] };
   try { if (realpathSync(git(repo, ["rev-parse", "--show-toplevel"]).trimEnd()) !== realpathSync(repo)) throw new Error(); } catch { throw usage("--repo must be the top folder of a repository"); }
-  for (const path of new Set(git(repo, ["ls-files", "-z"]).split("\0").filter(Boolean))) {
+  // A stopped clone has no finished file list, so an empty answer would only look clean.
+  const paths = new Set(git(repo, ["ls-files", "-z"]).split("\0").filter(Boolean));
+  if (!git(repo, ["rev-parse", "--verify", "-q", "HEAD"], [0, 1]).trim() || stat(resolve(repo, git(repo, ["rev-parse", "--git-path", "index.lock"]).trimEnd())) || !paths.size) return refuse({ reason: "incomplete" });
+  for (const path of paths) {
     const kind = LOADED.find(([, re]) => re.test(path))?.[0];
     if (kind) found[kind].push(path);
     if (/(^|\/)package\.json$/.test(path) && stat(join(repo, path))?.isFile()) {

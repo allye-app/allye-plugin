@@ -277,12 +277,23 @@ test("match: finds the local folder of a repository in every address form, witho
   assert.doesNotMatch(r.out, /hunter2|ann/);
 });
 
+test("inspect: a stopped clone or an empty repository is refused, never clean", (t) => {
+  const dir = temp(t), sh = (...a) => spawnSync("git", ["-C", dir, "-c", "user.name=a", "-c", "user.email=a@shop.internal", ...a]), look = () => run("inspect", "--repo", dir);
+  const incomplete = () => { const r = look(); assert.equal(r.exit, 1); assert.match(r.out, /"incomplete"/); };
+  sh("init", "-q"); incomplete();
+  writeFileSync(join(dir, "CLAUDE.md"), "x"); incomplete();
+  sh("add", "."); sh("commit", "-qm", "a"); assert.equal(look().exit, 0);
+  writeFileSync(join(dir, ".git", "index.lock"), ""); incomplete();
+  rmSync(join(dir, ".git", "index.lock")); rmSync(join(dir, ".git", "index")); incomplete();
+});
+
 test("inspect: lists agent settings, hooks and MCP files of a clone by path, never their text", (t) => {
   const dir = temp(t);
   git(dir, "init", "-q");
   for (const f of ["CLAUDE.md", "docs/AGENTS.md", ".claude/settings.json", ".mcp.json", ".cursor/rules/a.mdc", ".husky/pre-commit", ".vscode/tasks.json", ".gitmodules", "src/index.js", "README.md"]) put(join(dir, f), "hunter2");
   put(join(dir, "package.json"), { scripts: { postinstall: "hunter2" } });
   git(dir, "add", "-A");
+  git(dir, "-c", "user.name=a", "-c", "user.email=a@shop.internal", "commit", "-qm", "a");
   put(join(dir, ".git/hooks/post-checkout"), "hunter2");
   const r = run("inspect", "--repo", dir);
   assert.equal(r.exit, 0);

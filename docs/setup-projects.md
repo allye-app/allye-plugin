@@ -36,9 +36,10 @@ The address is exactly `https://mcp.allye.app/mcp`.
    - `setup address --in <file> --into <folder>` checks the address; `<folder>` is where the other repositories lie, else `~/Projects`. It takes only `https://` and SSH, and refuses an address with a password or token, a leading `-`, control characters or another transport. It also refuses an example address, which cannot work. Refused: "no code folder" with the reason in the final list, no question; never print the address, never repair it yourself.
    - The final list shows host, owner, repository and target folder of **each clone on its own line**. **The yes to the list covers exactly these clones.** The target is always a new folder; it is `taken`: ask.
    - **After that yes, before anything else is created:** write each target into `<S>/clones.json` as `new`. Run exactly the list in `clone`, word for word: the address stands after `--`, and submodules are not fetched. Never type a sign-in for git; if it needs one, the user does it outside the chat. It fails: stop and ask whether to go on without that code folder or to try again after the user has given access.
-   - `setup inspect --repo <target>` lists agent settings, hooks and MCP files. It lists nothing: mark the clone `checked`. **It lists something: stop, show it and ask. Nobody works in that folder before the user accepts it**; the yes to the final list does not cover this. Accepted: `checked`. Not accepted: leave the folder where it is, use it for nothing and say so.
-   - A folder that stands in `<S>/clones.json` as `new` comes from a stopped run: inspect it first, also when `match` finds it.
-5. Record the folders: the call of step 2 with one `--folder <path>` each.
+   - `setup inspect --repo <target>` lists agent settings, hooks and MCP files. It answers `ok` and lists nothing: mark the clone `checked`. It is refused (`incomplete`: a stopped download or an empty repository) or fails: never `checked`; say so and ask. **It lists something: stop, show it and ask. Nobody works in that folder before the user accepts it**; the yes to the final list does not cover this. Accepted: `checked`. Not accepted: write `refused`, leave the folder where it is, use it for nothing and say so.
+   - After `checked`, record the folders of that project again as in point 5, now with this one. A folder that is not cloned or not `checked` is never recorded.
+   - **Folders of an earlier run:** run `inspect` on every folder that `match` finds and that is not `checked` in `<S>/clones.json`, also when that file is gone or cannot be read, and show what it finds in the final list. A folder that stands there as `new` or `refused`: ask separately before you use it.
+5. Record the folders that are there: the call of step 2 with one `--folder <path>` each.
 6. **Look now for the programs that a build will need later.** Per folder read only the names and version lines of the files at its top, such as `package.json`, lockfiles, `.nvmrc`, `.tool-versions`, `pyproject.toml`, `go.mod`, `Cargo.toml` or a `Dockerfile`: which language, version and package manager? Check only known program names, never a name or path taken from a file: `command -v <name>`, then its version, always run in `<S>`, never in a repository folder. A version call that would download something: do not run it and write "version not checked". Run nothing of the repository and install nothing. Read no `.env` file. For a clone do this once it is there, and name what is missing in the report of step 7.
 
 ## 4. Choose the models
@@ -66,7 +67,7 @@ A name is taken: choose another one and show it here. Never take over the existi
 
 ## 6. Create
 
-First the clones of the list, as in step 3. Then repeat until `setup next --file <R>` answers `none`:
+First the clones of the list, as in step 3, each inspected and recorded. Then repeat until `setup next --file <R>` answers `none`:
 
 1. `next` names one step. `look`: an earlier run stopped in the middle, so compare first (point 2) and ask when something is unclear.
 2. **Right before each creation read the live list again** and run `setup record check --file <R> --live <file>`, with `{"items": [{"type", "id", "name", "description"}]}` of only the items that matter: every bot whose description holds an Allye setup marker, and each bot, skill, section and connection with a planned or recorded name or id. A planned name that another item has is taken: go back to the final list. The types are `commander` for every bot or agent, `skill`, `section` and `connection`. The id of a connection is its name; `description` is needed only for bots, at least its first 200 characters.
@@ -83,7 +84,7 @@ Check each Commander for five things: skill, project, folders, model, and instru
 
 ## 8. Run it again
 
-- **The same version, a stopped setup or a new project:** same steps; `next` finds the first missing one. It answers `none`: all is set up, so ask only whether to add a project.
+- **The same version, a stopped setup or a new project:** same steps; `next` finds the first missing one, and `<S>/clones.json` names clones that were not looked at yet. It answers `none`: all is set up, so ask only whether to add a project.
 - **A newer version:** `setup record release` with the new version, commit and package hash. An older version, or the same version with another commit or package, is refused: stop and show both. The final list shows what will be updated.
 - Update only items of the record that `check` calls `matches`. `missing`: ask whether to create it again; after a yes `record forget` with its id, then the normal step.
 - A record that cannot be read, or none although a bot carries a marker: change nothing and ask.
