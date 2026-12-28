@@ -106,9 +106,9 @@ const checks = [
       && has(sub(t, 7, 5), "`tasks.task_complete` for checked tasks, in dependency order, after the start and submit calls that a dependency held back."),
     "never remove one.", "Where a task waits for a separately checked one: groups", "each checked before the next.", "in dependency order, ", "after the start and submit calls that a dependency held back"],
   ["ALY-328 AC-04, AC-09, BR-05: when several Builders work, who may stop it, and where the rules are",
-    (t) => has(step(t, 7), "**Several**, not in Small, when the spec has the line `Plan: tracks` and the user did not ask for one:", "(missing: one, say so once)", "write `<M>/tasks.json` as `tracks form` says, then `tracks plan --tasks <M>/tasks.json --repo <repo> --app <app> --harness <id>`, with the user's `--max <n>`. Show `say`. Two or more tracks at once: `tracks.md`.")
+    (t) => has(step(t, 7), "**Several**, not in Small, when the spec has the line `Plan: tracks` and the user did not ask for one:", "(missing: one, say so once)", "write `<M>/tasks.json` as `tracks form` says, then `tracks plan --tasks <M>/tasks.json --repo <repo> --app <app> --harness <id>`, with the user's `--max <n>`. Two tracks or more: `tracks.md` first. Show `say`.")
       && has(section(t, 10), "Tracks in the log: `tracks.md`."),
-    ", not in Small,", "when the spec has the line `Plan: tracks`", "and the user did not ask for one", "(missing: one, say so once)", "--app <app> ", "with the user's `--max <n>`", "Show `say`.", "Two or more tracks at once: `tracks.md`.", "Tracks in the log: `tracks.md`."],
+    ", not in Small,", "when the spec has the line `Plan: tracks`", "and the user did not ask for one", "(missing: one, say so once)", "--app <app> ", "with the user's `--max <n>`", " first. Show `say`.", "Two tracks or more: `tracks.md` first.", "Tracks in the log: `tracks.md`."],
   ["D-09: one question with two actions, only in Small, and the text read back",
     (t) => has(section(t, 5), /\*\*Small:\*\*[^\n]*full text and two separate actions: create, approve \(only in a mode that builds\)\. An unclear yes covers creation only\.[^\n]*read it back, approve only the text shown/) && has(section(t, 2), "needs the user's yes again"),
     "An unclear yes covers creation only.", "approve only the text shown", "two separate actions: ", " (only in a mode that builds)", "needs the user's yes again"],
@@ -370,6 +370,49 @@ test("S-01: the scan before a commit sees uncommitted and untracked files", (t) 
   const r = spawnSync(process.execPath, [join(root, "install/bridge-check.mjs"), "scan", "--repo", repo, "--base", "HEAD"], { encoding: "utf8" });
   assert.equal(r.status, 1, r.stderr);
   for (const name of ["a.txt", "new.txt"]) assert.match(r.stdout, new RegExp(`^${name}:1:`, "m"));
+});
+
+// --- tracks.md: how many Engineers are worth it (ALY-330) ---------------------
+
+const tracksText = readFileSync(join(root, REFS, "tracks.md"), "utf8");
+const worth = (t) => t.match(/^## How many Engineers are worth it\n[\s\S]*?(?=^## )/m)?.[0] ?? "";
+const before = (t, a, b) => t.indexOf(a) >= 0 && t.indexOf(a) < t.indexOf(b);
+const worthChecks = [
+  ["BR-01, BR-02, AC-01: the script is the bound; judged before each wave and before anything is prepared",
+    (t) => has(worth(t), "`tracks plan` gives the upper bound. Several Engineers are the default, and nothing here changes which tasks may run together, a check, a review, a stop point or an approval.", "Judge right before each wave of two or more tracks, before anything of it is prepared: copies, memory, packages.") && before(t, "## How many Engineers are worth it", "## Before a wave"),
+    "Several Engineers are the default, ", "a check, a review, a stop point or an approval", ", before anything of it is prepared"],
+  ["BR-03, BR-04, D-02: weighed against a start, provisional signs, no number, in doubt its own Engineer",
+    (t) => has(worth(t), "against the start of one more Engineer", "**Signs, provisional:**", "never use a number as a limit", "- Small: ", "- Large: ", "- One track holds nearly all the work", "or no clear sign: its own Engineer", "All small: one Engineer."),
+    ", provisional:", "never use a number as a limit", ", or no clear sign", "- One track holds nearly all the work", "All small: one Engineer."],
+  ["BR-05, AC-05: the user's words win, and no other text sets the number",
+    (t) => has(t, "\"One Engineer\" or \"at most 3\" holds for this mission", "\"As many as possible\" switches off only the judging below, for this mission: `Judging: off` in the header.", "The maximum, the harness, memory and lost places still hold", "· Judging: <on|off> ·") && has(worth(t), "Not when the user asked for one Engineer or for as many as possible", "it never sets the number"),
+    "`Judging: off` in the header", "The maximum, the harness, memory and lost places still hold", "it never sets the number", "Not when the user asked for one Engineer or for as many as possible", " · Judging: <on|off>"],
+  ["BR-06: no question, helper, check or command to judge",
+    (t) => has(worth(t), "no question, no helper, no check, no command on file names from a task"), "no command on file names from a task", "no question, no helper"],
+  ["D-03, AC-07: the script applies the choice, and nothing regroups a wave that started",
+    (t) => has(worth(t), "`--together <task>,<task>`", "`--together all`", "Copy the keys only from the tracks just printed", "Repeat the same options in every later plan until the first track of the wave starts.", "nothing regroups them", "The next wave starts without options.") && has(t, "Then `tracks plan` again with the options of the choice, and with `--lost <n>`"),
+    "Copy the keys only from the tracks just printed", "Repeat the same options in every later plan", "nothing regroups them", "The next wave starts without options.", " with the options of the choice, and"],
+  ["AC-04: one plain line with the reason, never the larger number first",
+    (t) => has(worth(t), "in one plain line with the reason", "Never announce the larger number first.") && has(t, "After the choice below, say once"), "in one plain line with the reason", "Never announce the larger number first.", "After the choice below, "],
+  ["AC-06: logged before the wave, with what a later comparison needs",
+    (t) => has(worth(t), "before anything of the wave is prepared or dispatched, also for one Engineer", "`Choice wave <n> · tracks <n> · possible <n> · places <n|none> · Engineers <n> · together <options|none> · <reason>`", "no text copied from tasks, spec or files", "or `tokens not shown`", "from the first start to the last checked commit") && has(t, "write state, time and tokens, start the next one"),
+    ", also for one Engineer", " · possible <n>", " · Engineers <n>", " · together <options|none>", "no text copied from tasks, spec or files", "or `tokens not shown`", "from the first start to the last checked commit", ", time and tokens"],
+  ["AC-07: a resumed mission keeps the choice",
+    (t) => has(t.split("## Resume")[1], "A wave with a `Choice` line that is not finished keeps it, also for tracks that are not in the table yet", "One Engineer goes on in the mission copy.", "or when the tasks changed and nothing of the wave has started"), "also for tracks that are not in the table yet", "One Engineer goes on in the mission copy.", " and nothing of the wave has started"],
+  ["BR-02: one package question covers later choices", (t) => has(t, "One question before the first wave that uses copies, for the copies of its chosen tracks and of all possible tracks of the later waves", "A later choice with fewer copies needs no new question."), "A later choice with fewer copies needs no new question.", "and of all possible tracks of the later waves"],
+  ["after `Parallel: ended` nothing is judged", (t) => has(worth(t), "After `Parallel: ended` nothing is judged: one Engineer builds the rest"), "After `Parallel: ended` nothing is judged"],
+];
+for (const [name, holds, ...parts] of worthChecks) test(`tracks.md, ${name}`, () => {
+  assert.ok(holds(tracksText));
+  for (const part of parts) {
+    assert.ok(tracksText.includes(part), part);
+    assert.ok(!holds(tracksText.replace(part, "")), `still holds without: ${part}`);
+  }
+});
+
+test("AC-08: only a plan with two tracks leads to the choice", () => {
+  assert.match(tracksText, /^Read only when `tracks plan` gives a wave of two or more tracks/m);
+  assert.doesNotMatch(`${flow}\n${core}`, /worth it|--together/);
 });
 
 test("NFR-01: the launch steps send the reader to no file outside the reading table", () => {

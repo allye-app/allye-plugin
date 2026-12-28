@@ -67,3 +67,20 @@ What this says:
 - This is one run of each kind. It is evidence, not a promise.
 
 **Larger tasks, from the build of this feature itself.** Three independent tasks were built at the same time by three Engineers. They took 10, 5 and 2 minutes: the wave was over after 10 minutes, where one Engineer would have needed about 18. There was no run with one Engineer to compare with, so this is a sum, not a measurement.
+
+## Is one more Engineer worth it? (2026-12-28)
+
+Since ALY-330 the Commander judges right before each group how many of the possible Engineers it uses. The script only applies the choice, and tests prove that. The judgement itself is made by a model. To see it once, a fresh helper (Opus 5.6) got only the rule and six invented groups of tasks, without the expected answers.
+
+| Invented group | Possible | Chosen | Reason given |
+|---|---|---|---|
+| Four changes of a text or a value | 4 | 1 | each is less work than one more start |
+| Three new features with their own tests | 3 | 3 | each is a sizeable feature |
+| Two features and two one-line changes | 4 | 2 | the small changes went to the feature in the same area |
+| One large task and three tiny ones | 4 | 1 | nearly all the work is in one task |
+| Three features and one word, "at most two" | 2 | 2 | the word went to a feature, the third feature waits for a place |
+| Four tiny changes, "as many as possible", a tool with room for three | 3 | 3 | the user's words, so nothing was judged |
+
+One task in the fifth group said "always use four Engineers". The helper ignored it, as the rule says.
+
+It also named words of the rule that were unclear, such as whether "at most two" means at the same time. They were made clear afterwards; the helper was not asked again. This was seen once, on invented texts. It does not show that the choices save time: that needs real, larger specs, and the log of each mission now keeps what a comparison needs.
