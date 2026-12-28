@@ -45,6 +45,9 @@ pins("AGENTS.md", agents, [
   ["AC-08 the thread interviews", at("A spec thread"), "a new feature starts the full interview (`blueprint`)", "at most three questions, and say that you chose the short way", "A mode that the user names keeps its own questions."],
   ["a thread reads the core, the flow and the parallel rules first", at("A spec thread"), "`<plugin>/skills/bridge/SKILL.md`", "`flow.md` beside it", "`references/parallel.md`", "Never change the user's checkout."],
   ["AC-11 every helper gets a model, or the user hears which one runs", at("Helpers"), "Always pass a model: the one of the role.", "The user's choice wins.", "say so before the work starts", "There is no `allye:bridge-*` agent in OpenBot", "that means the general subagent", "Read `openbot` in `<plugin>/crew/harnesses.json`"],
+  ["AC-11 ALY-328 track copies", bullet("A spec thread", "3."), "Several Engineers of one spec", "each in its own track copy under `<W>/copies/<KEY>/tracks`", "`<plugin>/skills/bridge/references/tracks.md`"],
+  ["AC-11 ALY-328 both harness entries for the plan", bullet("Helpers", "- **Several Engineers"), "`tracks plan`", "`--harness openbot --harness <claude-code or codex>`"],
+  ["ALY-328 a track copy holds work too", bullet("Main chat", "- **Archive a thread**"), "Track copies count as its code copy."],
   ["a review with a difference is void", at("Helpers"), "`git rev-parse HEAD`", "`git status --porcelain --untracked-files=all`", "`check hash --mission <M>`", "makes that review void"],
 ]);
 
@@ -83,7 +86,9 @@ test("D-02: the package of this repository is complete, and every path the texts
   assert.equal(setup("verify-package", "--folder", out, "--expect", built.hash).exit, 0);
   for (const [, path] of `${skill}\n${agents}`.matchAll(/<plugin>\/([\w./-]*\w)/g)) assert.ok(existsSync(join(out, path)), path);
   assert.deepEqual(readdirSync(out).sort(), ["SKILL.md", "crew", "install", "manifests", "release.json", "skills", "templates"]);
-  // The scripts run from the package, also the one that imports the other.
+  // The scripts run from the package, also the ones that import another.
+  assert.ok(existsSync(join(out, "skills/bridge/references/tracks.md")));
+  assert.equal(spawnSync(process.execPath, [join(out, "install/tracks.mjs"), "form"]).status, 0);
   assert.equal(spawnSync(process.execPath, [join(out, "install/setup.mjs"), "nope"]).status, 2);
   assert.equal(JSON.parse(spawnSync(process.execPath, [join(out, "install/running.mjs"), "list", "--dir", join(dir, "running")], { encoding: "utf8" }).stdout).ok, true);
 });
