@@ -7791,9 +7791,10 @@ fi
 kill -TERM "$BGPID"; ans_bg_end; exec 8>&-
 check "stopped while it waits: cancelled once, nothing printed" "0||1" "$RC|$OUT|$(scancels)"; end_case_ans
 
-echo "== opencode watcher: the process named opencode owns an OpenCode session only (ALY-356.2 S-11) =="
+echo "== opencode watcher: a process named opencode, or opencode.exe as npm installs it, owns an OpenCode session only (ALY-356.2 S-11) =="
 if [ -d /proc/self ]; then
-  for row in 'opencode|opencode|yes' 'opencode|opencode-x|no' 'opencode|codex|no' 'claude-code|opencode|no' 'codex|opencode|no'; do
+  for row in 'opencode|opencode|yes' 'opencode|opencode.exe|yes' 'opencode|opencode-x|no' 'opencode|opencode.exe2|no' 'opencode|codex|no' 'opencode|codex.exe|no' \
+    'claude-code|opencode|no' 'codex|opencode|no' 'claude-code|opencode.exe|no' 'codex|opencode.exe|no'; do
     IFS='|' read -r k comm want <<<"$row"
     wcase "" "$SHIMS"; credkind "\"$k\""; mkdir -p "$SB/obin"; ln -s "$NODE_BIN" "$SB/obin/$comm"; owner_start 0 "$SB/obin/$comm"
     check "watcher: the owner's comm is $comm (not vacuous)" "$comm" "$(cat "/proc/$OPID/comm" 2>/dev/null)"
@@ -7803,7 +7804,7 @@ if [ -d /proc/self ]; then
       printf 'exit\n' >"$OWN/go.$((GO + 1)).tmp"; mv "$OWN/go.$((GO + 1)).tmp" "$OWN/go.$((GO + 1))"; wait_for '[ -e "$OWN/rc" ]'
       alive "$OPID" "$OSTART" && kill -KILL "$OPID" 2>/dev/null
       wait_for 'grep -q end_process_gone "$SB/api/ingest-bodies.log"'
-      check "watcher: opencode closed by force: the run is ended with the kind opencode" "opencode ended end_process_gone" "$(tail -n 1 "$SB/api/ingest-bodies.log" | "$JQ_BIN" -r '"\(.client.kind) \(.events[0].state) \(.events[0].code)"')"
+      check "watcher: $comm closed by force: the run is ended with the kind opencode" "opencode ended end_process_gone" "$(tail -n 1 "$SB/api/ingest-bodies.log" | "$JQ_BIN" -r '"\(.client.kind) \(.events[0].state) \(.events[0].code)"')"
     fi
     check "watcher $k/$comm: cleanup" "clean" "$(watch_cleanup)"; owner_stop; end_case
   done

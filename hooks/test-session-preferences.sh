@@ -454,6 +454,34 @@ for bad in '"pi"' '"Codex"' '"codex\n"' '""' null 7 '["codex"]'; do
   chmod 644 "$CRED"; run_hook; expect_silent "kind $bad, unsafe file"
   end_case
 done
+# The OpenCode adapter stops the script after 5 s (LIMITS.preferences in its runner.ts); the other two tools keep 3 s (ALY-356.2 AC-03).
+# late_api MS: a server of its own that gives one preference after MS milliseconds; ms: the clock in milliseconds.
+late_api() {
+  fake_stop; rm -f "$SB/api/port"
+  cat >"$SB/late.mjs" <<'EOF'
+import { createServer } from "node:http";
+import { renameSync, writeFileSync } from "node:fs";
+const [, , dir, ms] = process.argv;
+const body = JSON.stringify({ success: true, data: { items: [{ title: "Late", content: "Tea." }] } });
+const server = createServer((req, res) => setTimeout(() => res.writeHead(200, { "Content-Type": "application/json" }).end(body), Number(ms)));
+server.listen(0, "127.0.0.1", () => { writeFileSync(`${dir}/port.new`, String(server.address().port)); renameSync(`${dir}/port.new`, `${dir}/port`); });
+EOF
+  ( exec "$NODE_BIN" "$SB/late.mjs" "$SB/api" "$1" >"$SB/api/node.log" 2>&1 ) & APID=$!; APIDS+=("$APID")
+  local i; for i in $(seq 1 1000); do [ -s "$SB/api/port" ] && break; sleep 0.01; done
+  API="http://127.0.0.1:$(cat "$SB/api/port")"
+}
+ms() { "$NODE_BIN" -p 'Date.now()'; }
+new_case; late_api 3700; mkcred
+for row in 'claude-code|no' 'codex|no' 'opencode|yes'; do
+  setkind ".clientKind = \"${row%|*}\""; run_hook
+  check "kind ${row%|*}: an answer after 3.7 s is used: ${row#*|}" "0 ${row#*|}" "$RC $(contains '- Late' "$OUT")"
+done
+end_case
+new_case; mkcred; setkind '.clientKind = "opencode"'; api_mode slow
+T0=$(ms); run_hook; T1=$(ms)
+expect_silent "opencode, slow API (30 s)"
+check "opencode, slow API: ends by itself inside the 5 s of the adapter" "yes" "$([ $((T1 - T0)) -lt 5000 ] && echo yes || echo "no: $((T1 - T0)) ms")"
+end_case
 new_case; mkcred; setkind '.clientKind = "codex"'; api_mode err 401 HOOK_CREDENTIAL_INVALID
 run_hook; expect_hint "codex, 401" "$PAIR_CODEX"
 api_mode err 401 USER_INACTIVE; run_hook; expect_hint "codex, inactive" "$INACTIVE"

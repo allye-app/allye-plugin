@@ -866,7 +866,7 @@ final_exit() {
 # shells (sh, bash, dash, zsh, ksh, fish; a leading `-` stripped) and wrappers (env, timeout, nohup, stdbuf, setsid,
 # flock, script) are skipped; the walk stops at a process of another uid, at PID 1 or after 8 levels; the first other
 # process is the owner only if its name (the 15-character comm) is exactly claude, node, bun or node-MainThread (the
-# main-thread name Node 26 gives itself), or codex for a Codex credential (ALY-354.2) and opencode for an OpenCode one (ALY-356.2); fail safe: tmux, screen, sshd, systemd are never owners. Prints "<pid> <start>". Linux reads only /proc/<pid>/stat and the owner of /proc/<pid>;
+# main-thread name Node 26 gives itself), or codex for a Codex credential (ALY-354.2) and opencode, or opencode.exe (the program file of the npm package, also on Linux), for an OpenCode one (ALY-356.2); fail safe: tmux, screen, sshd, systemd are never owners. Prints "<pid> <start>". Linux reads only /proc/<pid>/stat and the owner of /proc/<pid>;
 # elsewhere `ps -o ppid=,uid=,state=,comm=` (checked manually on macOS). Every value is matched as digits before use.
 owner_find() {
   local p="$1" lvl=0 l c pp u st
@@ -886,8 +886,8 @@ owner_find() {
     c=${c#-}
     case "$c" in
       sh|bash|dash|zsh|ksh|fish|env|timeout|nohup|stdbuf|setsid|flock|script) p="$pp"; continue ;;
-      claude|node|bun|node-MainThread|codex|opencode)
-        case "$c" in codex|opencode) [ "${LIVE_KIND:-}" = "$c" ] || return 1 ;; esac
+      claude|node|bun|node-MainThread|codex|opencode|opencode.exe)
+        case "$c" in codex|opencode*) [ "${LIVE_KIND:-}" = "${c%.exe}" ] || return 1 ;; esac
         st=$(proc_start "$p") || return 1; [[ "$st" =~ ^[0-9]+$ ]] || return 1; printf '%s %s' "$p" "$st"; return 0 ;;
       *) return 1 ;;
     esac

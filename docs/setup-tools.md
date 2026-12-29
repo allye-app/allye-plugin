@@ -226,7 +226,7 @@ Ask the user to write something in the new conversation and to look at https://a
 
 ## OpenCode 2: offer Live
 
-In OpenCode, Live is part of the Allye plugin and needs OpenCode 2.6.7 or newer; there is nothing more to install. **Only the user pairs, by typing the command.** Every `/allye-hooks` command here is typed by the user: never type or run one, nor its script, for the user. The one exception: after the user typed `/allye-hooks pair`, do the steps that this command itself gives you, and only those. Never read a credential or pairing file. Live, pairing and answering were not observed in a real OpenCode yet: say so if something looks different. Whatever happens here, the setup goes on with the projects afterwards and never repeats the Live question in this run. In a later run whose record already holds a project, "go on with Step 4" means: go on as "Run it again" says.
+In OpenCode, Live is part of the Allye plugin and needs OpenCode 2.6.7 or newer; there is nothing more to install. **Only the user pairs, by typing the command.** Every `/allye-hooks` command here is typed by the user: never type or run one, nor its script, for the user. The one exception: after the user typed `/allye-hooks pair`, do the steps that this command itself gives you, and only those. Never read a credential or pairing file. Pairing, the Live screen and answering were seen in one real run of OpenCode 2.6.7, the answers only with longer time limits than the plugin has: say so if something looks different. Whatever happens here, the setup goes on with the projects afterwards and never repeats the Live question in this run. In a later run whose record already holds a project, "go on with Step 4" means: go on as "Run it again" says.
 
 Each `/allye-hooks` command starts a turn of its own in this conversation, which ends with its result. Tell the user before: the setup goes on when they write "go on".
 
@@ -271,7 +271,7 @@ First say **all** of this in plain words and in the user's language, and add not
   - `/allye-hooks live off`: no reporting and no answering; preferences still load.
   - `/allye-hooks unpair`, after `live off`: nothing is sent and no preferences load. Then revoke the device in Settings → Devices, for unpair does not cancel its access in Allye.
 - **Until when:** the pairing ends after 90 days, or after 30 days without use; then pair again.
-- **Not seen yet:** Live and answering in OpenCode were tested with imitated programs, but not observed in a real OpenCode yet.
+- **Seen so far:** one short real run of OpenCode 2.6.7 showed pairing and the Live screen. Loading the preferences and answering from Allye worked there only with longer time limits than the plugin has, because the test server was slow. On a slow connection both can be missing without a message; OpenCode then goes on asking by itself. "No", "always" and typed answers from Allye were not observed in a real OpenCode yet. That Live notices a forced end of an OpenCode installed with npm is tested, but was not observed in a real OpenCode yet.
 
 Name the organization that shared step 1 "Signed in" showed, and say that the pairing shows the account's e-mail to check. The organization cannot be read: say so and do not offer pairing; go on with Step 4 and end with "Live: off" and that reason.
 
@@ -364,8 +364,8 @@ Paste the same sentence. Read the real state, never only the record. Do Step 1, 
 - Release tags are trusted as published; no signature is checked. The Claude Code plugin is compared with the release only by version and commit.
 - Not verified in the documentation: whether Codex sees a new connection without a new conversation, and the commands of Pi and OMP that remove a connection.
 - Live in Codex: the plugin, pairing and the Live screen were seen working in Codex 0.180.0 in the terminal. Not observed: this guided setup itself, the desktop app and macOS. See [spikes/live-codex.md](spikes/live-codex.md).
-- OpenCode 2: the plugin, `/bridge`, the helpers and Step 3 of the install guide were seen working in 2.6.7. Not observed there: real Allye tools, and this guided setup itself. See [spikes/opencode-2.md](spikes/opencode-2.md).
-- Live in OpenCode 2: pairing, the Live screen, answering from Allye and the pinned preferences were not observed in a real OpenCode yet, only tested with imitated programs.
+- OpenCode 2: the plugin, `/bridge`, the helpers and Step 3 of the install guide were seen working in 2.6.7. Real Allye tools were seen in the later run with Live. Not observed there: this guided setup itself. See [spikes/opencode-2.md](spikes/opencode-2.md).
+- Live in OpenCode 2: pairing, the Live screen, one helper and answering in OpenCode were seen working in 2.6.7 on Linux. Answering from Allye ("Yes" and one question) and the pinned preferences were seen only with longer time limits than the plugin has. Not observed: "No", "always" and typed answers from Allye, this guided setup itself, the desktop app and macOS. See [spikes/live-opencode.md](spikes/live-opencode.md).
 - Which tool was really run with this guide stands in [spikes/tool-setup.md](spikes/tool-setup.md).
 
 ## Testing an unreleased version
