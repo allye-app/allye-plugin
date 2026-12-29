@@ -84,8 +84,10 @@ const onMachine = (path: string) => /^[^/]+:/.test(path)
 const absolute = (path: unknown, base: string | undefined) =>
   typeof path === "string" && path !== "" && base !== undefined && isAbsolute(base) && !onMachine(path) && !path.startsWith("~") ? resolve(base, path) : undefined
 
-/** A glob that may leave its folder: "..", a backslash, or a brace group with ".", "/" or another group in it. */
-const UNPLACED = /\.\.|\\|\{[^}]*[./{]/
+/** A brace group of plain names, such as "{ts,js}": no choice of it can leave the folder or make "..". */
+const PLAIN_BRACES = /\{[\w-]+(?:,[\w-]+)*\}/g
+/** A glob that may leave its folder: "..", or any other brace, a bracket, a parenthesis or a backslash. */
+const unplaced = (pattern: string) => pattern.includes("..") || /[{}[\]()\\]/.test(pattern.replace(PLAIN_BRACES, ""))
 
 /** What the script needs for the phrase and the risk. Without `known` the risk is high: the path could not be placed. */
 function inputOf(request: Permission, call: Call, base: string | undefined): { input: Input; known: boolean } {
@@ -104,7 +106,7 @@ function inputOf(request: Permission, call: Call, base: string | undefined): { i
       // The resource is the pattern; only the call says where.
       const path = absolute(given.path ?? ".", from)
       if (!path || only === undefined || given.pattern !== only) return { input: {}, known: false }
-      return request.action === "grep" ? { input: { path }, known: true } : { input: { path, pattern: only }, known: !UNPLACED.test(only) }
+      return request.action === "grep" ? { input: { path }, known: true } : { input: { path, pattern: only }, known: !unplaced(only) }
     }
   }
   return { input: reduced(call)?.input ?? {}, known: false }

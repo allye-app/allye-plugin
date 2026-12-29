@@ -58,6 +58,9 @@ test("AC-20, BR-10: the risk may be normal only when resource, call and base nam
   for (const pattern of ["{..,src}/*.ts", "src/{a,../..}/x", "{/etc,src}/*", "{{a},/etc}/*", "{a,{b,c}}/x", "x..y/*", "{.,x}./a", "\\.\\./a"]) {
     assert.equal(search("glob", pattern, { pattern })!.high, true, pattern)
   }
+  const unplaced = ["{,src}/etc/*", "{src,}/etc/*", ".{,x}./a", "{,x}/etc/*", "[.][.]/x"]
+  assert.deepEqual(unplaced.filter((pattern) => !search("glob", pattern, { pattern })!.high), [])
+  assert.equal(search("glob", "./.{x}", { pattern: "./.{x}" })!.high, false)
   assert.equal(search("glob", "*.{ts,js}", { pattern: "*.{ts,js}" })!.high, false)
   assert.equal(search("glob", "src/{a,b}/*.{ts,js}", { pattern: "src/{a,b}/*.{ts,js}" })!.high, false)
 })
