@@ -1,7 +1,8 @@
 // One Bridge flow with seven roles (ALY-326 [BR-01] [AC-04]): no removed role, no pointer to the old
 // flow and no file of it may come back in what the plugin ships or says about itself. What may still
 // name them is the short list ALLOWED. Every check also runs on a damaged copy, which must fail.
-// Not read here: hooks/ (older sessions still send the old ids and Allye accepts them),
+// Not read here: hooks/ (older sessions still send the old ids and Allye accepts them) and its byte-equal
+// copies in packages/allye-codex/hooks/ (test-codex-plugin.mjs compares them),
 // install/bridge-check.mjs (names other tools and old local files) and CHANGELOG.md (generated).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +12,7 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const PLACES = ["skills", "agents", "crew", "docs", "packages", "bootstrap", "manifests", "commands", "templates", "scripts", ".claude-plugin", "README.md", "CLAUDE.md", "package.json", "install/crew-models.mjs", "install/docs-check.mjs", "install/skill-tool.mjs"];
+const COPIES = "packages/allye-codex/hooks/";
 const AGENTS = ["archivist", "engineer", "inspector", "pathfinder", "scout", "shield"].map((r) => `agents/bridge-${r}.md`);
 
 const WORDS = [
@@ -41,7 +43,7 @@ const ALLOWED = [
 
 /** The shipped texts, path → content; `git ls-files` leaves out dependencies and generated copies. */
 function tree() {
-  const out = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...PLACES], { cwd: root, encoding: "utf8" });
+  const out = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...PLACES, `:(exclude)${COPIES}`], { cwd: root, encoding: "utf8" });
   return new Map(out.split("\0").filter((p) => p && existsSync(join(root, p))).map((p) => [p, readFileSync(join(root, p), "utf8")]));
 }
 
@@ -75,6 +77,12 @@ test("nothing of the old flow is left outside the allow list", () => {
   assert.deepEqual(problems(files), []);
 });
 
+test("of the Codex plugin only the copied hooks are left out", () => {
+  const codex = [...files.keys()].filter((f) => f.startsWith("packages/allye-codex/"));
+  for (const f of ["README.md", ".codex-plugin/plugin.json", "skills/allye-hooks/SKILL.md"]) assert.ok(codex.includes(`packages/allye-codex/${f}`), f);
+  assert.deepEqual(codex.filter((f) => f.startsWith(COPIES)), []);
+});
+
 const append = (path, text) => (m) => m.set(path, `${m.get(path) ?? ""}\n${text}\n`);
 for (const [name, damage, want] of [
   ["a removed role in a role text", append("skills/bridge/roles/builder.md", "The Medic decides."), /builder\.md: Medic/],
@@ -93,6 +101,7 @@ for (const [name, damage, want] of [
   ["a pointer to a skill per role", append("skills/bridge/flow.md", "Read `../bridge-pilot/SKILL.md`."), /flow\.md: \.\.\/bridge-pilot\//],
   ["a pointer to the old folder", append("CLAUDE.md", "See `skills/bridge/lean/flow.md`."), /CLAUDE\.md: bridge\/lean/],
   ["a pointer to a deleted reference", append("docs/live-reporting.md", "See `delegation.md`."), /live-reporting\.md: delegation\.md/],
+  ["a removed role in the Codex plugin", append("packages/allye-codex/skills/allye-hooks/SKILL.md", "Ask the Strategist."), /allye-codex\/skills\/allye-hooks\/SKILL\.md: Strategist/],
   ["a pointer to the deleted kit", append("package.json", "node scripts/bridge-compare.mjs"), /package\.json: bridge-compare/],
   ["a seventh agent", (m) => m.set("agents/bridge-extra.md", "x"), /expected six/],
   ["an agent less", (m) => m.delete("agents/bridge-scout.md"), /expected six/],

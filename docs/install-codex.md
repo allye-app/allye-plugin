@@ -329,6 +329,57 @@ Tell the user:
 >
 > Start a new Codex session and run `/bridge survey` (or another mode) to begin. The agent identifies the repository's project with `project_resolve`; it asks for a team only when it needs to create a project and you have no default team.
 
+## Live (optional)
+
+Live shows the user in Allye what their Codex sessions are doing, and loads their pinned preferences in each new, cleared or compacted session. It is a small Codex plugin of its own, `allye-live`; Steps 0 to 5 work without it. Offer it only when the user asks for it or when the [guided setup](setup-tools.md) sends you here. **Nothing is sent before the user has trusted its hooks and paired.** What is sent and what never is: [Live session reporting](live-reporting.md#codex).
+
+This part follows the source of Codex 0.180.0. **Pairing and the Live screen were seen in a real run in the terminal; the desktop app and macOS were not observed**: see [what was seen](spikes/live-codex.md).
+
+**Do not install it** in these cases; say why:
+
+- Codex is older than 0.180.0 (`codex --version`), this is Windows without WSL, or Codex runs inside OpenBot. In the IDE extension and in cloud tasks Codex runs no plugin hooks.
+- `curl`, `jq`, or both `sha256sum` and `shasum` are missing: name the missing one.
+- **The plugin `allye` of this marketplace is installed in Codex.** It is made for Claude Code, and its hooks would run beside these. The user removes it first: `codex plugin remove allye@allye-marketplace`.
+
+### Install
+
+After the user's yes, with the `VERSION` of Step 0:
+
+```bash
+if [[ "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  codex plugin marketplace add allye-app/allye-plugin --ref "v$VERSION" && codex plugin add allye-live@allye-marketplace || echo "Live was not installed." >&2
+else echo "Run Step 0 first; nothing changed." >&2; fi
+```
+
+Codex says that `allye-marketplace` is already added from a different source: change nothing and show it to the user. Another release of `allye-app/allye-plugin` is there: use "Live, if it is installed" of [update-codex.md](update-codex.md). A release without `allye-live`: say that Live needs a newer one.
+
+### Trust and pair
+
+The user does both, in a **new** Codex conversation. Never do one of them for the user.
+
+1. **Trust:** Codex says at the start that hooks need review; `/hooks` opens the same list at any time. The user reads the hooks and trusts them. Hooks run outside the sandbox. Without trust nothing runs and nothing is sent. Never use a Codex option that skips this review, and never write the trust into `config.toml`.
+2. **Pair:** the user calls the skill: `$allye-live:allye-hooks pair`. It shows the device, the e-mail and the organization, and pairs only after the user's yes to them. An account can have 10 active devices, counted over all tools: with 10 already, pairing signs out the one that was unused for longest.
+3. **The sandbox refuses the pairing script:** the user approves that one command, or runs the printed line in their own terminal. Never ask for a wider sandbox.
+4. **Look:** the user opens https://allye.app/hq/live. `$allye-live:allye-hooks live status` shows the state without a network call.
+
+The credential is only for this Codex: `hook-credential.json`, mode 0600, in `~/.codex/plugins/data/allye-live-allye-marketplace` (under `CODEX_HOME`, if that is set). Claude Code on the same computer keeps its own. Never read or print this file.
+
+### Know before you use it
+
+- Nothing can be answered from Allye in Codex. Live only shows that Codex waits for you.
+- Web search is not reported. A question that Codex asks without a permission shows as working. The review gates and the Bridge mode are not read, because Codex edits files through patches.
+- Codex ends a session that is idle for 30 minutes and open nowhere: Live shows it as ended, and a later message opens it again.
+- The pairing ends after 90 days, or after 30 days without use. The next new session then says in one line to pair again.
+
+### Turn it off or remove it
+
+`$allye-live:allye-hooks live off` ends the open sessions in Allye once and then reports nothing. **The pinned preferences still load until `unpair`.** `live on` goes on. To remove it, in this order:
+
+1. `$allye-live:allye-hooks live off`
+2. `$allye-live:allye-hooks unpair`
+3. Revoke the device in Settings → Devices, because `unpair` deletes only the local files.
+4. `codex plugin remove allye-live@allye-marketplace`, then `codex plugin marketplace remove allye-marketplace` if no other plugin comes from it.
+
 ## Models per role
 
 Bridge recommends a model per role and passes it in each spawn request. The list of models comes from `codex debug models` (experimental in Codex); without a list, every role keeps the current model. To change one, say so in the conversation ("use X for Shield", the role that checks security), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.codex` applies only in Codex. Write the model as `openai/<id>`:

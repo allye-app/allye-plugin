@@ -20,6 +20,32 @@ Repeat Step 3 of [install-codex.md](install-codex.md): it replaces only the Ally
 
 Run the first block of Step 1 of [install-codex.md](install-codex.md); it shows no values. The entry must be named `allye`, point to `https://mcp.allye.app/mcp`, and have no fixed headers or OAuth client metadata. Something else: ask as that step says. Replace only this entry, only after the user's yes to exactly that, and then run `codex mcp login allye`.
 
+## Live, if it is installed
+
+Skip this part when the plugin `allye-live` is not installed; the block says so. Codex keeps the marketplace on the release it was added with, so it is taken out and added again. **The pairing stays**: it is in the plugin's data folder, `~/.codex/plugins/data/allye-live-allye-marketplace`. Never delete that folder in an update, and never run `unpair` for it. That the pairing data survives this step was [seen with an imitated Allye](spikes/live-codex.md), and not observed after a real pairing.
+
+```bash
+: "${VERSION:?run Step 1 first}"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
+allye_live() {
+  local FROM
+  [ -d "${CODEX_HOME:-$HOME/.codex}/plugins/cache/allye-marketplace/allye-live" ] || { echo "Live is not installed; nothing to update."; return 0; }
+  FROM=$(codex plugin marketplace list --json 2>/dev/null | jq -er '[.marketplaces[] | select(.name == "allye-marketplace")] | if length == 0 then "none" else (.[0].marketplaceSource.source // "unknown" | sub("[.]git$"; "")) end' 2>/dev/null) || FROM=unknown
+  case "$FROM" in
+    none) ;;
+    https://github.com/allye-app/allye-plugin) codex plugin marketplace remove allye-marketplace || return 1 ;;
+    *) echo "allye-marketplace comes from another source, or that cannot be read; Live is unchanged." >&2; return 1 ;;
+  esac
+  codex plugin marketplace add allye-app/allye-plugin --ref "v$VERSION" && codex plugin add allye-live@allye-marketplace ||
+    { echo "The installed Live plugin is still the old one. Run this block again." >&2; return 1; }
+}
+allye_live || echo "Live was not updated." >&2
+unset -f allye_live
+```
+
+- Another source: change nothing and ask the user.
+- **The plugin has its own version**, which changes only when its content changes; `codex plugin add` names it in the folder that it prints. The same version as before: nothing to review. A new one: Codex asks the user to review the hooks again, in the next conversation or with `/hooks`; until then nothing is sent and no preferences load. The user does that, never you.
+
 ## Step 5: Confirm
 
 > Allye updated for Codex. Start a new Codex session to use the new bootstrap and Bridge.

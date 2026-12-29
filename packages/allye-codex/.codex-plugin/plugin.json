@@ -1,0 +1,23 @@
+{
+  "name": "allye-live",
+  "version": "1.0.0",
+  "description": "Shows your Codex sessions in Allye Live and loads your pinned preferences, after you trust the hooks and pair this Codex.",
+  "author": {
+    "name": "Allye Assistant",
+    "email": "faq@devshire.app"
+  },
+  "homepage": "https://github.com/allye-app/allye-plugin",
+  "repository": "https://github.com/allye-app/allye-plugin",
+  "license": "MIT",
+  "keywords": ["allye", "live", "hooks"],
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Allye Live",
+    "shortDescription": "Follow Codex sessions in Allye Live",
+    "longDescription": "Reports the state of your Codex sessions to Allye and loads your pinned preferences. Nothing is sent before you pair. Allye cannot answer anything in Codex.",
+    "developerName": "Allye",
+    "category": "Productivity",
+    "websiteURL": "https://allye.app"
+  }
+}

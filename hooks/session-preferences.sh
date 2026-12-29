@@ -13,15 +13,16 @@ umask 077
 LC_ALL=C   # plain shell variable: bash patterns below match bytes only
 
 CRED_NAME="hook-credential.json"
-HINT_FIX="Allye hooks: the credential file is unsafe or damaged; run /allye:hooks unpair, then pair again."
-HINT_PAIR="Allye hooks: the credential was rejected; run /allye:hooks pair again."
+# The hints name the pairing of the tool the credential is of (ALY-354.1): the kind, read below, picks one of the fixed texts.
+HINT_FIX="Allye hooks: the credential file is unsafe or damaged; unpair this tool from Allye, then pair it again."
+HINT_PAIR="Allye hooks: the credential was rejected; pair this tool with Allye again."
 HINT_INACTIVE="Allye hooks: your Allye account or organization is not active."
 MARKER="[more preferences omitted]"
 MAX_CHARS=9000
 
 done_silent() { exit 0; }
 
-emit() {  # $1 = additionalContext text
+emit() {  # $1 = additionalContext text; no other key: Codex refuses an unknown one (its length limit is set in the plugin's hooks.json, D-13)
   jq -n --arg c "$1" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}' 2>/dev/null
   exit 0
 }
@@ -42,11 +43,29 @@ CRED="$DIR/$CRED_NAME"
 # Nothing paired: nothing to say (D-47).
 if [ ! -e "$DIR" ] && [ ! -L "$DIR" ]; then done_silent; fi
 
+if [ ! -e "$CRED" ] && [ ! -L "$CRED" ]; then done_silent; fi
+
+# The client kind of the credential (ALY-354.1, BR-05), only from the file: an absent field is claude-code, a value outside the list
+# counts as not paired (silent, no call). It is read here, before the safety checks, only to choose the hint texts; when no kind can be
+# read the neutral texts stay.
+KIND=""
+if [ ! -L "$DIR" ] && [ ! -L "$CRED" ] && [ -f "$CRED" ] && [ -O "$CRED" ]; then
+  KIND=$(jq -r 'if type != "object" then empty elif has("clientKind") | not then "claude-code"
+    elif (.clientKind | . == "claude-code" or . == "codex" or . == "opencode") then .clientKind else "unknown" end' "$CRED" 2>/dev/null) || KIND=""
+fi
+case "$KIND" in
+  unknown) done_silent ;;
+  claude-code)
+    HINT_FIX="Allye hooks: the credential file is unsafe or damaged; run /allye:hooks unpair, then pair again."
+    HINT_PAIR="Allye hooks: the credential was rejected; run /allye:hooks pair again." ;;
+  codex)
+    HINT_FIX="Allye hooks: the credential file is unsafe or damaged; the user can call the skill allye-hooks with unpair, then with pair."
+    HINT_PAIR="Allye hooks: the credential was rejected; the user can call the skill allye-hooks with pair to pair again." ;;
+esac
+
 # Data directory: a real directory owned by the user, mode 0700.
 [ ! -L "$DIR" ] || emit "$HINT_FIX"
 [ -n "$(find "$DIR" -prune -type d -user "$UID_NOW" -perm 0700 -print 2>/dev/null)" ] || emit "$HINT_FIX"
-
-if [ ! -e "$CRED" ] && [ ! -L "$CRED" ]; then done_silent; fi
 
 # Credential file: regular, not a symlink, owned by the user, no group or other permissions.
 [ -n "$(find "$CRED" -prune -type f -user "$UID_NOW" ! -perm -040 ! -perm -020 ! -perm -010 \

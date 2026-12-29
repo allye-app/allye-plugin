@@ -283,3 +283,16 @@ lowercase or tab-separated line, and a PR line in any other file, in a transcrip
   stays. It is metadata, not display text: it is sent with texts off.
 - Cases: the `gates:` sections of `test-live-report.sh` (valid line, first line wins, malformed numbers, indented/lowercase, change
   and no-change, old state file, texts off and flush validation, unverified files, read failures, hostile long lines).
+
+## Codex sessions (ALY-354.2)
+
+`codex-session.json` and `codex-secrets.json` are not one payload each but an **array** of payloads in the order of one session. The
+matching `.expect` lists every event that must reach the API for the whole array, without `seq` and `at`. The group `codex` of
+`test-live-report.sh` runs them, one hook per payload, with a credential of the kind `codex`; the sections that run every other fixture
+as one Claude Code payload skip `codex-*`.
+
+- Shapes: `codex-rs/hooks/src/schema.rs` of Codex at tag `rust-v0.180.0`, read only. They are written from that source, not recorded from a real Codex.
+- `codex-session`: each event of the table in `docs/live-reporting.md` ("Codex"), with an Allye call, a shell call that waits for a
+  permission, a patch, a helper with a report, a prompt inside that helper (no event), an interrupted turn and the end.
+- `codex-secrets`: 18 different `MARKER_CDX_*` strings in the prompt, messages, commands, the patch (header, file name and body), tool
+  input and output, an MCP call and paths. None of them may reach a request, file, name, log, argument or output, and no event has `h`.

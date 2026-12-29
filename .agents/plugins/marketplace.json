@@ -1,0 +1,20 @@
+{
+  "name": "allye-marketplace",
+  "interface": {
+    "displayName": "Allye"
+  },
+  "plugins": [
+    {
+      "name": "allye-live",
+      "source": {
+        "source": "local",
+        "path": "./packages/allye-codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

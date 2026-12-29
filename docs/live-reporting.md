@@ -1,6 +1,6 @@
-# Live session reporting (Claude Code)
+# Live session reporting
 
-Part of the [Allye plugin](../README.md).
+Part of the [Allye plugin](../README.md). Everything here is about Claude Code, except the part [Codex](#codex), which says what is different there.
 
 When this install is paired (see "Pinned preferences" in the [README](../README.md)), the plugin also tells Allye what your Claude Code sessions are doing, so a run shows up live next to its spec: the session state, which tool is in use, which subagents run and how they ended. It sends labels and keys, plus short agent-written texts, each at most 140 characters (60 for the session label) and cleaned on your machine (the dispatch description of a subagent, an activity phrase for each tool call, the `summary:` line of a crew report and the session label; see "Agent texts"), never your prompts, commands or files. It is sent by asynchronous hooks that never block or print anything (the one blocking hook, the answer hook of "Answering from Allye", is separate), and it does nothing when the install is not paired. It needs `curl`, `jq` and a SHA-256 tool (`sha256sum` or `shasum`).
 
@@ -13,7 +13,7 @@ When this install is paired (see "Pinned preferences" in the [README](../README.
 
 ## Events
 
-`hooks/hooks.json` registers `hooks/live-report.sh` for 13 events (all asynchronous except `SessionEnd`) and, besides it, the blocking `hooks/live-answer.sh` on `PermissionRequest` (see "Answering from Allye"). Every line it sends also carries `seq` (an increasing number) and `at` (UTC time); every request carries the client kind (`claude-code`) and the session as a SHA-256 hash, never the session id.
+`hooks/hooks.json` registers `hooks/live-report.sh` for 13 events (all asynchronous except `SessionEnd`) and, besides it, the blocking `hooks/live-answer.sh` on `PermissionRequest` (see "Answering from Allye"). Every line it sends also carries `seq` (an increasing number) and `at` (UTC time); every request carries the client kind (`claude-code`, taken from the paired credential) and the session as a SHA-256 hash, never the session id.
 
 | Hook event | Sends |
 |---|---|
@@ -74,6 +74,31 @@ The wait: up to 110 s (the hook timeout is 120 s), polling the API in chunks of 
 
 It does nothing, with no network call, when reporting is off (`/allye:hooks live off`), disabled, unpaired or the credential is missing. The API origin comes only from the pairing file. After an open fails the hook backs off without calling the network: 60 s after a connect failure, timeout, 5xx or other error, 10 minutes after a 404 (other than `run_not_found`) or a 405, none after a 429 or `run_not_found`. When an ingest answers 400 to a batch with `tu` or `cmd_end`, the reporter leaves them out for 10 minutes.
 
+## Codex
+
+The Codex plugin `allye-live` (`packages/allye-codex`, Codex 0.180.0 or newer) runs the same reporter, a byte-equal copy of `hooks/live-report.sh`. Only the kind in the paired credential file decides what it does, never the environment or a payload: a file without a kind is `claude-code`, and an unknown kind counts as not paired. Without a trusted plugin and a pairing no hook makes a network call. The mapping follows the source of Codex 0.180.0; [what a real run showed and did not show](spikes/live-codex.md) has its own page.
+
+| Codex event | Sends |
+|---|---|
+| `SessionStart` | `state` `started`; `bind` from `ALLYE_SPEC` / `ALLYE_TASK` or from the branch name |
+| `UserPromptSubmit` | `state` `working`; a prompt inside a helper (one with an agent id) changes no state |
+| `PreToolUse` | `tool`, or `sub_tool` inside a helper, with the call id and an activity phrase; `bind` from an Allye call |
+| `PostToolUse` | `cmd_end` with `ok` true, **without a hash of the call**; `state` `working` after a wait |
+| `PermissionRequest` | `state` `waiting_input`, code `permission_prompt`; no request is opened at Allye and nothing is printed |
+| `SubagentStart`, `SubagentStop` | `sub_start`; `sub_stop` with the outcome and the lines of "Crew report lines", read only from the helper's last message |
+| `Stop`, `Interrupt` | `state` `idle`, code `turn_ended` |
+| `SessionEnd` | `state` `ended`, code `end_other`, or one of the `end_*` codes above |
+
+**Less than in Claude Code.** No hash of a tool call, because nothing is answered from Allye; no session title and no folder name (no `label` event, also not from `ALLYE_SESSION_LABEL`); no `gates`, pull request number or Bridge mode. No transcript, metadata file or mission log is read. A file edit (`apply_patch`) is always the phrase "Edit files": the patch is not read, so no file name leaves. Shell calls carry no description in Codex, so their phrase comes only from the "Bash classifier". What never leaves is the same as in "What never leaves your machine", patches included.
+
+**No answers.** The plugin has no answer hook, and `hooks/live-answer.sh` ends at once for any credential that is not of the kind `claude-code`. While a hook waits, the Codex terminal would be blocked.
+
+**Known gaps.** Web search is not reported. A question that Codex asks without a permission shows as working. The review gates and the Bridge mode are not read, because Codex edits files through patches. Codex ends a session that is idle for 30 minutes and open nowhere: it shows as ended, and a later message opens it again. In the IDE extension and in cloud tasks Codex runs no plugin hooks.
+
+**Closed by force.** The watcher of "Closed sessions" also takes a process named exactly `codex` as the owner, only for a Codex credential.
+
+**Commands.** The skill of the plugin takes the place of `/allye:hooks`: `$allye-live:allye-hooks pair`, `unpair`, `live off|on|status` and `live activity off|on|status`. The data folder is `~/.codex/plugins/data/allye-live-allye-marketplace` (under `CODEX_HOME`, if that is set). `live off` ends the open runs once and stops reporting; the pinned preferences still load until `unpair`. One tool switched off or unpaired changes nothing for the other. Install and remove: [install-codex.md](install-codex.md#live-optional).
+
 ## Self-reported, informational
 
 The `outcome` of a subagent comes from the `status:` line at the start of its final message (`passed`, `approved` and `ready` count as pass) and the gates come from the `- Gates:` line of the Bridge journal `.allye/missions/<slug>/log.md` (`SHIELD_CLEAR`, `WATCHER_APPROVED`, `MISSION_COMPLETE`, `CI_PENDING`). Both are what the agent wrote, not something Allye verified; treat them as information, not proof. In the Small lane there is no review by Shield (the security check), so a run shows no `SHIELD_CLEAR` there.
@@ -100,7 +125,7 @@ Events are sent in batches of at most 50 events and 16 KB by a detached backgrou
 
 If Claude Code is closed without a `SessionEnd` (terminal closed, `kill`, crash, power loss), a small background watcher ends the run on Allye. The first hook of a session (`SessionStart`, or `UserPromptSubmit` when none is running) records the owner process and starts at most one watcher per session; it runs detached, with no output, in a session of its own when `setsid` exists and ignoring SIGHUP otherwise, so closing the terminal does not stop it.
 
-- **Owner.** The process the hook is running under is walked upwards. Shells (`sh`, `bash`, `dash`, `zsh`, `ksh`, `fish`) and wrappers (`env`, `timeout`, `nohup`, `stdbuf`, `setsid`, `flock`, `script`) are skipped. The first other process is the owner only if its name is exactly `claude`, `node`, `bun` or `node-MainThread`; `tmux`, `sshd` or `systemd` are never owners. The walk stops, and nothing is watched, at a process of another user, at PID 1 or after 8 levels. A later `SessionStart` (for example a resume) under another owner is followed.
+- **Owner.** The process the hook is running under is walked upwards. Shells (`sh`, `bash`, `dash`, `zsh`, `ksh`, `fish`) and wrappers (`env`, `timeout`, `nohup`, `stdbuf`, `setsid`, `flock`, `script`) are skipped. The first other process is the owner only if its name is exactly `claude`, `node`, `bun` or `node-MainThread` (for a Codex credential also `codex`); `tmux`, `sshd` or `systemd` are never owners. The walk stops, and nothing is watched, at a process of another user, at PID 1 or after 8 levels. A later `SessionStart` (for example a resume) under another owner is followed.
 - **Polling.** Every 15 seconds the watcher checks that the owner still exists (same pid and start time, not a zombie). While it exists the watcher uses no `curl` or `jq`.
 - **Two misses.** The first miss only leaves the `.watch.gone` marker. On the next poll, if the owner is still gone and no hook ran in between, the watcher sends `state` `ended` with code `end_process_gone`. If a hook ran, the count starts over, so a slow restart is never taken for a death, and polling continues.
 - **Exit without sending.** The watcher stops quietly when the session is already `ended`, Live is off or disabled, the credential is gone or changed, another watcher holds the lock, the live directory fails its owner and mode checks, or it has run for 24 hours. It honours a back-off: while one is active nothing is sent, and the event is not retried. Allye stores this end as an expiry, so if the session was in fact alive its next event reopens the run.

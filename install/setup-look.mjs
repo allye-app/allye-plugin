@@ -6,6 +6,7 @@
 //   tool    <tool> --release <x.y.z> [--commit <sha>]    the tool, its Allye plugin and every connection named allye that counts here
 //   folder  <tool> --path <code folder>                  only the connections named allye that this folder brings
 //   <tool>: claude-code, codex, opencode, pi, omp
+//   For codex, `tool` also says whether this runs inside OpenBot and whether Live can be offered. Neither stops the setup.
 //
 // One JSON object on stdout. Exit: 0 go on, 1 stop and show it, 2 wrong call.
 import { spawnSync } from "node:child_process";
@@ -261,14 +262,52 @@ function openCodeVersion(text) {
   return { state: "ok", version: at };
 }
 const COMMAND = { "claude-code": "claude" };
-function version(tool) {
-  const r = run(COMMAND[tool] ?? tool, "--version"), v = r.out?.match(/(?:^|[^\d.])(\d+)\.(\d+)(?:\.\d+)?/);
+const askVersion = (tool) => run(COMMAND[tool] ?? tool, "--version");
+function version(tool, r) {
+  const v = r.out?.match(/(?:^|[^\d.])(\d+)\.(\d+)(?:\.\d+)?/);
   if (r.missing) return tool === "claude-code" ? { state: "no-command" } : { state: "stop", why: `the command ${tool} is not found here` };
   if (tool === "opencode") return openCodeVersion(r.out);
   if (!v) return { state: "unknown" };
   const [major, minor] = [+v[1], +v[2]], at = `${major}.${minor}`;
   if (tool === "pi" && major === 0 && minor < 99) return { state: "stop", version: at, why: "this setup needs Pi 0.99 or newer" };
   return { state: "ok", version: at };
+}
+
+// --- Live in Codex (ALY-354) -----------------------------------------------------------------
+
+const LIVE_SINCE = "0.180.0", SOURCE = /^\s*source\s*=\s*(["'])https:\/\/github\.com\/allye-app\/allye-plugin\.git\1\s*(#.*)?$/;
+/** The lines of one table of the user's Codex settings, undefined without it, null when the file cannot be read. */
+function codexTable(name) {
+  const file = join(HOME, ".codex/config.toml");
+  if (!stat(file)) return undefined;
+  let text, inside = false, lines;
+  try { text = readFileSync(file, "utf8"); } catch { return null; }
+  for (const line of text.split(/\r?\n/)) {
+    const table = /^\s*\[([^[\]]+)\]\s*(#.*)?$/.exec(line)?.[1].replace(/[\s"']/g, "");
+    if (table !== undefined) { inside = table === name; if (inside) lines ??= []; } else if (inside) lines.push(line);
+  }
+  return lines;
+}
+/** A plugin of the marketplace allye-marketplace as Codex keeps it: a folder per version, and a table in the settings. */
+function codexPlugin(name) {
+  const dir = join(HOME, ".codex/plugins/cache/allye-marketplace", name), table = codexTable(`plugins.${name}@allye-marketplace`);
+  let versions = [];
+  try { if (stat(dir)) versions = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* seen as there, below */ }
+  return { there: !!stat(dir) || !!table, version: versions.length === 1 && matches(RELEASE, versions[0]) ? versions[0] : undefined, off: !!table?.some((l) => /^\s*enabled\s*=\s*false\b/.test(l)) };
+}
+/** missing: it can be offered. installed. no: it is not offered, and why. */
+function codexLive(answer, openbot) {
+  const no = (why) => ({ state: "no", why }), v = answer.out?.match(/(?:^|[^\d.])(\d{1,6}\.\d{1,6}\.\d{1,6})(-)?/);
+  if (openbot) return no("not available for Codex inside OpenBot");
+  if (!v) return no("the version of Codex cannot be read");
+  const at = byVersion(v[1].split(".").map(Number).join("."), LIVE_SINCE);
+  if (at < 0 || (at === 0 && v[2])) return no(`Live needs Codex ${LIVE_SINCE} or newer`);
+  if (codexTable("") === null) return no("the settings of Codex cannot be read");
+  if (codexPlugin("allye").there) return no("the plugin allye@allye-marketplace, which is made for Claude Code, is installed in Codex: the user removes it first");
+  const market = codexTable("marketplaces.allye-marketplace"), live = codexPlugin("allye-live");
+  if (market && !market.some((l) => SOURCE.test(l))) return no("a marketplace named allye-marketplace from another source");
+  if (live.off) return no("the plugin allye-live is switched off in Codex");
+  return live.there ? { state: "installed", ...(live.version && { version: live.version }) } : { state: "missing" };
 }
 
 function toolName(args) {
@@ -279,7 +318,7 @@ function look(args) {
   const [name, rest] = toolName(args), o = options(rest, { release: V, commit: V });
   need(o, "release");
   if (!matches(RELEASE, o.release) || (o.commit !== undefined && !matches(SHA, o.commit))) throw usage("--release needs x.y.z and --commit a full commit id");
-  const at = version(name), one = name === "opencode" && /^[01]\./.test(at.version ?? "");
+  const answer = askVersion(name), at = version(name, answer), one = name === "opencode" && /^[01]\./.test(at.version ?? "");
   const found = { tool: at, plugin: PLUGIN[name](o, one), connection: connection(name, process.cwd(), true, one) };
   const byHand = "there is an opencode.jsonc, which this setup cannot change: the user adds the lines by hand";
   if (name === "opencode" && stat(join(openCodeDir(), "opencode.jsonc"))) {
@@ -287,7 +326,10 @@ function look(args) {
     if (found.connection.state === "missing") found.connection = { state: "stop", wrong: [{ where: "your opencode.jsonc", why: [byHand] }] };
   }
   if (name === "claude-code" && found.connection.state === "missing" && !["missing", "stop"].includes(found.plugin.state)) found.connection = { state: "ready", where: ["the plugin, as plugin:allye:allye"] };
-  return { ok: Object.values(found).every((x) => x.state !== "stop"), ...found };
+  const ok = Object.values(found).every((x) => x.state !== "stop");
+  if (name !== "codex") return { ok, ...found };
+  const openbot = Object.hasOwn(env, "OPENBOT_AGENT_PROCESS"); // only whether it is set, never its value
+  return { ok, ...found, openbot: openbot ? "yes" : "no", live: codexLive(answer, openbot) };
 }
 function folder(args) {
   const [name, rest] = toolName(args), o = options(rest, { path: V });

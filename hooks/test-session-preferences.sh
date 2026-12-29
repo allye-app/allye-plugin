@@ -111,6 +111,7 @@ curl_calls() { [ -f "$SB/log/calls.log" ] && { grep -c '^curl' "$SB/log/calls.lo
 reqs() { wc -l <"$SB/api/requests.log" | tr -d ' '; }
 FIX="Allye hooks: the credential file is unsafe or damaged; run /allye:hooks unpair, then pair again."
 PAIR="Allye hooks: the credential was rejected; run /allye:hooks pair again."
+FIX_NEUTRAL="Allye hooks: the credential file is unsafe or damaged; unpair this tool from Allye, then pair it again."   # no kind can be read
 INACTIVE="Allye hooks: your Allye account or organization is not active."
 
 # expect_silent LABEL: exit 0, no stdout, no stderr.
@@ -313,9 +314,9 @@ done
 # ─── unsafe or damaged files (AC-09, BR-06) ─────────────────────────────────
 #@group s07 1
 echo "== unsafe or damaged =="
-unsafe_case() {  # LABEL: expects the fix hint and no request
+unsafe_case() {  # LABEL [TEXT]: expects the fix hint and no request
   run_hook
-  expect_hint "$1" "$FIX"
+  expect_hint "$1" "${2:-$FIX}"
   check "$1: nothing sent" "0" "$(reqs)"
   check "$1: no curl call" "0" "$(curl_calls)"
   absent "$1: token absent" "$TOKEN" $(LOGS | tr ' ' '\n' | grep -v '^$' | grep -v environ | tr '\n' ' ')
@@ -324,14 +325,14 @@ new_case; mkcred; chmod 644 "$CRED"; unsafe_case "credential mode 0644"; end_cas
 new_case; mkcred; chmod 640 "$CRED"; unsafe_case "credential mode 0640"; end_case
 new_case; mkcred; chmod 604 "$CRED"; unsafe_case "credential mode 0604"; end_case
 new_case; mkcred; chmod 610 "$CRED"; unsafe_case "credential mode 0610"; end_case
-new_case; mkcred; mv "$CRED" "$SB/real-cred"; ln -s "$SB/real-cred" "$CRED"; unsafe_case "credential is a symlink"; end_case
-new_case; mkcred; rm "$CRED"; mkdir "$CRED"; unsafe_case "credential is a directory"; end_case
+new_case; mkcred; mv "$CRED" "$SB/real-cred"; ln -s "$SB/real-cred" "$CRED"; unsafe_case "credential is a symlink" "$FIX_NEUTRAL"; end_case
+new_case; mkcred; rm "$CRED"; mkdir "$CRED"; unsafe_case "credential is a directory" "$FIX_NEUTRAL"; end_case
 new_case; mkcred; chmod 755 "$DATA"; unsafe_case "data dir mode 0755"; end_case
 new_case; mkcred; chmod 770 "$DATA"; unsafe_case "data dir mode 0770"; end_case
 new_case; mkcred; chmod 500 "$DATA"; unsafe_case "data dir mode 0500"; chmod 700 "$DATA"; end_case
-new_case; mkcred; mv "$DATA" "$SB/real-dir"; ln -s "$SB/real-dir" "$DATA"; unsafe_case "data dir is a symlink"; end_case
-new_case; mkcred; echo '{not json' >"$CRED"; chmod 600 "$CRED"; unsafe_case "credential is not JSON"; end_case
-new_case; mkcred; echo '[]' >"$CRED"; chmod 600 "$CRED"; unsafe_case "credential is an array"; end_case
+new_case; mkcred; mv "$DATA" "$SB/real-dir"; ln -s "$SB/real-dir" "$DATA"; unsafe_case "data dir is a symlink" "$FIX_NEUTRAL"; end_case
+new_case; mkcred; echo '{not json' >"$CRED"; chmod 600 "$CRED"; unsafe_case "credential is not JSON" "$FIX_NEUTRAL"; end_case
+new_case; mkcred; echo '[]' >"$CRED"; chmod 600 "$CRED"; unsafe_case "credential is an array" "$FIX_NEUTRAL"; end_case
 new_case; mkcred; "$JQ_BIN" 'del(.token)' "$CRED" >"$SB/c.json" && cp "$SB/c.json" "$CRED"; chmod 600 "$CRED"; unsafe_case "credential without token"; end_case
 for bad in "alyh_short" "alyx_$(printf 'a%.0s' $(seq 1 43))" "alyh_$(printf 'a%.0s' $(seq 1 44))" "alyh_$(printf 'a%.0s' $(seq 1 42))!" "alyh_$(printf 'a%.0s' $(seq 1 43))"$'\n' ""; do
   new_case; mkcred; "$JQ_BIN" --arg t "$bad" '.token = $t' "$CRED" >"$SB/c.json" && cp "$SB/c.json" "$CRED"; chmod 600 "$CRED"
@@ -433,6 +434,37 @@ check "many one-character lines: at most 9000 code points" "yes" "$([ "$LEN" -le
 check "many one-character lines: ends with the marker" "[more preferences omitted]" "$(ctx | tail -n 1)"
 check "many one-character lines: finishes within the hook timeout" "yes" "$([ "$ELAPSED" -lt 5 ] && echo yes || echo no)"
 end_case
+
+#@group s11 1
+echo "== client kind (ALY-354.1 AC-04, AC-10, BR-05, D-13) =="
+setkind() { "$JQ_BIN" "$1" "$CRED" >"$SB/c.json" && cat "$SB/c.json" >"$CRED"; }
+FIX_CODEX="Allye hooks: the credential file is unsafe or damaged; the user can call the skill allye-hooks with unpair, then with pair."
+PAIR_CODEX="Allye hooks: the credential was rejected; the user can call the skill allye-hooks with pair to pair again."
+new_case; mkcred; run_hook; PLAIN="$OUT"
+for k in claude-code codex opencode; do
+  setkind ".clientKind = \"$k\""; run_hook
+  check "kind $k: the same preferences as a file without a kind" "$PLAIN" "$OUT"
+done
+check "the output holds only the two keys Codex accepts" "additionalContext,hookEventName hookSpecificOutput" "$(printf '%s' "$OUT" | "$JQ_BIN" -r '"\(.hookSpecificOutput | keys | join(",")) \(keys | join(","))"')"
+end_case
+for bad in '"pi"' '"Codex"' '"codex\n"' '""' null 7 '["codex"]'; do
+  new_case; mkcred; setkind ".clientKind = $bad"; RUN_ENV=("LIVE_KIND=codex" "KIND=codex" "ALLYE_CLIENT_KIND=codex")
+  run_hook; expect_silent "kind $bad"
+  check "kind $bad: no call" "0" "$(curl_calls)"
+  chmod 644 "$CRED"; run_hook; expect_silent "kind $bad, unsafe file"
+  end_case
+done
+new_case; mkcred; setkind '.clientKind = "codex"'; api_mode err 401 HOOK_CREDENTIAL_INVALID
+run_hook; expect_hint "codex, 401" "$PAIR_CODEX"
+api_mode err 401 USER_INACTIVE; run_hook; expect_hint "codex, inactive" "$INACTIVE"
+: >"$SB/log/calls.log"; chmod 644 "$CRED"; run_hook; expect_hint "codex, unsafe mode" "$FIX_CODEX"
+chmod 600 "$CRED"; setkind '.token = "x"'; run_hook; expect_hint "codex, damaged token" "$FIX_CODEX"
+check "codex, unsafe or damaged: no call" "0" "$(curl_calls)"
+end_case
+new_case; mkcred; setkind '.clientKind = "opencode"'; api_mode err 401 HOOK_CREDENTIAL_INVALID
+run_hook; expect_hint "opencode, 401: names no command of another tool" "Allye hooks: the credential was rejected; pair this tool with Allye again."
+end_case
+new_case; mkdir -p "$DATA"; chmod 755 "$DATA"; run_hook; expect_silent "unsafe data dir without a credential file"; end_case
 
 fake_stop
 check "no fake API process survives the run" "0" "$(fake_survivors)"

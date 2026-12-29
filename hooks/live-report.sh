@@ -8,6 +8,11 @@
 # credential (hooks/lib/credential.sh, the ALY-195 checks), `live` is not switched off (flag file
 # $CLAUDE_PLUGIN_DATA/live/off), not marked disabled ($CLAUDE_PLUGIN_DATA/live/disabled), and jq, curl
 # and a SHA-256 tool exist. Runtime: bash 3.2+, curl, jq, sha256sum or shasum. No node.
+#
+# Client kind (ALY-354.2, BR-03, BR-05): LIVE_KIND comes only from the paired credential (load_live_credential). Codex calls this script with
+# nearly the same payloads (codex-rs/hooks/src/schema.rs at rust-v0.180.0). Everything below that reads a transcript, a subagent metadata
+# file or a mission log, builds a session label or hashes a tool call (`h`) runs for `claude-code` ONLY; every other kind sends less.
+# For `codex` the jq program also maps Interrupt, a prompt inside a helper and apply_patch.
 set -u
 umask 077
 LC_ALL=C   # plain shell variable (not exported): bash character ranges match bytes only
@@ -195,6 +200,7 @@ rd_left() {  # prints the budget left as S.mmm; fails once it is spent (or when 
 # checks the opened descriptor again and reads only from it (a FIFO swapped in blocks the open and is killed by the budget).
 claude_safe_tail() {
   local f="$1" n="$2" re="${3:-}" base left
+  [ "${LIVE_KIND:-claude-code}" = claude-code ] || return 1   # ALY-354.2 (S-07): no file of Claude Code is opened for another tool
   [ -n "$re" ] || re='^agent-[A-Za-z0-9_-]{1,64}\.(jsonl|meta\.json)$'
   [[ "$n" =~ ^[0-9]{1,8}$ ]] || return 1
   case "$f" in /*) ;; *) return 1 ;; esac
@@ -515,17 +521,18 @@ batch_build() {
   strip=0
   if [ -e "$LIVE_DIR/activity-off" ] || [ -L "$LIVE_DIR/activity-off" ] || [ -e "$LIVE_DIR/detailed-off" ] || [ -L "$LIVE_DIR/detailed-off" ]; then strip=1; fi
   notu=0; if notu_active; then notu=1; fi   # ALY-269.2 (AC-12): after a 400 for tu/cmd_end the batch goes without them
-  base=$(printf '{"client":{"kind":"claude-code"},"session":{"hash":"%s"},"events":[' "$HASH")
-  out=$(head -n "$n" "$SPOOL" 2>/dev/null | jq -Rn -r --arg base "$base" --arg strip "$strip" --arg notu "$notu" --argjson now "$now" "$(jq_valid_def)"'
+  # ALY-354.2 (BR-03): a line spooled before (or by) anything else still leaves without `h` and without a label for a kind other than claude-code
+  base=$(printf '{"client":{"kind":"%s"},"session":{"hash":"%s"},"events":[' "$LIVE_KIND" "$HASH")
+  out=$(head -n "$n" "$SPOOL" 2>/dev/null | jq -Rn -r --arg base "$base" --arg kind "$LIVE_KIND" --arg strip "$strip" --arg notu "$notu" --argjson now "$now" "$(jq_valid_def)"'
     [inputs] as $L
     | (reduce range(0; $L | length) as $i ({evs: [], size: (($base | utf8bytelength) + 2), k: 0, max: 0, done: false};
         if .done then .
         else (($L[$i] | try fromjson catch null)) as $e
           | if ($e | ok | not) then .k = $i + 1
             elif ($e | fresh($now) | not) then .k = $i + 1 | .max = ([.max, $e.seq] | max)
-            elif $strip == "1" and $e.type == "label" then .k = $i + 1 | .max = ([.max, $e.seq] | max)   # a label is display text (ALY-263.6, BR-03): not sent while texts are off
+            elif ($strip == "1" or $kind != "claude-code") and $e.type == "label" then .k = $i + 1 | .max = ([.max, $e.seq] | max)   # a label is display text (ALY-263.6, BR-03): not sent while texts are off
             elif $notu == "1" and $e.type == "cmd_end" then .k = $i + 1 | .max = ([.max, $e.seq] | max)   # ALY-269.2: dropped for 10 minutes after a 400
-            else ($e | keep | (if $notu == "1" then del(.tu) else . end) | if $strip == "1" then del(.activity) | (if (.sub | type) == "object" then .sub |= del(.desc, .summary) else . end) else . end) as $ev | ($ev | tojson | utf8bytelength) as $len
+            else ($e | keep | (if $kind != "claude-code" then del(.h) else . end) | (if $notu == "1" then del(.tu) else . end) | if $strip == "1" then del(.activity) | (if (.sub | type) == "object" then .sub |= del(.desc, .summary) else . end) else . end) as $ev | ($ev | tojson | utf8bytelength) as $len
               | (if (.evs | length) > 0 then 1 else 0 end) as $sep
               | if ((.evs | length) >= 50) or (((.evs | length) > 0) and ((.size + $sep + $len) > 16384)) then .done = true
                 elif (.size + $sep + $len) > 16384 then .k = $i + 1 | .max = ([.max, $ev.seq] | max)
@@ -557,12 +564,12 @@ spool_drop_sent() {
 # mark_disabled: 401 with an invalid-credential or inactive-account code. The marker names the credential it was
 # written for and the spool is discarded; the next pairing clears the marker and the session opens with `state started`.
 mark_disabled() {
-  local tmp old_token="$LIVE_TOKEN" old_api="$LIVE_API" cur
+  local tmp old_token="$LIVE_TOKEN" old_api="$LIVE_API" old_kind="$LIVE_KIND" cur
   credfp
   # Only for the credential that was flushing: after a re-pair a late 401 for the old token must neither disable nor
   # discard what was spooled with the new one (lines of the old credential then stay and go out with the new token).
-  load_live_credential "$DIR" || { LIVE_TOKEN="$old_token"; LIVE_API="$old_api"; return 0; }
-  cur=$(printf '%s' "$LIVE_TOKEN" | sha_hex); LIVE_TOKEN="$old_token"; LIVE_API="$old_api"
+  load_live_credential "$DIR" || { LIVE_TOKEN="$old_token"; LIVE_API="$old_api"; LIVE_KIND="$old_kind"; return 0; }
+  cur=$(printf '%s' "$LIVE_TOKEN" | sha_hex); LIVE_TOKEN="$old_token"; LIVE_API="$old_api"; LIVE_KIND="$old_kind"
   [ "$cur" = "$CFP" ] || return 0
   tmp=$(mktemp "$LIVE_DIR/.disabled.XXXXXX" 2>/dev/null) || return 0; TMPF="$tmp"
   printf 'cred:%s' "$CFP" >"$tmp" 2>/dev/null && mv -f "$tmp" "$LIVE_DIR/disabled" 2>/dev/null || rm -f "$tmp" 2>/dev/null
@@ -850,7 +857,7 @@ final_exit() {
 # shells (sh, bash, dash, zsh, ksh, fish; a leading `-` stripped) and wrappers (env, timeout, nohup, stdbuf, setsid,
 # flock, script) are skipped; the walk stops at a process of another uid, at PID 1 or after 8 levels; the first other
 # process is the owner only if its name (the 15-character comm) is exactly claude, node, bun or node-MainThread (the
-# main-thread name Node 26 gives itself); fail safe: tmux, screen, sshd, systemd are never owners. Prints "<pid> <start>". Linux reads only /proc/<pid>/stat and the owner of /proc/<pid>;
+# main-thread name Node 26 gives itself), or codex for a Codex credential (ALY-354.2); fail safe: tmux, screen, sshd, systemd are never owners. Prints "<pid> <start>". Linux reads only /proc/<pid>/stat and the owner of /proc/<pid>;
 # elsewhere `ps -o ppid=,uid=,state=,comm=` (checked manually on macOS). Every value is matched as digits before use.
 owner_find() {
   local p="$1" lvl=0 l c pp u st
@@ -870,7 +877,9 @@ owner_find() {
     c=${c#-}
     case "$c" in
       sh|bash|dash|zsh|ksh|fish|env|timeout|nohup|stdbuf|setsid|flock|script) p="$pp"; continue ;;
-      claude|node|bun|node-MainThread) st=$(proc_start "$p") || return 1; [[ "$st" =~ ^[0-9]+$ ]] || return 1; printf '%s %s' "$p" "$st"; return 0 ;;
+      claude|node|bun|node-MainThread|codex)
+        [ "$c" != codex ] || [ "${LIVE_KIND:-}" = codex ] || return 1
+        st=$(proc_start "$p") || return 1; [[ "$st" =~ ^[0-9]+$ ]] || return 1; printf '%s %s' "$p" "$st"; return 0 ;;
       *) return 1 ;;
     esac
   done
@@ -1035,8 +1044,8 @@ watch_end_run() {
     [[ "$m" =~ ^[0-9]{1,16}$ ]] && [ "$m" -ge "$new" ] && new=$((m + 1))
   fi
   [ "$new" -lt 9007199254740991 ] || { watch_unlock; return 0; }
-  body=$(jq -nc --arg h "$HASH" --argjson s "$new" --arg at "$at" \
-    '{client: {kind: "claude-code"}, session: {hash: $h}, events: [{seq: $s, at: $at, type: "state", state: "ended", code: "end_process_gone"}]}' 2>/dev/null) || body=""
+  body=$(jq -nc --arg h "$HASH" --argjson s "$new" --arg at "$at" --arg kind "$LIVE_KIND" \
+    '{client: {kind: $kind}, session: {hash: $h}, events: [{seq: $s, at: $at, type: "state", state: "ended", code: "end_process_gone"}]}' 2>/dev/null) || body=""
   [ -n "$body" ] || { watch_unlock; return 0; }
   tmp=$(mktemp "$LIVE_DIR/.seq.XXXXXX" 2>/dev/null) || { watch_unlock; return 0; }; TMPF="$tmp"
   printf '%s' "$new" >"$tmp" 2>/dev/null && mv -f "$tmp" "$SEQF" 2>/dev/null || { rm -f "$tmp" 2>/dev/null; watch_unlock; return 0; }
@@ -1122,7 +1131,9 @@ meta_description() {
     objects | select(((.agentId // .agent_id // $id) | . == $id)) | .description | strings | select(length > 0) | .[0:4096]' 2>/dev/null
 }
 HBC=-1; HBK=""
-{
+# ALY-354.2 (S-07): only for claude-code. For Codex the report lines come from last_assistant_message alone, and a `meta_desc` key of the
+# payload is ignored by the jq program (metadesc).
+[ "$LIVE_KIND" != claude-code ] || {
   # ALY-263.13 (AC-16): the stop read below can only select a payload that names SubagentStop; a payload without that text, and without a
   # backslash (a JSON escape could spell the name), skips the jq call
   TRF=""
@@ -1183,7 +1194,7 @@ label_state_read() {  # sets LBLMS and LBLSTORED from $LBLF, or empties them (ab
   if [[ "$l" =~ ^([0-9]{13})\ (\{.*\})$ ]]; then LBLMS="${BASH_REMATCH[1]}"; LBLSTORED="${BASH_REMATCH[2]}"; fi
 }
 LBLF="$LIVE_DIR/$HASH.label"
-if ! texts_off; then
+if [ "$LIVE_KIND" = claude-code ] && ! texts_off; then   # ALY-354.2 (BR-03): no label for another kind, also not from ALLYE_SESSION_LABEL
   label_state_read
   # ALY-263.13: no clock fork when the stored time is plainly recent: bash's own clock decides "not due" (the date shim of the tests
   # sets a fake clock, so any other case, a stored time ahead of the real clock included, goes through now_ms as before).
@@ -1296,7 +1307,7 @@ if [ "$TKFAST" = 0 ] && ! texts_off; then
         | select([.t, .s | test("\n")] | any | not)' 2>/dev/null) || TRF=""
       if [ -n "$TRF" ]; then
         TKI=$(printf '%s' "$TRF" | jq -r '.i' 2>/dev/null) || TKI=""
-        if [[ "$TKI" =~ ^[A-Za-z0-9_-]{1,64}$ ]] && ! tk_tried "$TKI"; then
+        if [ "$LIVE_KIND" = claude-code ] && [[ "$TKI" =~ ^[A-Za-z0-9_-]{1,64}$ ]] && ! tk_tried "$TKI"; then
           TKID="$TKI"; tk_prefix
           [[ "$RD_END" =~ ^[0-9]{13}$ ]] || RD_END="$(( $(now_ms) + 2000 ))"
           if MDP=$(agent_file_of meta.json) && TKDESC=$(meta_description "$MDP"; printf x); then TKDESC="${TKDESC%x}"; else TKDESC=""; fi
@@ -1322,7 +1333,7 @@ fi
 # and whose count is not lower; a count or identity of a widened read, or unknown, never closes (a window count alone proves nothing).
 # A file of the former shape (no line 1) is read by the jq program but never sets a check: its entries cannot close either.
 TCL='[]'
-case "$INPUT" in
+[ "$LIVE_KIND" != claude-code ] || case "$INPUT" in   # ALY-354.2 (S-07): the tail close reads a transcript
   *'"SubagentStop"'*|*'"SessionEnd"'*) ;;
   *)
     RSD=""
@@ -1552,7 +1563,7 @@ def newfields($ty):
   + (if $ck != null then {checks: ($ck | map_values(int99))} else {} end)
   + (if $sv != null then {findings: ($sv | map_values(int99))} else {} end);
 # ALY-263.4 (AC-07): meta_desc is set only by the shell from the metadata file; cleaned like the other texts, nothing while texts are off.
-def metadesc: if $txt == "1" then ((.meta_desc | if type == "string" then actphrase(actcap) else null end) as $d | if $d != null then {desc: $d} else {} end) else {} end;
+def metadesc: if $txt == "1" and $kind == "claude-code" then ((.meta_desc | if type == "string" then actphrase(actcap) else null end) as $d | if $d != null then {desc: $d} else {} end) else {} end;
 # ALY-263.12 (AC-14): the code ready|approved only from a status line at column 0, once per report, whose first-match outcome is pass.
 def statuscode: (chipline("status"; "(?<v>ready|approved)")) as $sc | if $sc != null and (stline | IN("ready","approved")) and stline == $sc.v then $sc.v else null end;
 def substop: outcome as $r | (statuscode // $r.c) as $cd | (tkline // null) as $t
@@ -1711,25 +1722,30 @@ def tooltpl:
 def toolphrase: if $txt != "1" then null else ([actof // tooltpl] | .[0]) end;
 # ALY-269.2 (AC-02, D-01): `tu`, the hook call id, only when it passes idok (omitted otherwise, never null); only on tool and sub_tool events.
 def tuf: if (.tool_use_id | idok) then {tu: .tool_use_id} else {} end;
+# ALY-354.2 (S-08): Codex edits files through apply_patch, whose input is the patch itself: one constant phrase, nothing of the input is read.
+def evphrase: if $kind == "codex" and .tool_name == "apply_patch" then (if $txt == "1" then "Edit files" else null end) else toolphrase end;
 def toolev:
   redtool as $t
   | if (.agent_id // null) != null then
-    (subof) as $s | if $s != null and $t != null then toolphrase as $a | [({type: "sub_tool", tool: $t, sub: $s} + tuf) | withact($a)] else trig end
-  elif $t != null then toolphrase as $m | [({type: "tool", tool: $t} + tuf) | withact($m)]
+    (subof) as $s | if $s != null and $t != null then evphrase as $a | [({type: "sub_tool", tool: $t, sub: $s} + tuf) | withact($a)] else trig end
+  elif $t != null then evphrase as $m | [({type: "tool", tool: $t} + tuf) | withact($m)]
   else trig end;
 # ALY-269.2 (AC-02, D-01, D-13): the end of a call, from PostToolUse (ok true) and PostToolUseFailure (ok false, never read from the response).
 # The trigger stays first. hk is an internal marker that bash replaces by `h` (the sha256 of the canonical input) or removes; a subagent whose
 # id fails its pattern sends the trigger alone, like a tool event does.
+# ALY-354.2 (BR-03, S-02): the marker exists for claude-code only, so no hash is ever computed for another kind.
+def hkf: if $kind == "claude-code" then {hk: true} else {} end;
 def cmdend($ok):
   [{type: "trig"}] + (
-    if (.agent_id // null) != null then (subof) as $s | if $s != null then [{type: "cmd_end", ok: $ok, sub: $s} + tuf + {hk: true}] else [] end
-    else [{type: "cmd_end", ok: $ok} + tuf + {hk: true}] end);
+    if (.agent_id // null) != null then (subof) as $s | if $s != null then [{type: "cmd_end", ok: $ok, sub: $s} + tuf + hkf] else [] end
+    else [{type: "cmd_end", ok: $ok} + tuf + hkf] end);
 def failcode: .error as $x | if ($x | type) == "string" and (["rate_limit","authentication_failed","billing_error","invalid_request","server_error","max_output_tokens"] | index($x)) != null then "cli_error_" + $x else "cli_error_unknown" end;
 def endcode: .reason as $x | if ($x | type) == "string" and (["clear","resume","logout","prompt_input_exit"] | index($x)) != null then "end_" + $x else "end_other" end;
 def evs:
   .hook_event_name as $e
   | if   $e == "SessionStart"        then (if (.source | IN("startup","resume","clear","compact","fork")) then st("started") else [] end)
-    elif $e == "UserPromptSubmit"    then st("working")
+    # ALY-354.2: Codex sends agent_id with a prompt given to a helper; it says nothing about the main session
+    elif $e == "UserPromptSubmit"    then (if $kind == "codex" and (.agent_id // null) != null then [] else st("working") end)
     elif $e == "UserPromptExpansion" then []
     elif $e == "PreToolUse"          then (if .tool_name == "AskUserQuestion" then stc("waiting_input"; "asked_question") else toolev end)
     elif $e == "PostToolUse"         then cmdend(true)    # D-01: no tool event from Post; the BR-14 trigger and the command end (ALY-269.2)
@@ -1740,6 +1756,7 @@ def evs:
     elif $e == "SubagentStart"       then (subof as $s | if $s != null then [{type: "sub_start", sub: $s}] else trig end)
     elif $e == "SubagentStop"        then (subof as $s | if $s != null then [substop] else [] end)
     elif $e == "Stop"                then stc("idle"; "turn_ended")
+    elif $e == "Interrupt" and $kind == "codex" then stc("idle"; "turn_ended")   # ALY-354.2: the user stopped the turn; Codex sends no Stop then
     elif $e == "StopFailure"         then stc("error"; failcode)
     elif $e == "SessionEnd"          then stc("ended"; endcode)
     else [] end;
@@ -1781,7 +1798,7 @@ def cwdc:
 def pathok: type == "string" and length <= 4096 and test("\\A/") and (test("[\u0000-\u001f\u007f]") | not);
 def gatec:
   ([.tool_input | objects | .file_path] | .[0]) as $fp
-  | if .hook_event_name == "PostToolUse" and (.tool_name | IN("Write","Edit")) and (.agent_id // null) == null
+  | if $kind == "claude-code" and .hook_event_name == "PostToolUse" and (.tool_name | IN("Write","Edit")) and (.agent_id // null) == null
        and ($fp | pathok) and (.cwd | pathok)
     then [$fp, .cwd] else null end;
 # ALY-217.6 (D-24 b), ALY-258.1 (D-32): the Agent/Task stash, [{t: subagent type, ms: Unix ms, a: cleaned description or "",
@@ -2061,7 +2078,7 @@ elif pfcap "$SUBSF"; then SUBOK=1; SUBSRC="$SUBSF"
 elif pfc "$SUBSF"; then SUBOK=1; fi
 MS=$(now_ms)
 [[ "$MS" =~ ^[1-9][0-9]{0,15}$ ]] || exit 0
-RESULT=$(printf '%s' "$INPUT" | jq -r --arg last "$LAST" --arg at "$AT" --arg txt "$ACT" --rawfile stash "$STASHSRC" --arg subok "$SUBOK" --rawfile subs "$SUBSRC" --arg actok "$ACTOK" --rawfile acts "$ACTSRC" --rawfile lblraw <(printf '%s' "$LBLIN") --arg tkok "$TKOK" --rawfile tkmem "$TKSRC" --arg tkid "$TKID" --rawfile tkdesc <(printf '%s' "$TKDESC") --arg tkpfx "$TKPFX" --arg rsok "$RSOK" --rawfile rsm "$RSMSRC" --argjson hbc "$HBC" --arg hbk "$HBK" --rawfile tcl <(printf '%s' "$TCL") --argjson nowms "$MS" "$JQ_PROG" 2>/dev/null) || exit 0
+RESULT=$(printf '%s' "$INPUT" | jq -r --arg kind "$LIVE_KIND" --arg last "$LAST" --arg at "$AT" --arg txt "$ACT" --rawfile stash "$STASHSRC" --arg subok "$SUBOK" --rawfile subs "$SUBSRC" --arg actok "$ACTOK" --rawfile acts "$ACTSRC" --rawfile lblraw <(printf '%s' "$LBLIN") --arg tkok "$TKOK" --rawfile tkmem "$TKSRC" --arg tkid "$TKID" --rawfile tkdesc <(printf '%s' "$TKDESC") --arg tkpfx "$TKPFX" --arg rsok "$RSOK" --rawfile rsm "$RSMSRC" --argjson hbc "$HBC" --arg hbk "$HBK" --rawfile tcl <(printf '%s' "$TCL") --argjson nowms "$MS" "$JQ_PROG" 2>/dev/null) || exit 0
 # Output: new last state, bind candidate (or -), cwd for the branch source (or -), gates path and cwd (or -, -),
 # watcher trigger (start = a SessionStart of a known source, prompt = UserPromptSubmit, or -), the new Agent/Task
 # stash (or - to leave it), the new seen-set as space-separated ids (or - to leave it), the new last-phrase memory (or -),

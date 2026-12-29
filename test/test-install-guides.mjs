@@ -316,6 +316,7 @@ const needCode = (file, re, why) => {
   if (!code[file].some((l) => re.test(l.text))) fail(`docs/${file}: no command line matches ${re} (${why})`);
 };
 needCode("install-codex.md", /\b(?:curl|wget)\b[^\n]*refs\/tags\/v/, "tag archive download");
+for (const f of ["install-codex.md", "update-codex.md", "setup-tools.md"]) needCode(f, /\bcodex\s+plugin\s+marketplace\s+add\s+allye-app\/allye-plugin\s+--ref\s+(?:"v\$VERSION"|v<version>)/, "pinned Live marketplace (ALY-354 AC-09)");
 for (const f of ["install-opencode.md", "update-opencode.md"]) {
   needCode(f, /allye-opencode@[^\n]*(?:\$v\b|\$\{?VERSION|\$pin)|(?:\$v\b|\$\{?VERSION)[^\n]*allye-opencode@/, "pinned plugin");
 }
@@ -380,7 +381,7 @@ const SETUP_RULES = [
   ["install-openbot.md", "Step 4", "D-13 and the inherited access", "**you get the skill too**", "**a new bot gets your own access**", "With full access a list of folders is no limit.", "Offer to stop so that the user can limit you first", "takes it off you again by itself"],
   ["install-openbot.md", "Step 5", "D-14 the first message holds only checked values", "The description starts with the marker of `record intent`", "It holds only checked keys, ids, folders and the version."],
   ["install-openbot.md", "Step 6", "AC-02 AC-06 the comparison and the answer", "`Allye Commander <version> ready for <KEY>`", "`foreign` must be 0", "Name each list of `notCompared`.", "Take the skill off yourself, without a question", "only with the skillId of the record", "only when every Commander is checked"],
-  ["install-openbot.md", "Step 6", "ALY-347 AC-08 no Live in OpenBot", "Live is not available in OpenBot yet; today only Claude Code has it.", "Offer no pairing."],
+  ["install-openbot.md", "Step 6", "ALY-347 AC-08 no Live in OpenBot", "Live is not available in OpenBot yet; today only Claude Code and Codex have it, outside OpenBot.", "Offer no pairing."],
   ["install-openbot.md", "List and remove", "AC-13 each removal has its yes", "Each needs its own yes", "only in a turn that a message of the user started", "nothing brings them back", "Say first that every bot loses it."],
   ["install-openbot.md", "First", "V-01 the tools come first, in one place", "Always, also for a test of an unreleased version, and before any other step.", "go on with \"One yes at the start\"", "Keep each other `missing` line for the final list"],
   ["install-openbot.md", "First", "V-01 what stops the setup, and Node.js off the search path", "**`git`, `curl`, `tar`, `gzip` or `awk` missing:**", "Stop; nothing has changed.", "**`node: missing`, but `$HOME/.local/bin/node` is there:** do not install."],
@@ -405,9 +406,9 @@ for (const [file, heading, name, ...rule] of SETUP_RULES) {
   }
 }
 {
-  // ALY-347 AC-09: the README counts the Live question of Claude Code on top of the three.
+  // ALY-347 AC-09, ALY-354 AC-08: the README counts the Live question of Claude Code and Codex on top of the three.
   const guided = readFileSync(join(root, "README.md"), "utf8").split("\n").find((l) => l.startsWith("- **Guided setup, for Claude Code")) ?? "";
-  if (!guided.includes("You answer at most three questions and sign in once; in Claude Code the setup also offers Live")) fail("README.md: the guided setup must name the Live question of Claude Code beside the three questions");
+  if (!guided.includes("You answer at most three questions and sign in once; in Claude Code and Codex the setup also offers Live")) fail("README.md: the guided setup must name the Live question of Claude Code and Codex beside the three questions");
 }
 if (/openbot/i.test(setupDocs["setup-projects.md"])) fail("docs/setup-projects.md: shared steps name no single tool (D-12)");
 const sentences = setupDocs["install-openbot.md"].split("\n").filter((l) => l.startsWith("> "));

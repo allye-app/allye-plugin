@@ -96,12 +96,15 @@ const server = createServer((req, res) => {
       const token = `alyh_${createHash("sha256").update(body.pairingCode).digest("base64url")}`;
       writeFileSync(`${dir}/last-token`, token);
       const hostile = mode === "hostile";
+      // exchange-kind (ALY-354.1): the JSON value of a `clientKind` in the answer; absent = no such field (the API of today).
+      const kind = read("exchange-kind", "");
       return send(res, 201, envelope({
         token,
         email: hostile ? "dev\u001b[31m@example.test‮" : "dev@example.test",
         tenantName: hostile ? "Acme\u001b]0;pwn\u0007 Org​" : "Acme Org",
         deviceName: p.deviceName,
         absoluteExpiresAt: "2026-04-01T00:00:00.000Z",
+        ...(kind ? { clientKind: JSON.parse(kind) } : {}),
       }));
     }
     // Ingest route of the Live reporter (hooks/test-live-report.sh). Its own control files, so the

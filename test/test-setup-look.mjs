@@ -260,3 +260,36 @@ test("an entry that only the start folder brings is not enough for the whole too
     assert.match(r.connection.where.join(), /project file/);
   });
 });
+
+test("codex: whether Live can be offered, and why not, never stops the setup (ALY-354 AC-08)", async () => {
+  const market = (source) => `[marketplaces.allye-marketplace]\nsource_type = "git"\nsource = "${source}"\n`, OURS = market("https://github.com/allye-app/allye-plugin.git");
+  const cache = (name, version) => `.codex/plugins/cache/allye-marketplace/${name}/${version}/README.md`, toml = ".codex/config.toml";
+  const table = (id, more = "enabled = true") => `[plugins."${id}"]\n${more}\n`, live = "allye-live@allye-marketplace";
+  // [version line, files, state, reason or version]
+  await each([
+    ["codex-cli 0.180.0", {}, "missing"], ["codex-cli 0.181.2", {}, "missing"], ["codex-cli 1.0.0", { [toml]: OURS }, "missing"],
+    ["codex-cli 0.179.9", {}, "no", /0\.180\.0 or newer/], ["codex-cli 0.99.0", {}, "no", /0\.180\.0 or newer/], ["codex-cli 0.180.0-alpha.3", {}, "no", /0\.180\.0 or newer/], ["codex-cli 0.180", {}, "no", /cannot be read/], ["codex", {}, "no", /cannot be read/],
+    ["codex-cli 0.180.0", { [cache("allye-live", "1.0.0")]: "x", [toml]: OURS + table(live) }, "installed", "1.0.0"],
+    ["codex-cli 0.180.0", { [cache("allye-live", KEY)]: "x" }, "installed"],
+    ["codex-cli 0.180.0", { [cache("allye-live", "1.0.0")]: "x", [toml]: table(live, "enabled = false") }, "no", /switched off/],
+    ["codex-cli 0.180.0", { [cache("allye", "4.0.0")]: "x" }, "no", /made for Claude Code.*removes it first/],
+    ["codex-cli 0.180.0", { [toml]: table("allye@allye-marketplace") }, "no", /made for Claude Code/],
+    ["codex-cli 0.180.0", { [cache("allye", "4.0.0")]: "x", [cache("allye-live", "1.0.0")]: "x" }, "no", /made for Claude Code/],
+    ["codex-cli 0.180.0", { [toml]: `[hooks.state."allye@allye-marketplace:hooks/hooks.json:stop:0:0"]\nenabled = true\n${table("allye@other")}` }, "missing"],
+    ["codex-cli 0.180.0", { [toml]: market(`https://${KEY}@evil.example/allye-plugin.git`) }, "no", /another source/],
+  ], async ([version, files, state, more], i) => {
+    const h = withEntry("codex", GOOD, { version });
+    for (const [f, text] of Object.entries(files)) put(join(h, f), text);
+    const r = await at("codex", h);
+    assert.deepEqual([r.code, r.openbot, r.live.state], [0, "no", state], `case ${i}: ${JSON.stringify(r)}`);
+    if (more instanceof RegExp) assert.match(r.live.why, more, `case ${i}`); else assert.equal(r.live.version, more, `case ${i}`);
+  });
+});
+
+test("codex: inside OpenBot the look says so, whatever the value, and never shows it (ALY-354 AC-08)", async () => {
+  for (const OPENBOT_AGENT_PROCESS of ["1", "0", "", KEY]) {
+    const r = await at("codex", withEntry("codex", GOOD, { version: "codex-cli 0.180.0" }), undefined, { OPENBOT_AGENT_PROCESS });
+    assert.deepEqual([r.code, r.openbot, r.live], [0, "yes", { state: "no", why: "not available for Codex inside OpenBot" }], JSON.stringify(OPENBOT_AGENT_PROCESS));
+  }
+  assert.ok(!("openbot" in (await at("pi", withEntry("pi"), undefined, { OPENBOT_AGENT_PROCESS: "1" }))), "only for Codex");
+});
