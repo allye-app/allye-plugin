@@ -291,7 +291,7 @@ matching `.expect` lists every event that must reach the API for the whole array
 `test-live-report.sh` runs them, one hook per payload, with a credential of the kind `codex`; the sections that run every other fixture
 as one Claude Code payload skip `codex-*`.
 
-- Shapes: `codex-rs/hooks/src/schema.rs` of Codex at tag `rust-v0.180.0`, read only. No real Codex was run, so they are not recorded.
+- Shapes: `codex-rs/hooks/src/schema.rs` of Codex at tag `rust-v0.180.0`, read only. They are written from that source, not recorded from a real Codex.
 - `codex-session`: each event of the table in `docs/live-reporting.md` ("Codex"), with an Allye call, a shell call that waits for a
   permission, a patch, a helper with a report, a prompt inside that helper (no event), an interrupted turn and the end.
 - `codex-secrets`: 18 different `MARKER_CDX_*` strings in the prompt, messages, commands, the patch (header, file name and body), tool

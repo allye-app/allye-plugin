@@ -20,7 +20,7 @@ One short real run of 2026-12-29: Codex 0.180.0 in the terminal on Linux, in tem
 | Closing the terminal screen with `/quit` | seen: the session stays open in a background server of Codex; no end was sent at once |
 | `SessionEnd` | seen once, later than the closing of the screen |
 | The process name `codex` when Codex is killed | seen: the watcher sent the end of each open session |
-| Removing and adding the marketplace again | seen: the pairing stays. Whether hooks are reviewed again after a changed content: not observed |
+| Removing and adding the marketplace again | seen: the pairing data stays (imitated Allye). Whether hooks are reviewed again after a changed content: not observed |
 | Hooks in the desktop app, macOS | **not observed** |
 
 Two effects to know:
