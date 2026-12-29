@@ -210,8 +210,7 @@ Now ask, as a question of its own, whether to turn Live on. Answers: "Yes, turn 
 1. `live` was `missing`: run these two, with the version of `<P>`. Codex can ask to approve them. One fails: say what it said, never go around it, go on with Step 4 and end with "Live: off" and that reason.
 
 ```bash
-codex plugin marketplace add allye-app/allye-plugin --ref v<version>
-codex plugin add allye-live@allye-marketplace
+codex plugin marketplace add allye-app/allye-plugin --ref v<version> && codex plugin add allye-live@allye-marketplace
 ```
 
 2. Ask the user to do this and end your turn. This conversation stays open, and the setup goes on here:
