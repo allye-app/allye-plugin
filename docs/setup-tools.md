@@ -167,7 +167,7 @@ Start here only after `Paired` and the yes to the account, or at point 2 when "1
 
 ## Codex: offer Live
 
-In Codex, Live is a small plugin of its own, `allye-live`. **Only the user trusts its hooks and only the user pairs.** Never do one of them for the user, never use a Codex option that skips the review of hooks, and never read a credential or pairing file. This part was not observed in a real Codex yet: say so if something looks different. Whatever happens here, the setup goes on with the projects afterwards and never repeats the Live question in this run. In a later run whose record already holds a project, "go on with Step 4" means: go on as "Run it again" says.
+In Codex, Live is a small plugin of its own, `allye-live`. **Only the user trusts its hooks and only the user pairs.** Never do one of them for the user, never use a Codex option that skips the review of hooks, and never read a credential or pairing file. Pairing with Allye was not observed in a real Codex yet: say so if something looks different. Whatever happens here, the setup goes on with the projects afterwards and never repeats the Live question in this run. In a later run whose record already holds a project, "go on with Step 4" means: go on as "Run it again" says.
 
 ### 1. Look in Codex
 
@@ -290,7 +290,7 @@ Paste the same sentence. Read the real state, never only the record. Do Step 1, 
 
 - Release tags are trusted as published; no signature is checked. The Claude Code plugin is compared with the release only by version and commit.
 - Not verified in the documentation: whether Codex sees a new connection without a new conversation, and the commands of Pi and OMP that remove a connection.
-- Live in Codex: nothing was observed in a real Codex yet. It follows the source of Codex 0.180.0. See [spikes/live-codex.md](spikes/live-codex.md).
+- Live in Codex: the plugin and its hooks were seen working in Codex 0.180.0. Not observed: pairing with Allye and the Live screen. See [spikes/live-codex.md](spikes/live-codex.md).
 - OpenCode 2: the plugin, `/bridge`, the helpers and Step 3 of the install guide were seen working in 2.6.7. Not observed there: real Allye tools, and this guided setup itself. See [spikes/opencode-2.md](spikes/opencode-2.md).
 - Which tool was really run with this guide stands in [spikes/tool-setup.md](spikes/tool-setup.md).
 

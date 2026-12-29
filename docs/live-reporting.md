@@ -76,7 +76,7 @@ It does nothing, with no network call, when reporting is off (`/allye:hooks live
 
 ## Codex
 
-The Codex plugin `allye-live` (`packages/allye-codex`, Codex 0.180.0 or newer) runs the same reporter, a byte-equal copy of `hooks/live-report.sh`. Only the kind in the paired credential file decides what it does, never the environment or a payload: a file without a kind is `claude-code`, and an unknown kind counts as not paired. Without a trusted plugin and a pairing no hook makes a network call. The mapping follows the source of Codex 0.180.0; a real run was [not observed yet](spikes/live-codex.md).
+The Codex plugin `allye-live` (`packages/allye-codex`, Codex 0.180.0 or newer) runs the same reporter, a byte-equal copy of `hooks/live-report.sh`. Only the kind in the paired credential file decides what it does, never the environment or a payload: a file without a kind is `claude-code`, and an unknown kind counts as not paired. Without a trusted plugin and a pairing no hook makes a network call. The mapping follows the source of Codex 0.180.0; a real run saw the hooks, but [not pairing with Allye or the Live screen](spikes/live-codex.md).
 
 | Codex event | Sends |
 |---|---|
