@@ -1,0 +1,133 @@
+/**
+ * The OpenCode 2 half. OpenCode adds the user's general permission rules after a helper's own
+ * rules, and the last match wins: "allow all" would open every tool to a helper that must only
+ * read. So the role is enforced again in hooks, which run after all rules. They only refuse or
+ * ask: a refusal or a question of the user stays.
+ */
+import type { Plugin } from "@opencode/plugin"
+import { realpathSync } from "node:fs"
+import { join, resolve, sep } from "node:path"
+import { crewPrompt, crewRoles, type Crew, type Role } from "./roles.ts"
+import type { SkillsPathsOptions } from "./skills-paths.ts"
+import { bridgeSkill, organizationSkills } from "./skills.ts"
+
+type Setup = Plugin.Plugin["setup"]
+type Context = Parameters<Setup>[0]
+type Rule = { action: string; resource: string; effect: "allow" | "ask" | "deny" }
+
+/** Deny all, then the role's actions. `execute` stays denied, so that OpenCode offers the Allye tools directly. */
+function permissions(role: Role, trusted: readonly string[]): Rule[] {
+  const rule = (action: string, resource: string, effect: Rule["effect"]) => ({ action, resource, effect })
+  return [
+    rule("*", "*", "deny"),
+    rule("external_directory", "*", "ask"),
+    ...trusted.map((folder) => rule("external_directory", join(folder, "*"), "allow")),
+    ...[...role.actions].map((action) => rule(action, "*", "allow")),
+    ...(role.actions.has("read") ? [rule("read", "*.env", "deny"), rule("read", "*.env.*", "deny"), rule("read", "*.env.example", "allow")] : []),
+  ]
+}
+
+/** By the last part of the path, whatever stands before it: a folder, `local:`, a machine or a Windows drive. */
+function isEnvFile(resource: string): boolean {
+  const name = (resource.split(/[\\/]/).findLast((part) => part !== "" && part !== ".") ?? "").toLowerCase()
+  return (name.endsWith(".env") || name.includes(".env.")) && !name.endsWith(".env.example")
+}
+
+function isInside(resource: string, folders: readonly string[]): boolean {
+  const path = resource.replace(/^local:/, "")
+  if (!path.startsWith(sep)) return false
+  const full = resolve(path)
+  return folders.some((folder) => full === folder || full.startsWith(folder + sep))
+}
+
+export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup => async (ctx: Context) => {
+  const roles = crewRoles(crew.agents)
+  const bridge = bridgeSkill(crew.skillsDir)
+  const organization = organizationSkills(options)
+  // A folder above may be a link, and OpenCode may ask with either path.
+  const trusted = [...new Set([bridge, ...organization].flatMap((skill) => [skill.path, realpathSync(skill.path)]))]
+
+  /** Without an agent in the event it is the session's. A session that cannot be read counts as nobody's: null. */
+  const agentOf = async (event: { agent?: string; sessionID: Parameters<Context["session"]["get"]>[0]["sessionID"] }) => {
+    if (event.agent) return event.agent
+    try {
+      const session = await ctx.session.get({ sessionID: event.sessionID })
+      // A main session has no agent until one is chosen; a helper runs in a child session and always has one.
+      return session.agent ?? (session.parentID ? null : undefined)
+    } catch {
+      return null
+    }
+  }
+
+  const limitTools = async (event: { agent: string; tools: Record<string, unknown> }) => {
+    const role = roles.get(event.agent)
+    if (!role) return
+    const behind = role.allye.filter((name) => !Object.hasOwn(event.tools, name))
+    for (const name of Object.keys(event.tools)) {
+      if (role.tools.has(name)) continue
+      if (name === "execute" && behind.length > 0 && (await registered(behind))) continue
+      delete event.tools[name]
+    }
+  }
+  /** Code Mode stays only when it is the way to an Allye tool that is connected but not offered directly. */
+  const registered = async (names: readonly string[]) => {
+    try {
+      return (await ctx.tool.list()).some((tool) => names.includes(tool.id))
+    } catch {
+      return false
+    }
+  }
+
+  // The limits come first: when one of these fails, the load fails and no helper exists.
+  await ctx.permission.hook("evaluate", async (event) => {
+    const agent = await agentOf(event)
+    if (agent === undefined) return
+    const refuse = (message: string) => {
+      event.effect = "deny"
+      event.message = message
+    }
+    if (agent === null) return refuse("Allye: the agent of this call is not known, so it is refused.")
+    const role = roles.get(agent)
+    if (!role) return
+    if (event.action === "external_directory" && role.tools.size > 0) {
+      // Also under "allow all": only the skill folders need no question.
+      if (event.effect === "allow" && !(event.resources.length > 0 && event.resources.every((path) => isInside(path, trusted)))) event.effect = "ask"
+      return
+    }
+    // Code Mode itself gives nothing: each call in it is checked here and in execute.before.
+    if (event.action === "execute" && role.allye.length > 0) return
+    if (!role.actions.has(event.action)) return refuse(`Allye: ${event.action} is not a tool of ${agent}.`)
+    if (event.action === "read" && event.resources.some(isEnvFile)) return refuse("Allye: a helper does not read .env files.")
+  })
+  // Tools that ask no permission (sessions, automations, machines) are refused here, direct and in Code Mode.
+  await ctx.tool.hook("execute.before", (event) => {
+    const role = roles.get(event.agent)
+    if (!role || role.tools.has(event.tool) || (event.tool === "execute" && role.allye.length > 0)) return
+    throw new Error(`Allye: ${event.tool} is not a tool of ${event.agent}.`)
+  })
+  await ctx.session.hook("compaction", limitTools)
+  await ctx.session.hook("generate", limitTools)
+  await ctx.session.hook("context", async (event) => {
+    if (!event.system.some((part) => part.text === crew.bootstrap)) event.system.push({ type: "text", text: crew.bootstrap })
+    await limitTools(event)
+  })
+
+  await ctx.skill.transform((editor) => {
+    if (editor.get("bridge")) editor.remove("bridge")
+    editor.add(bridge as Parameters<typeof editor.add>[0])
+    for (const skill of organization) {
+      if (editor.list().some((other) => other.id === skill.id || other.name === skill.name)) continue
+      editor.add(skill as Parameters<typeof editor.add>[0])
+    }
+  })
+  await ctx.agent.transform((editor) => {
+    for (const { name, description, body } of crew.agents) {
+      editor.update(name, (agent) => {
+        agent.description = description
+        agent.mode = "subagent"
+        agent.system = crewPrompt(body, crew.skillsDir)
+        agent.permissions = permissions(roles.get(name)!, trusted)
+      })
+    }
+  })
+}

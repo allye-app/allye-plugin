@@ -264,11 +264,11 @@ async function opencodeAgents(pkg, user = {}) {
   const index = join(pkg, "src/index.ts"), code = readFileSync(index, "utf8");
   writeFileSync(index, code.replace('"./agents.generated"', '"./agents.generated.ts"').replace('"./bootstrap.generated"', '"./bootstrap.generated.ts"'));
   const out = sh(process.execPath, ["--experimental-strip-types", "--no-warnings", "--input-type=module", "-e",
-    `const { AllyePlugin } = await import(${JSON.stringify(pathToFileURL(index).href)}); const config = ${JSON.stringify(user)};
+    `const { default: plugin } = await import(${JSON.stringify(pathToFileURL(index).href)}); const config = ${JSON.stringify(user)};
     for (const [id, e] of Object.entries(config.agent ?? {})) if (e && typeof e === "object") config.agent[id] = { ...e, options: e.options ?? {}, permission: e.permission ?? {}, steps: e.steps };
     const freeze = (v) => { if (v && typeof v === "object") { Object.values(v).forEach(freeze); Object.freeze(v); } };
     Object.values(config).forEach(freeze);
-    await (await AllyePlugin({})).config(config); console.log(JSON.stringify(config, (_, v) => (v === undefined ? "<undefined>" : v)));`], pkg);
+    await (await plugin.server({})).config(config); console.log(JSON.stringify(config, (_, v) => (v === undefined ? "<undefined>" : v)));`], pkg);
   return JSON.parse(out);
 }
 test("OpenCode: the built package has the Bridge files and nothing of the old crew, and the script runs", (t) => {
@@ -296,6 +296,13 @@ test("AC-05, OpenCode: each of the six agents names its role file in the package
 const RENAMED = { "bridge-architect": "bridge-pathfinder", "bridge-pilot": "bridge-engineer", "bridge-watcher": "bridge-inspector", "bridge-navigator": "bridge-archivist", "bridge-recon": "bridge-scout" };
 const SIX = Object.values(ROLES).map((a) => `bridge-${a}`).sort();
 
+test("OpenCode: the package has one export, with a half for each version", (t) => {
+  const pkg = prepared(t), index = join(pkg, "src/index.ts");
+  writeFileSync(index, readFileSync(index, "utf8").replace('"./agents.generated"', '"./agents.generated.ts"').replace('"./bootstrap.generated"', '"./bootstrap.generated.ts"'));
+  const out = sh(process.execPath, ["--experimental-strip-types", "--no-warnings", "--input-type=module", "-e",
+    `const m = await import(${JSON.stringify(pathToFileURL(index).href)}); console.log(JSON.stringify([Object.keys(m), m.default.id, typeof m.default.server, typeof m.default.setup]));`], pkg);
+  assert.deepEqual(JSON.parse(out), [["default"], "allye", "function", "function"]);
+});
 test("OpenCode: a user's entry under an old id applies to the new agent, and the old one is gone", async (t) => {
   const pkg = prepared(t), crew = (await opencodeAgents(pkg)).agent;
   const get = async (agent) => (await opencodeAgents(pkg, { agent })).agent;
