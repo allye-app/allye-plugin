@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, read
 import { join } from "node:path"
 import { currentUid, isOwn, skillsPaths, type SkillsPathsOptions } from "./skills-paths.ts"
 
+/** `path` is the SKILL.md file, as in OpenCode's own parser: OpenCode looks for the skill's other files beside it. */
 export type SkillText = { id: string; name: string; description?: string; autoinvoke?: boolean; path: string; content: string }
 
 const MAX_BYTES = 1024 * 1024
@@ -43,21 +44,26 @@ function flag(text: string, key: string, before: string): boolean | undefined {
   throw new Error(`${key}: the value cannot be read`)
 }
 
-/** May the model start the skill by itself? The two keys of OpenCode 2.6.7 (packages/core/src/config/plugin/skill-file.ts). */
-function autoinvoke(frontmatter: string): boolean | undefined {
+/** May the model start the skill by itself? The two keys of OpenCode 2.6.7 (packages/core/src/config/plugin/skill-file.ts). Throws when one stands where it is not found, such as behind an alias. */
+function autoinvoke(text: string): boolean | undefined {
+  // Without the comment lines: they may stand in any column and end no block. YAML also ends a line at a lone \r.
+  const lines = text.split(/[\r\n]/).filter((line) => !/^\s*#/.test(line))
+  const frontmatter = lines.join("\n")
   const metadata = frontmatter.match(/^(["']?)metadata\1[ \t]*:.*(?:\n(?:[ \t].*)?)*/m)?.[0] ?? ""
   const disabled = flag(frontmatter, "disable-model-invocation", "^")
-  return flag(metadata, "opencode/autoinvoke", "(?:^[ \\t]+|[{,][ \\t]*)") ?? (disabled ? false : undefined)
+  const auto = flag(metadata, "opencode/autoinvoke", "(?:^[ \\t]+|[{,][ \\t]*)")
+  if (auto === undefined && frontmatter.includes("opencode/autoinvoke")) throw new Error("opencode/autoinvoke: the value cannot be read")
+  return auto ?? (disabled ? false : undefined)
 }
 
-/** `path` is the folder: the skill's own files are read from there. Throws when the text is not a skill. */
+/** The skill in the `SKILL.md` of a folder. Throws when the text is not a skill. */
 export function parseSkill(id: string, folder: string, text: string): SkillText {
   const match = text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n").match(/^---\n([\s\S]*?)\n---(?:\n([\s\S]*))?$/)
   const name = match && field(match[1], "name")
   if (!match || !name) throw new Error(`${folder}: SKILL.md has no frontmatter with a name`)
   const description = field(match[1], "description")
   const auto = autoinvoke(match[1])
-  return { id, name, ...(description ? { description } : {}), ...(auto === undefined ? {} : { autoinvoke: auto }), path: folder, content: (match[2] ?? "").trim() }
+  return { id, name, ...(description ? { description } : {}), ...(auto === undefined ? {} : { autoinvoke: auto }), path: join(folder, "SKILL.md"), content: (match[2] ?? "").trim() }
 }
 
 /** The Bridge skill of this package. Without it the plugin is broken, so a failure is not hidden. */

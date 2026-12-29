@@ -5,15 +5,17 @@
  */
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
-import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { syncBuiltinESMExports } from "node:module"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { RENAMED } from "./renamed-agents.ts"
 import type { CrewAgent } from "./roles.ts"
 import { version2 } from "./v2.ts"
 
 type Any = any
+/** What stands in the registry without this plugin: of plugins before it, or of the user's settings, which OpenCode applies after it. */
+type Own = { skills?: Any[]; commands?: Any[] }
 type Rule = { action: string; resource: string; effect: string }
 const root = resolve(import.meta.dirname, "../../..")
 const skillsDir = join(root, "skills")
@@ -44,11 +46,12 @@ const ACTION: Record<string, string> = { write: "edit", patch: "edit" }
 
 const matches = (pattern: string, value: string) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`, "s").test(value)
 
-function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<string, Any>, sessions = {} as Record<string, Any>, failing = "", mcp = MCP } = {}) {
+function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<string, Any>, sessions = {} as Record<string, Any>, failing = "", mcp = MCP, earlier = {} as Own, later = {} as Own } = {}) {
   const home = mkdtempSync(join(tmpdir(), "allye-v2-"))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const registered: { kind: string; name: string; run: Any }[] = []
   const order: string[] = []
+  const prompts: Any[] = []
   const register = (kind: string) => async (name: string, run: Any) => {
     if (failing === `${kind}.${name}`) throw new Error(`no ${name}`)
     const entry = { kind, name, run }
@@ -67,10 +70,21 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
         if (!sessions[sessionID]) throw new Error("Session not found")
         return { id: sessionID, ...sessions[sessionID] }
       },
+      prompt: async (input: Any) => void prompts.push(input),
     },
     permission: { hook: register("permission") },
     tool: { hook: register("tool"), list: async () => [...BUILT_IN, ...mcp].map((id) => ({ id, name: id })) },
-    skill: { transform: (callback: Any) => register("skill")("transform", callback) },
+    skill: {
+      transform: (callback: Any) => register("skill")("transform", callback),
+      list: async () => {
+        if (failing === "skill.list") throw new Error("no list")
+        return { location: {}, data: state.skills() }
+      },
+    },
+    command: {
+      transform: (callback: Any) => register("command")("transform", callback),
+      list: async () => ({ location: {}, data: state.commands().map(({ name, description }) => ({ name, description })) }),
+    },
     agent: { transform: (callback: Any) => register("agent")("transform", callback) },
   }
   const table = (items: Map<string, Any>, create?: (id: string) => Any) => ({
@@ -95,9 +109,19 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
       }
       return items
     },
-    skills: (own: Any[] = []) => {
+    skills: (own: Any[] = earlier.skills ?? []) => {
       const items = new Map<string, Any>(own.map((skill) => [skill.id, skill]))
       for (const hook of registered.filter((h) => h.kind === "skill")) hook.run(table(items))
+      for (const skill of later.skills ?? []) items.set(skill.id, skill)
+      return [...items.values()]
+    },
+    /** The editor for commands can only add; a second one of the same name replaces the first. */
+    commands: () => {
+      const items = new Map<string, Any>()
+      const add = (command: Any) => void items.set(command.name, command)
+      earlier.commands?.forEach(add)
+      for (const hook of registered.filter((h) => h.kind === "command")) hook.run({ add })
+      later.commands?.forEach(add)
       return [...items.values()]
     },
   }
@@ -111,7 +135,7 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
     return run("permission", "evaluate", { sessionID, ...(agent ? { agent } : {}), action, resources, effect: effect(rules, action, resources) })
   }
   return {
-    ctx, home, order, registered, run, decide, ...state,
+    ctx, home, order, prompts, registered, run, decide, ...state,
     load: async (list = agents) => version2({ bootstrap: START, agents: list, skillsDir }, { env: { XDG_CONFIG_HOME: home } })(ctx as Any),
     dispose: () => registered.splice(0),
     effect: async (...input: Parameters<typeof decide>) => (await decide(...input)).effect,
@@ -134,17 +158,18 @@ function organizationSkill(home: string, id: string, text = `---\nname: ${id}\nd
   return path
 }
 
-test("AC-01: the Bridge skill with its folder, the six helpers and the organization's skills are registered", async (t) => {
+test("AC-01: the Bridge skill with its real file, the six helpers and the organization's skills are registered", async (t) => {
   const e = editor(t)
-  const path = organizationSkill(e.home, "deploy")
+  const folder = organizationSkill(e.home, "deploy")
   organizationSkill(e.home, "damaged", "no frontmatter")
   await e.load()
   const [bridge, deploy, ...more] = e.skills()
   assert.deepEqual(more, [])
-  assert.deepEqual([bridge.id, bridge.name, bridge.path], ["bridge", "bridge", join(root, "skills/bridge")])
+  assert.deepEqual([bridge.id, bridge.name, bridge.path], ["bridge", "bridge", join(root, "skills/bridge/SKILL.md")])
+  assert.ok(existsSync(join(dirname(bridge.path), "flow.md")), "OpenCode reads the skill's other files beside its `path`")
   assert.match(bridge.description, /^Coordinator of the Bridge crew\./)
   assert.match(bridge.content, /^# Bridge\n/)
-  assert.deepEqual(deploy, { id: "deploy", name: "deploy", description: "d", path, content: "body" })
+  assert.deepEqual(deploy, { id: "deploy", name: "deploy", description: "d", path: join(folder, "SKILL.md"), content: "body" })
   const all = e.agents()
   assert.deepEqual([...all.keys()].sort(), [...SIX, "build"])
   const engineer = all.get("bridge-engineer")
@@ -292,6 +317,50 @@ test("BR-02: leaving the project asks under allow all, only the skill folders do
   for (const path of [`${bridge}/*`, "/etc/*"]) assert.equal(await denied.effect("bridge-scout", "external_directory", [path]), "deny", path)
 })
 
+test("BR-02: the folder of an organization skill that is not registered is not trusted", async (t) => {
+  const own = (id: string, name = id) => ({ id, name, path: `/own/${id}/SKILL.md`, content: "own" })
+  const cases = { "same id before": { earlier: { skills: [own("deploy")] } }, "same name before": { earlier: { skills: [own("mine", "deploy")] } }, "the user's own after": { later: { skills: [own("deploy")] } } }
+  for (const [name, registry] of Object.entries(cases)) {
+    for (const general of [[], EVERYTHING]) {
+      const e = editor(t, { general, ...registry })
+      const [deploy, other] = [organizationSkill(e.home, "deploy"), organizationSkill(e.home, "other")]
+      await e.load()
+      const effect = (folder: string) => e.effect("bridge-scout", "external_directory", [`${folder}/*`])
+      assert.deepEqual([await effect(deploy), await effect(other), await effect(join(root, "skills/bridge"))], ["ask", "allow", "allow"], name)
+    }
+  }
+  const broken = editor(t, { failing: "skill.list" })
+  const deploy = organizationSkill(broken.home, "deploy")
+  await broken.load()
+  assert.equal(await broken.effect("bridge-scout", "external_directory", [`${deploy}/*`]), "ask", "a list that cannot be read trusts nobody")
+  assert.equal(await broken.effect("bridge-scout", "external_directory", [`${join(root, "skills/bridge")}/*`]), "allow")
+})
+
+test("BR-01: /bridge is a command that loads the Bridge skill and passes on what the user typed", async (t) => {
+  const e = editor(t)
+  await e.load()
+  const [command, ...more] = e.commands()
+  assert.deepEqual(more, [])
+  assert.equal(command.name, "bridge")
+  assert.match(command.description, /^Coordinator of the Bridge crew\./)
+  const files = [{ uri: "file:///a.png" }]
+  await command.execute({ sessionID: "s", prompt: { text: "inspect  $1 `x`", files, skills: [{ id: "deploy" }, { id: "bridge" }] }, delivery: "queue" })
+  await command.execute({ sessionID: "s", prompt: { text: "" }, delivery: "steer" })
+  assert.deepEqual(e.prompts, [
+    { sessionID: "s", text: "inspect  $1 `x`", files, skills: [{ id: "bridge" }, { id: "deploy" }], delivery: "queue" },
+    { sessionID: "s", text: "", skills: [{ id: "bridge" }], delivery: "steer" },
+  ])
+})
+
+test("a bridge command that the user already has is not replaced", async (t) => {
+  const own = { name: "bridge", description: "mine" }
+  for (const registry of [{ earlier: { commands: [own] } }, { later: { commands: [own] } }]) {
+    const e = editor(t, registry)
+    await e.load()
+    assert.deepEqual(e.commands(), [own], Object.keys(registry)[0])
+  }
+})
+
 test("BR-02: a skill folder below a link needs no question under its real path either", async (t) => {
   const e = editor(t)
   organizationSkill(e.home, "deploy")
@@ -359,8 +428,12 @@ test("AC-07: loaded again or reloaded nothing is double; removed, nothing is lef
   assert.deepEqual([e.skills().sort((a, b) => a.id.localeCompare(b.id)), [...e.agents().values()]], once)
   const event = await e.run("session", "context", { agent: "build", sessionID: "s", system: [], tools: {} })
   assert.equal(event.system.length, 1)
+  const command = ["bridge"]
+  assert.deepEqual(e.commands().map((c) => c.name), command)
   e.dispose()
-  assert.deepEqual([e.skills(), [...e.agents().keys()]], [[], ["build"]])
+  assert.deepEqual([e.skills(), [...e.agents().keys()], e.commands()], [[], ["build"], []])
+  await e.load()
+  assert.deepEqual(e.commands().map((c) => c.name), command, "OpenCode removes the old load before the new one")
 })
 
 test("the limits are registered before the helpers, and without one of them there is no helper", async (t) => {

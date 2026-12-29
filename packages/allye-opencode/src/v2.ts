@@ -6,7 +6,7 @@
  */
 import type { Plugin } from "@opencode/plugin"
 import { realpathSync } from "node:fs"
-import { join, resolve, sep } from "node:path"
+import { dirname, join, resolve, sep } from "node:path"
 import { crewPrompt, crewRoles, type Crew, type Role } from "./roles.ts"
 import type { SkillsPathsOptions } from "./skills-paths.ts"
 import { bridgeSkill, organizationSkills, type SkillText } from "./skills.ts"
@@ -43,17 +43,25 @@ function isInside(resource: string, folders: readonly string[]): boolean {
 export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup => async (ctx: Context) => {
   const roles = crewRoles(crew.agents)
   const bridge = bridgeSkill(crew.skillsDir)
-  // A folder above may be a link, and OpenCode may ask with either path.
-  const folders = (skill: SkillText) => [...new Set([skill.path, realpathSync(skill.path)])]
-  const trusted = folders(bridge)
-  const organization = organizationSkills(options).filter((skill) => {
+  /** The skill's own folder. A folder above may be a link, and OpenCode may ask with either path. */
+  const folders = (skill: SkillText) => [...new Set([dirname(skill.path), realpathSync(dirname(skill.path))])]
+  const bridgeFolders = folders(bridge)
+  const organization = organizationSkills(options).flatMap((skill) => {
     try {
-      trusted.push(...folders(skill))
-      return true
+      return [{ skill, folders: folders(skill) }]
     } catch {
-      return false // removed since it was read: left out, the rest loads
+      return [] // removed since it was read: left out, the rest loads
     }
   })
+  /** The Bridge skill's folders and those of the organization's skills that OpenCode really has: another skill of that id or name may stand there instead. */
+  const trustedFolders = async () => {
+    try {
+      const paths = new Set((await ctx.skill.list()).data.map((skill) => String(skill.path)))
+      return [...bridgeFolders, ...organization.filter(({ skill }) => paths.has(skill.path)).flatMap((entry) => entry.folders)]
+    } catch {
+      return bridgeFolders
+    }
+  }
 
   /** The agent last seen at work per session: a main session names none, also when the user's default agent is a helper. */
   const working = new Map<string, string>()
@@ -101,7 +109,9 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
     if (!role) return
     if (event.action === "external_directory" && role.tools.size > 0) {
       // Also under "allow all": only the skill folders need no question.
-      if (event.effect === "allow" && !(event.resources.length > 0 && event.resources.every((path) => isInside(path, trusted)))) event.effect = "ask"
+      if (event.effect !== "allow") return
+      const trusted = await trustedFolders()
+      if (!(event.resources.length > 0 && event.resources.every((path) => isInside(path, trusted)))) event.effect = "ask"
       return
     }
     // Code Mode itself gives nothing: each call in it is checked here and in execute.before.
@@ -127,18 +137,34 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
   await ctx.skill.transform((editor) => {
     if (editor.get("bridge")) editor.remove("bridge")
     editor.add(bridge as Parameters<typeof editor.add>[0])
-    for (const skill of organization) {
+    for (const { skill } of organization) {
       if (editor.list().some((other) => other.id === skill.id || other.name === skill.name)) continue
       editor.add(skill as Parameters<typeof editor.add>[0])
     }
   })
+  // Typed as `/bridge <mode>`, like the command that version 1 makes of the skill: the skill's text, then what the user typed.
+  // The editor can only add. The commands in the user's settings are applied later and win; here only plugins before this one show.
+  if (!(await ctx.command.list()).data.some((command) => command.name === "bridge")) {
+    await ctx.command.transform((editor) =>
+      editor.add({
+        name: "bridge",
+        description: bridge.description,
+        execute: async ({ sessionID, prompt, delivery }) => {
+          const skills = [{ id: "bridge" }, ...(prompt.skills ?? []).filter((skill) => skill.id !== "bridge")]
+          await ctx.session.prompt({ ...prompt, sessionID, skills, delivery })
+        },
+      }),
+    )
+  }
+  // The rules name every folder that may be trusted; the hook above asks for one whose skill is not registered.
+  const candidates = [...bridgeFolders, ...organization.flatMap((entry) => entry.folders)]
   await ctx.agent.transform((editor) => {
     for (const { name, description, body } of crew.agents) {
       editor.update(name, (agent) => {
         agent.description = description
         agent.mode = "subagent"
         agent.system = crewPrompt(body, crew.skillsDir)
-        agent.permissions = permissions(roles.get(name)!, trusted)
+        agent.permissions = permissions(roles.get(name)!, candidates)
       })
     }
   })

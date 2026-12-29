@@ -20,10 +20,10 @@ function home(t: TestContext) {
   return { root, dir, add, ids, read: () => organizationSkills({ env: { XDG_CONFIG_HOME: root } }) }
 }
 
-test("a valid skill is read with its folder and its text without the frontmatter", (t) => {
+test("a valid skill is read with the path of its SKILL.md and its text without the frontmatter", (t) => {
   const h = home(t)
-  const path = h.add("deploy", '---\nname: "Deploy: now"\ndescription: >-\n  Ships it,\n  carefully.\nlicense: x\n---\n\n# Deploy\n\nrun\n')
-  assert.deepEqual(h.read(), [{ id: "deploy", name: "Deploy: now", description: "Ships it, carefully.", path, content: "# Deploy\n\nrun" }])
+  const folder = h.add("deploy", '---\nname: "Deploy: now"\ndescription: >-\n  Ships it,\n  carefully.\nlicense: x\n---\n\n# Deploy\n\nrun\n')
+  assert.deepEqual(h.read(), [{ id: "deploy", name: "Deploy: now", description: "Ships it, carefully.", path: join(folder, "SKILL.md"), content: "# Deploy\n\nrun" }])
 })
 
 test("frontmatter: plain, quoted, several lines, Windows line ends; no name or no frontmatter is no skill", () => {
@@ -47,6 +47,33 @@ test("a skill that the model may not start by itself stays so, and one whose set
   h.add("good")
   for (const [i, value] of ["maybe", "", "\n  true", "[true]", "&x true", "true\ndisable-model-invocation: false"].entries()) h.add(`bad-${i}`, `---\nname: bad-${i}\ndisable-model-invocation: ${value}\n---\nb`)
   h.add("bad-metadata", "---\nname: bad-metadata\nmetadata:\n  opencode/autoinvoke: maybe\n---\nb")
+  assert.deepEqual(h.ids(), ["good"])
+})
+
+test("a comment hides no limit, and a limit that stands where it cannot be read makes the skill no skill", (t) => {
+  const parse = (lines: string) => parseSkill("a", "/a", `---\nname: a\n${lines}\n---\nb`)
+  const off = [
+    "metadata:\n  x: 1\n# a comment\n  opencode/autoinvoke: false",
+    "metadata:\n# opencode/autoinvoke: true\n\n  # {opencode/autoinvoke: true}\n  opencode/autoinvoke: false",
+    "metadata: {\n# a comment\n  x: 1, opencode/autoinvoke: false }",
+  ]
+  for (const lines of off) assert.equal(parse(lines).autoinvoke, false, lines)
+  for (const lines of ["# opencode/autoinvoke: false", "metadata:\n  x: 1\n  # opencode/autoinvoke: false"]) assert.ok(!("autoinvoke" in parse(lines)), lines)
+  const unreadable = {
+    alias: "base: &base\n  opencode/autoinvoke: false\nmetadata: *base",
+    merge: "base: &base { opencode/autoinvoke: false }\nmetadata:\n  <<: *base",
+    "flow-map": "metadata: {\nopencode/autoinvoke: false }",
+    "flow-set": "metadata: { opencode/autoinvoke }",
+    "long-key": "metadata:\n  ? opencode/autoinvoke\n  : false",
+    "old-line-end": "# a comment\r  opencode/autoinvoke: false",
+    limited: "disable-model-invocation: false\nbase: &base\n  opencode/autoinvoke: false\nmetadata: *base",
+  }
+  const h = home(t)
+  h.add("good")
+  for (const [id, lines] of Object.entries(unreadable)) {
+    assert.throws(() => parse(lines), /opencode\/autoinvoke: the value cannot be read/, id)
+    h.add(id, `---\nname: ${id}\n${lines}\n---\nb`)
+  }
   assert.deepEqual(h.ids(), ["good"])
 })
 
