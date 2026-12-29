@@ -64,6 +64,15 @@
 # POST /api/live/requests/:id/cancel (--max-time 1) while the request is still pending (opened; no answered, terminal, expired or
 # API error seen), and removes its temp directory. Debug: LIVE_ANSWER_DEBUG=1 writes fixed stage words to a 0600 file
 # $CLAUDE_PLUGIN_DATA/live/answer-debug.log, never to stderr, never a credential, nonce, text or decision body.
+#
+# OpenCode 2 (ALY-356.8, D-12): with a credential of the kind `opencode`, and only then, the payload carries a closed block `opencode`:
+#   {request, options, more, high, folder}: OpenCode's own id of the permission (per...) or form (frm_...); the offered ids ([] for a question);
+#   whether OpenCode offers more; whether the adapter wants the risk high; the project folder of the plugin instance (the only root for the risk).
+# The hash is made from that id, never from the call (BR-04). It opens with options and a phrase, or not at all; a form beyond 4 x 4 or with
+# two equal cleaned labels is refused, not cut; a request that this run did not create is left alone, questions too.
+# stdout: one line, {"option": id[, "text"]}, or {"answers": [{q, picks[, other]}]}, or {"ended": word[, "reason": word]}. A stop prints nothing.
+# Descriptor 3: the adapter writes the line `applied` once OpenCode took the answer; only then, and within 5 s, the ack is sent. No program
+# started here gets that descriptor. A stop during the open lets the open end (at most 2 s) and then cancels, so no request is left behind.
 trap 'exit 0' ERR
 umask 077
 LC_ALL=C
@@ -78,6 +87,7 @@ case "${LIVE_ANSWER_BUDGET_S:-}" in
 esac
 
 T=""; CPID=""; SPID=""; RID=""; PENDING=0; API=""; DBGF=""; CFP=""; HC=""; CRC=0
+OC=0; OCHIGH=true; OCFOLDER=""; OCPRINTED=0; OCENDED='{"ended":"not_opened"}'; OPENING=0; STOPN=0   # ALY-356.8: the OpenCode way in
 LIVE_TOKEN=""; LIVE_API=""; LIVE_KIND=""
 
 private_file_ok() {  # absent, or a regular file (no symlink) of the user with mode 0600
@@ -102,7 +112,7 @@ now_epoch() {  # sets NOW
 # api_call METHOD PATH MAXTIME WITH_BODY: runs curl in the background and waits for it (so a signal is handled at once). Sets HC
 # (the HTTP status or empty) and CRC (curl's exit status). The response body is in $T/resp.
 api_call() {
-  local m="$1" p="$2" mt="$3" wb="$4"
+  local m="$1" p="$2" mt="$3" wb="$4" n
   HC=""; CRC=0
   : >"$T/code" 2>/dev/null || { CRC=1; return 0; }
   rm -f "$T/resp" 2>/dev/null || true
@@ -114,9 +124,14 @@ api_call() {
     printf 'header = "Accept: application/json"\n'
     [ "$wb" = 1 ] && printf 'data-binary = "@%s"\n'  "$T/body"
     printf 'max-time = %s\nconnect-timeout = %s\nnoproxy = "*"\n' "$mt" "$mt"
-  } | env -u CURL_CA_BUNDLE -u SSL_CERT_FILE -u SSL_CERT_DIR -u SSLKEYLOGFILE -u CURL_HOME -u CURL_SSL_BACKEND curl -q --silent "${PROTO[@]}" --max-redirs 0 --max-filesize 65536 -K - -o "$T/resp" -w '%{http_code}' >"$T/code" 2>/dev/null &
+  } | { [ "$OPENING" != 1 ] || trap '' INT TERM HUP
+    exec env -u CURL_CA_BUNDLE -u SSL_CERT_FILE -u SSL_CERT_DIR -u SSLKEYLOGFILE -u CURL_HOME -u CURL_SSL_BACKEND curl -q --silent "${PROTO[@]}" --max-redirs 0 --max-filesize 65536 -K - -o "$T/resp" -w '%{http_code}'
+  } >"$T/code" 2>/dev/null &
   CPID=$!
-  wait "$CPID" && CRC=0 || CRC=$?
+  while :; do   # a stop that is only counted (OpenCode, during the open) interrupts the wait, not curl
+    n=$STOPN; wait "$CPID" && CRC=0 || CRC=$?
+    [ "$STOPN" != "$n" ] || break
+  done
   CPID=""
   { IFS= read -r HC <"$T/code"; } 2>/dev/null || true   # no trailing newline: read returns 1 with the value set
   [[ "$HC" =~ ^[0-9]{3}$ ]] || HC=""
@@ -461,7 +476,7 @@ def entryok($qs):
      and ($ti | type) == "object" and ($qs | type) == "array" and ($qs | length) >= 1
      and all($qs[]; type == "object" and (.question | type) == "string" and (.options | type) == "array" and (.options | length) >= 1
                     and all(.options[]; type == "object" and (.label | type) == "string"))
-     and ([$qs[].question] | unique | length) == ($qs | length)
+     and ($oc or ([$qs[].question] | unique | length) == ($qs | length))
      and ($d.decision.answers | type) == "array" and ($d.decision.answers | length) == ($qs | length)
      and all($d.decision.answers[]; entryok($qs))
      and ([$d.decision.answers[].q] | unique | length) == ($qs | length)
@@ -471,6 +486,7 @@ def entryok($qs):
     | [$pos[] | $a[.].other | cleanother] as $san
     | if $mode == "v" then "ok", $san[]
       elif ($oth | length) != ($san | length) then empty
+      elif $oc then {answers: ([range(0; $a | length) as $i | ($pos | index($i)) as $k | {q: $a[$i].q, picks: ($a[$i].picks | sort)} + (if $k != null then {other: $oth[$k]} else {} end)] | sort_by(.q))}
       else
         ([range(0; $a | length) as $i | $a[$i] + {oi: ($pos | index($i))}] | sort_by(.q)
           | map(.q as $q | {key: $qs[$q].question,
@@ -482,10 +498,11 @@ def entryok($qs):
 
 # answer_question: the `answered` stage of a question request; prints at most one line, never anything else. $T/orig holds tool_input.
 answer_question() {
-  local v out
+  local v out oc=false
+  [ "$OC" != 1 ] || oc=true
   [ -s "$T/orig" ] && [ -s "$T/resp" ] || return 0
   : >"$T/oth"
-  v=$(head -c 65536 "$T/resp" | jq -r --arg mode v --slurpfile o "$T/orig" --argjson oth '[]' "$QCLEAN_DEFS
+  v=$(head -c 65536 "$T/resp" | jq -r --arg mode v --argjson oc "$oc" --slurpfile o "$T/orig" --argjson oth '[]' "$QCLEAN_DEFS
 $QANS_PROG" 2>/dev/null) || return 0
   [ "${v%%$'\n'*}" = ok ] || return 0
   if [[ "$v" == *$'\n'* ]]; then
@@ -498,11 +515,12 @@ $QANS_PROG" 2>/dev/null) || return 0
     fi
     jq -R -c '.[0:500]' <"$T/othnfc" >"$T/oth" 2>/dev/null || return 0
   fi
-  out=$(head -c 65536 "$T/resp" | jq -a -c --arg mode b --slurpfile o "$T/orig" --slurpfile oth "$T/oth" "$QCLEAN_DEFS
+  out=$(head -c 65536 "$T/resp" | jq -a -c --arg mode b --argjson oc "$oc" --slurpfile o "$T/orig" --slurpfile oth "$T/oth" "$QCLEAN_DEFS
 $QANS_PROG" 2>/dev/null) || return 0
   [ -n "$out" ] && [[ "$out" != *$'\n'* ]] || return 0
   printf '%s\n' "$out"
   dbg "printed"
+  [ "$OC" != 1 ] || { OCPRINTED=1; return 0; }   # the ack waits for the adapter's word
   api_call POST "/api/live/requests/$RID/ack" 2 0
   return 0
 }
@@ -593,6 +611,7 @@ protected_rel() {  # REL (relative to the project root, resolved): 0 when protec
   # manifests, lockfiles, build and CI files (ALY-269 SHD-03: fail closed); compared case-insensitively at any depth
   case "$b" in
     package.json|package-lock.json|npm-shrinkwrap.json|yarn.lock|pnpm-lock.yaml|bun.lock|bun.lockb|cargo.toml|cargo.lock|go.mod|go.sum|pyproject.toml|poetry.lock|requirements*.txt|gemfile|gemfile.lock|composer.json|composer.lock|makefile|gnumakefile|dockerfile*|jenkinsfile) return 0 ;;
+    opencode.json|opencode.jsonc) [ "$OC" != 1 ] || return 0 ;;   # BR-10 of ALY-356: OpenCode's settings, in any folder
     azure-pipelines.yml|azure-pipelines.yaml|bitbucket-pipelines.yml|cloudbuild.yaml|cloudbuild.yml|taskfile*|justfile|docker-compose*|setup.py|setup.cfg|tox.ini|pom.xml|build.gradle*|settings.gradle*|cmakelists.txt|rakefile|pipfile*|deno.json*|bunfig.toml|procfile) return 0 ;;
   esac
   return 1
@@ -603,6 +622,7 @@ protected_rel() {  # REL (relative to the project root, resolved): 0 when protec
 # unresolvable, not a directory or `/`: no root, and every path-bearing tool (Read, Glob, Grep, Edit, Write, NotebookEdit, MultiEdit) is high.
 project_root() {
   local e="${CLAUDE_PROJECT_DIR:-}"
+  [ "$OC" != 1 ] || e="$OCFOLDER"   # the folder that OpenCode holds for the plugin instance (D-12), never the environment's
   ROOT_DIR=""
   case "$e" in /*) ;; *) return 1 ;; esac
   case "$e" in *[![:print:]]*) return 1 ;; esac
@@ -613,6 +633,10 @@ project_root() {
 classify_risk() {
   local R cls="" cwd="" cwdr root cand p rel n=0 line
   RISK=high
+  if [ "$OC" = 1 ]; then   # high unless the adapter named one path and the project is a real folder below home or beside it (not /, home or above)
+    [ "$OCHIGH" = false ] && [ -n "$OCFOLDER" ] || return 0
+    printf '%s' "$INPUT" | jq -c '[.cwd]' 2>/dev/null | folder_check || return 0
+  fi
   R=$(printf '%s' "$INPUT" | jq -r "$RISK_JQ" 2>/dev/null) || return 0
   [ -n "$R" ] || return 0
   while IFS= read -r line; do
@@ -833,11 +857,12 @@ texts_off() {  # activity-off or detailed-off in the live dir, any entry (also a
 #   opened without options (texts off): the legacy {behavior[, message]} shape, an allow only at a request whose own risk is not high.
 # NFC runs through `uconv -x any-nfc` only when that tool is on the PATH (none is guaranteed): without it, strip and cap only.
 # Never updatedInput, bypassPermissions or dontAsk (BR-06).
-DECIDE_JQ='
+MSGCLEAN_JQ='
 def msgclean:
   gsub("\u001b\\[[0-9;?]*[ -/]*[@-~]"; "") | gsub("\u001b\\][^\u0007\u001b]*(\u0007|\u001b\\\\)"; "")
   | .[0:2000] | explode | map(if actws then 32 elif actbad then empty else . end) | implode
-  | gsub(" +"; " ") | sub("\\A "; "") | sub(" \\z"; "") | .[0:200] | sub(" \\z"; "");
+  | gsub(" +"; " ") | sub("\\A "; "") | sub(" \\z"; "") | .[0:200] | sub(" \\z"; "");'
+DECIDE_JQ="$MSGCLEAN_JQ"'
 def d02: {allow_once: "allow", allow_edits_session: "allow", allow_session: "allow", allow_folder: "allow", allow_always: "allow", switch_auto: "allow", deny: "deny"};
 def rule_ok($t): type == "object" and ((keys == ["ruleContent", "toolName"] and (.ruleContent | type == "string")) or keys == ["toolName"]) and .toolName == $t;
 def entry_ok($t):
@@ -904,6 +929,90 @@ permission_answered() {
   printf '%s\n' "$O"
 }
 
+# ─── ALY-356.8: the way in for OpenCode 2 (D-12, D-13; AC-16, AC-17, AC-20, AC-21, S-06, S-08, S-09) ───
+# OC_READ_JQ: the payload -> its block, checked against a closed form, as lines: request id, high, more, the option ids (comma), the phrase
+# (folder: the fixed one, tool: "Use a tool" because the input is not known, grammar: as for Claude Code), the folder. Nothing = refused.
+# "Always" is taken only for the tools of the table "Choices"; the adapter decides it, this is the second lock.
+OC_READ_JQ='
+.tool_name as $t | (.tool_input | objects) as $i | (.opencode | objects)
+| select(((keys - ["folder", "high", "more", "options", "request"]) == [])
+    and (.request | type == "string" and test("\\A(per|frm_)[A-Za-z0-9_-]{1,100}\\z")) and (.high | type) == "boolean" and (.more | type) == "boolean")
+| select(if $t == "AskUserQuestion" then
+      (.request | startswith("frm_")) and .options == []
+      and ($i.questions | type == "array" and length >= 1 and length <= 4
+        and all(.[]; type == "object" and (.options | type == "array" and length >= 1 and length <= 4)))
+    else
+      (.request | startswith("per"))
+      and ($t | IN("Read", "Edit", "Glob", "Grep", "Bash", "WebFetch", "WebSearch", "Skill", "Agent", "external_directory", "mcp__other__tool") or test("\\Amcp__allye__[a-z_]{1,40}\\z"))
+      and (.options == ["allow_once", "deny"] or (.options == ["allow_once", "allow_always", "deny"] and ($t | IN("WebFetch", "WebSearch", "Skill", "Agent"))))
+    end)
+| .request, (.high or (($t | IN("Grep", "Glob")) and ($i | has("path") | not))), .more, (.options | join(",")),
+  (if $t == "external_directory" then "folder" elif $i == {} then "tool" else "grammar" end),
+  (.folder | if type == "string" and startswith("/") and (test("[\\p{Cc}]") | not) then . else "" end)'
+
+# oc_read: checks the block, sets OCREQ, OCHIGH, OCFOLDER, OCMORE, OCIDS and OCPHRASE, and leaves in INPUT the payload without the block,
+# with the project folder as its cwd (a cwd of the payload is not read). Fails when the block is missing or not of the closed form.
+oc_read() {
+  local out
+  out=$(printf '%s' "$INPUT" | jq -r "$OC_READ_JQ" 2>/dev/null) || return 1
+  [ -n "$out" ] || return 1
+  { IFS= read -r OCREQ && IFS= read -r OCHIGH && IFS= read -r OCMORE && IFS= read -r OCIDS && IFS= read -r OCPHRASE; IFS= read -r OCFOLDER; } <<<"$out" || true
+  [ -n "$OCPHRASE" ] || return 1
+  INPUT=$(printf '%s' "$INPUT" | jq -c --arg f "$OCFOLDER" '.cwd = $f | del(.opencode, .permission_suggestions, .permission_mode)' 2>/dev/null) && [ -n "$INPUT" ]
+}
+# oc_options: the options (fixed labels) and the phrase of an OpenCode permission, in the variables that the open reads
+oc_options() {
+  PERM_PARTIAL="$OCMORE"
+  PERM_OPTIONS=$(jq -nc --arg i "$OCIDS" --argjson l "$OPT_LABELS" '$i | split(",") | map({id: ., label: $l[.]})' 2>/dev/null) || return 1
+  case "$OCPHRASE" in
+    folder) PHRASE="Use a folder outside the project" ;;
+    tool) PHRASE="Use a tool" ;;
+    *) phrase_of; [ -n "$PHRASE" ] || PHRASE="Use a tool" ;;
+  esac
+  [ -n "$PERM_OPTIONS" ]
+}
+# oc_on: Live and texts are on, and the pairing is still the one this run started with (read again from the file)
+oc_on() {
+  [ ! -e "$LIVE_DIR/off" ] && [ ! -L "$LIVE_DIR/off" ] && [ ! -e "$LIVE_DIR/disabled" ] && [ ! -L "$LIVE_DIR/disabled" ] && ! texts_off \
+    && ( load_live_credential "$DIR" && [ "$LIVE_KIND" = opencode ] && [ "$LIVE_API" = "$API" ] && [ "$(printf '%s' "$LIVE_TOKEN" | sha_hex)" = "$CFP" ] )
+}
+oc_ended() {  # WORD: why the wait ended; for an end that Allye decided also its reason, when that is a plain word
+  local why
+  [ "$OC" = 1 ] || return 0
+  why=$(head -c 65536 "$T/resp" 2>/dev/null | jq -r '.data.reason | strings | select(test("\\A[a-z_]{1,40}\\z"))' 2>/dev/null | head -n 1) || why=""
+  case "$1" in terminal|expired) ;; *) why="" ;; esac
+  OCENDED="{\"ended\":\"$1\"${why:+,\"reason\":\"$why\"}}"
+}
+# An answer counts only as an option that was offered, with its own behavior; a text only with "No".
+OC_DECIDE_JQ="$MSGCLEAN_JQ"'
+select(length == 1) | .[0] | objects | .data | objects | select(.status == "answered") | .decision | objects
+| select(((keys - ["behavior", "message", "option"]) == []) and (.option | type == "string") and (.option as $o | any($offer[]; .id == $o))
+    and .behavior == (if .option == "deny" then "deny" else "allow" end)
+    and ((has("message") | not) or (.option == "deny" and (.message | type == "string"))))
+| (if has("message") then (.message | msgclean) else "" end) as $m
+| {option} + (if $m != "" then {text: $m} else {} end)'
+oc_permission() {
+  local line text
+  line=$(head -c 65536 "$T/resp" | jq -s -c --argjson offer "$PERM_OPTIONS" "$QCLEAN_DEFS"$'\n'"$OC_DECIDE_JQ" 2>/dev/null) || return 0
+  case "$line" in ''|*$'\n'*) return 0 ;; esac
+  if command -v uconv >/dev/null 2>&1 && [[ "$line" == *'"text":'* ]]; then   # NFC, then the limit again, as for Claude Code
+    text=$(printf '%s' "$line" | jq -j '.text' | uconv -f utf-8 -t utf-8 -x any-nfc 2>/dev/null) || return 0
+    case "$text" in ''|*$'\n'*) return 0 ;; esac
+    line=$(printf '%s' "$line" | jq -c --rawfile m <(printf '%s' "$text") '.text = ($m | .[0:200] | sub(" +\\z"; ""))' 2>/dev/null) || return 0
+    [ -n "$line" ] || return 0
+  fi
+  printf '%s\n' "$line"
+  OCPRINTED=1
+}
+# oc_finish: after main, with descriptor 3 open again. An answer is acknowledged only after the adapter's word; everything else gets its reason.
+oc_finish() {
+  local word=""
+  if [ "$OCPRINTED" != 1 ]; then printf '%s\n' "$OCENDED"; return 0; fi
+  IFS= read -r -t 5 word <&3 && [ "$word" = applied ] || { dbg "not confirmed"; return 0; }
+  api_call POST "/api/live/requests/$RID/ack" 2 0 3<&-
+  dbg "ack sent"
+}
+
 main() {
   local F SID TOOL HASH SHASH KIND SEL line rem mt wstart dl exp_in st reason R rid ans exp crt BOPT BPART
 
@@ -922,7 +1031,8 @@ main() {
   have_sha || return 0
   UID_NOW=$(id -u 2>/dev/null) || return 0
   load_live_credential "$DIR" || return 0
-  [ "${LIVE_KIND:-}" = claude-code ] || return 0   # ALY-354 (BR-04): only Claude Code is answered; before stdin, any file and the network
+  # ALY-354 (BR-04), ALY-356.8: only Claude Code and OpenCode are answered; before stdin, any file and the network
+  case "${LIVE_KIND:-}" in claude-code) ;; opencode) OC=1 ;; *) return 0 ;; esac
   API="$LIVE_API"
   case "$API" in http://*) PROTO=(--proto '=http') ;; *) PROTO=(--proto '=https') ;; esac
 
@@ -955,6 +1065,9 @@ main() {
   SID=${F%%$'\n'*}; TOOL=${F#*$'\n'}
   SHASH=$(printf '%s' "$SID" | sha_hex) || return 0
   [[ "$TOOL" =~ ^[A-Za-z0-9_.:-]{1,64}$ ]] || return 0   # the API's pattern for `tool`
+  # the block belongs to the kind of the credential: without it OpenCode opens nothing, and with it Claude Code opens nothing
+  if [ "$OC" = 1 ]; then oc_read || { dbg "opencode refused"; return 0; }
+  elif [[ "$INPUT" == *'"opencode"'* ]] && printf '%s' "$INPUT" | jq -e 'has("opencode")' >/dev/null 2>&1; then return 0; fi
   SEL=permission
   KIND=permission; RISK=normal; PHRASE=""   # the placeholder risk applies to the question kind only
   if [ "$TOOL" = AskUserQuestion ]; then
@@ -962,10 +1075,12 @@ main() {
     # Detailed Live off (the reporter's markers; any entry counts, fail safe): the question texts cannot be sent, so do not open
     if [ -e "$LIVE_DIR/activity-off" ] || [ -L "$LIVE_DIR/activity-off" ] || [ -e "$LIVE_DIR/detailed-off" ] || [ -L "$LIVE_DIR/detailed-off" ]; then return 0; fi
   fi
-  HASH=$(printf '%s' "$INPUT" | hash_of "$SEL") || return 0
+  if [ "$OC" = 1 ]; then HASH=$(printf '%s' "$OCREQ" | sha_hex) || return 0   # BR-04: from OpenCode's random id, nothing of the call
+  else HASH=$(printf '%s' "$INPUT" | hash_of "$SEL") || return 0; fi
   [[ "$HASH" =~ ^[0-9a-f]{64}$ ]] || return 0
   if [ "$SEL" = permission ]; then
-    classify_risk; phrase_of; perm_options
+    classify_risk
+    if [ "$OC" = 1 ]; then oc_options || return 0; else phrase_of; perm_options; fi
     # SHD-06: another server's tool name is sent as the literal `mcp` (like the reporter's redtool); the API recomputes (unknown = high)
     case "$TOOL" in mcp__*) [[ "$TOOL" =~ ^mcp__plugin_allye_allye__[A-Za-z0-9_-]{1,40}$ ]] || TOOL=mcp ;; esac
   fi   # ALY-269.5: risk and D-08 phrase from the payload
@@ -976,6 +1091,9 @@ main() {
     printf '%s' "$INPUT" | jq -c --arg s "$SHASH" --arg h "$HASH" "$QCLEAN_DEFS
 $QBODY_PROG" >"$T/body" 2>/dev/null || return 0
     [ -s "$T/body" ] || return 0   # a text the cleaner removed, no options...: no open
+    if [ "$OC" = 1 ]; then   # two options that read the same cannot be told apart
+      jq -e 'all(.questions[]; ([.options[].label] | unique | length) == (.options | length))' "$T/body" >/dev/null 2>&1 || return 0
+    fi
   else
     # the phrase travels on stdin (never argv); `phrase` is omitted when empty
     # options (ALY-290.1): only with texts on and a phrase; ids and fixed labels only, never an entry (BR-01)
@@ -991,9 +1109,14 @@ $QBODY_PROG" >"$T/body" 2>/dev/null || return 0
   if [ -n "$AFTER" ]; then
     jq -c --argjson a "$AFTER" '. + {after: $a}' "$T/body" >"$T/body.after" 2>/dev/null && [ -s "$T/body.after" ] && mv -f "$T/body.after" "$T/body" 2>/dev/null
   fi
+  if [ "$OC" = 1 ]; then
+    oc_on || { dbg "switched off"; return 0; }
+    OPENING=1; trap 'STOPN=$((STOPN + 1))' INT TERM HUP   # S-09: a stop now waits until the id of the request is known
+  fi
   dbg "open"
 
   api_call POST /api/live/requests 2 1
+  OPENING=0
   rm -f "$T/body" 2>/dev/null || true
   if [ "$CRC" -ne 0 ] || [ -z "$HC" ]; then backoff_set 60; dbg "open failed curl"; return 0; fi
   case "$HC" in
@@ -1016,10 +1139,15 @@ $QBODY_PROG" >"$T/body" 2>/dev/null || return 0
   rid=${R%% *}; ans=${R#* }; crt=${ans#* }; ans=${ans%% *}; exp=${crt#* }; crt=${crt%% *}
   [[ "$rid" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || { backoff_set 60; return 0; }
   # ALY-290.1 (AC-22, D-03): a permission whose open did not create the row (created false, missing or not a boolean) joined another
-  # hook's row: exit 0 now, no output and no cancel (RID and PENDING are not set yet). Questions ignore `created`.
-  if [ "$SEL" = permission ] && [ "$crt" != true ]; then dbg "not created"; return 0; fi
+  # hook's row: exit 0 now, no output and no cancel (RID and PENDING are not set yet). Questions of Claude Code ignore `created`.
+  if { [ "$SEL" = permission ] || [ "$OC" = 1 ]; } && [ "$crt" != true ]; then dbg "not created"; return 0; fi
   if [ "$ans" != true ]; then dbg "not answerable"; return 0; fi
   RID="$rid"; PENDING=1   # the request is open from here: every later end of the script cancels it (no backoff for a bad expiresAt)
+  if [ "$OC" = 1 ]; then
+    oc_ended failed
+    trap 'exit 0' INT TERM HUP
+    [ "$STOPN" = 0 ] || exit 0
+  fi
 
   # the deadline, in SECONDS since this script started: the smaller of the budget and the API's expiresAt. An expiresAt that is not a
   # sane future time (unparsable, before 1970, a non-UTC offset, more than a day away) gives deadline 0: no wait, the trap cancels.
@@ -1033,13 +1161,14 @@ $QBODY_PROG" >"$T/body" 2>/dev/null || return 0
   fi
   while :; do
     rem=$((dl - SECONDS))
-    [ "$rem" -gt 1 ] || { dbg "deadline"; return 0; }
+    [ "$rem" -gt 1 ] || { dbg "deadline"; oc_ended timeout; return 0; }
     mt=$((rem - 1)); [ "$mt" -le 30 ] || mt=30
     wstart=$SECONDS
     api_call GET "/api/live/requests/$RID/wait" "$mt" 0
     if [ "$CRC" -ne 0 ] || [ -z "$HC" ]; then
       # a chunk that ran out of time leaves the request pending (cancelled by the trap); any other failure is an API error
       [ "$CRC" = 28 ] || PENDING=0
+      [ "$CRC" != 28 ] || oc_ended timeout
       dbg "wait failed curl"; return 0
     fi
     case "$HC" in 2??) ;; *) PENDING=0; dbg "wait status $HC"; return 0 ;; esac
@@ -1050,11 +1179,17 @@ $QBODY_PROG" >"$T/body" 2>/dev/null || return 0
       pending) dbg "wait pending" ;;
       answered)   # never cancel after answered; the kind decides what may be printed (a decision of the other kind prints nothing)
         PENDING=0; dbg "wait answered"
+        if [ "$OC" = 1 ]; then
+          oc_on || { oc_ended switched_off; return 0; }
+          oc_ended malformed   # stays when nothing valid is printed
+          if [ "$SEL" = question ]; then answer_question; else oc_permission; fi
+          return 0
+        fi
         if [ "$SEL" = question ]; then answer_question
         elif permission_answered; then api_call POST "/api/live/requests/$RID/ack" 2 0; dbg "ack sent"; fi
         return 0 ;;
-      terminal|expired) PENDING=0; dbg "wait $st"; return 0 ;;
-      *) PENDING=0; dbg "wait malformed"; return 0 ;;
+      terminal|expired) PENDING=0; dbg "wait $st"; oc_ended "$st"; return 0 ;;
+      *) PENDING=0; dbg "wait malformed"; oc_ended malformed; return 0 ;;
     esac
     if [ "$SECONDS" -le "$wstart" ]; then   # an immediate `pending`: do not spin
       sleep 1 & SPID=$!
@@ -1066,5 +1201,7 @@ $QBODY_PROG" >"$T/body" 2>/dev/null || return 0
 
 trap cleanup EXIT
 trap 'exit 0' INT TERM HUP
-{ main; } 2>/dev/null
+{ main; } 2>/dev/null 3<&-   # descriptor 3 is OpenCode's confirmation: no program that main starts holds it
+trap 'exit 0' INT TERM HUP
+[ "$OC" != 1 ] || [ "$STOPN" != 0 ] || oc_finish
 exit 0

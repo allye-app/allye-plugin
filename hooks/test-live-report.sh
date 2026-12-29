@@ -111,13 +111,16 @@ new_case() {
 }
 end_case() { fake_wait_off; final_reap "$DATA"; fake_stop; }
 # final_reap DATADIR (ALY-217.7): a final flusher still running under DATADIR is killed by the pid its final.lock records,
-# only while that pid has the recorded start time (never by name); it removes its own lock on the way out.
+# only while that pid has the recorded start time (never by name); it removes its own lock on the way out. The TERM is sent again until the
+# process is gone, for at most 5 s: bash loses a signal that reaches a child before the child has reset the traps of the hook that forked it
+# (ALY-356.2), and the flusher would then run for up to two minutes. One that does not end on TERM is still found by the AC-39 check.
 final_reap() {
-  local d p s
+  local d p s i
   for d in "$1"/live/*.final.lock; do
     [ -d "$d" ] || continue
     p=""; s=""; { read -r p s <"$d/p"; } 2>/dev/null
-    [[ "$p" =~ ^[0-9]+$ ]] && [[ "$s" =~ ^[0-9]+$ ]] && [ "$(pstart "$p")" = "$s" ] && kill "$p" 2>/dev/null
+    [[ "$p" =~ ^[0-9]+$ ]] && [[ "$s" =~ ^[0-9]+$ ]] || continue
+    for ((i = 0; i < 50; i++)); do [ "$(pstart "$p")" = "$s" ] || break; kill "$p" 2>/dev/null; sleep 0.1; done
   done
   return 0
 }
@@ -7427,10 +7430,12 @@ end_case_ans
 echo "== codex session: every event of the table, sent with the kind codex (ALY-354.2 AC-01, BR-03, D-03) =="
 #@always
 # cdx_case [KIND]: a sandbox paired as KIND (default codex) with the real logging curl; cdx_run FIXTURE: its payloads in order, one hook each.
+# On a busy machine a SessionEnd over its time budget hands the last lines to the final flusher: with an API to reach, cdx_run waits for it.
 cdx_case() { new_case; mkcred; credkind "\"${1:-codex}\""; SHIMD="$SHIMS"; }
 cdx_run() {
   local i n; n=$("$JQ_BIN" length "$FIX/$1.json"); CDX_NOISE=""
   for ((i = 0; i < n; i++)); do "$JQ_BIN" -c ".[$i]" "$FIX/$1.json" >"$SB/stdin"; run_hook; CDX_NOISE="$CDX_NOISE$OUT$ERR"; [ "$RC" = 0 ] || CDX_NOISE="$CDX_NOISE rc=$RC"; done
+  [ "$SHIMD" != "$SHIMS" ] || for i in $(seq 1 200); do [ -e "$DATA/live/$(test_sha "$RAWSID").final.lock" ] || break; sleep 0.05; done
 }
 cdx_pay() { "$JQ_BIN" -c --arg e "$2" "[.[] | select(.hook_event_name == \$e)][0] | ${3:-.}" "$FIX/$1.json" >"$SB/stdin"; }   # FIXTURE EVENT [FILTER]
 cdx_sent() { [ -f "$SB/api/ingest-bodies.log" ] && "$JQ_BIN" -cS '.events[] | del(.seq, .at)' "$SB/api/ingest-bodies.log" || true; }
@@ -7526,7 +7531,7 @@ cdx_case; cdx_pay codex-session PermissionRequest; run_hook
 check "codex: the reporter sends waiting and prints nothing" '{"code":"permission_prompt","state":"waiting_input","type":"state"}|0||' "$(cdx_sent)|$RC|$OUT|$ERR"; end_case
 # ans_kind_row JSON-KIND: the answer hook on a permission and a question with that kind in the credential. stdin is a pipe nobody writes to
 # or closes: a hook that read it would hang until the timeout (124).
-for bad in '"codex"' '"opencode"' '"pi"' '"claude-code\n"' '""' null 7; do
+for bad in '"codex"' '"pi"' '"claude-code\n"' '""' null 7; do
   new_case; mkcred; credkind "$bad"; mkfifo "$SB/never"; exec 8<>"$SB/never"
   env -i HOME="$SB/home" CLAUDE_PLUGIN_DATA="$DATA" CLAUDE_PROJECT_DIR="$SB" LIVE_KIND=claude-code PATH="$SHIMS:$REAL" SHIM_LOG="$SB/log" SHIM_REAL="$REAL" \
     timeout 10 "$BASH_BIN" "$SCRIPT_DIR/live-answer.sh" <"$SB/never" >"$SB/out" 2>"$SB/err" 8>&-; RC=$?; exec 8>&-
@@ -7573,6 +7578,256 @@ if [ -d /proc/self ]; then
     check "watcher $k/$comm: cleanup" "clean" "$(watch_cleanup)"; owner_stop; end_case
   done
 fi
+
+#@group opencode 45
+# ALY-356.2: a credential of the kind opencode. The payloads are the closed list that the OpenCode adapter hands over; `session_title` is its field.
+echo "== opencode session: waiting ends only when the adapter says so, helpers carry their Bridge role (ALY-356.2 AC-01, AC-07, BR-11) =="
+# oc_pay EVENT [FILTER]: one payload through the hook; oc_label: the labels that reached the API
+oc_pay() { "$JQ_BIN" -nc --arg e "$1" --arg s "$RAWSID" "{hook_event_name: \$e, session_id: \$s, cwd: \"/tmp\"} | ${2:-.}" >"$SB/stdin"; run_hook; OC_NOISE="${OC_NOISE:-}$OUT$ERR"; [ "$RC" = 0 ] || OC_NOISE="$OC_NOISE rc=$RC"; }
+oc_label() { cdx_sent | "$JQ_BIN" -c 'select(.type == "label") | .label'; }
+OC_HELPER='.agent_id = "ses_child1" | .agent_type = "bridge-engineer"'
+oc_waits() {  # a permission waits while the main session and a helper go on
+  oc_pay SessionStart '.source = "startup"'; oc_pay UserPromptSubmit; oc_pay PermissionRequest
+  oc_pay PreToolUse ".tool_name = \"Read\" | .tool_use_id = \"call_1\" | .tool_input = {file_path: \"/x/a.md\"} | $OC_HELPER"
+  oc_pay SubagentStart '.agent_id = "ses_child2" | .agent_type = "bridge-shield"'
+  oc_pay PostToolUse '.tool_name = "Read" | .tool_use_id = "call_0"'
+}
+OC_NOISE=""; cdx_case opencode; oc_waits
+check "opencode: helper lines, a helper start and a command end leave the run waiting" '["started","working","waiting_input"]' "$(cdx_sent | "$JQ_BIN" -sc '[.[] | select(.type == "state") | .state]')"
+check "opencode: the state on disk is still waiting_input" "waiting_input" "$(cat "$DATA/live/$(test_sha "$RAWSID").state")"
+oc_pay UserPromptSubmit
+check "opencode: the adapter's own working event ends the waiting" "working" "$(cat "$DATA/live/$(test_sha "$RAWSID").state")"
+check "opencode: the helpers are reported with the names that Live knows, once per helper" '[["sub_start","ses_child1","allye:bridge-engineer"],["sub_tool","ses_child1","allye:bridge-engineer"],["sub_start","ses_child2","allye:bridge-shield"]]' \
+  "$(cdx_sent | "$JQ_BIN" -sc '[.[] | select(.sub) | [.type, .sub.id, .sub.type]]')"
+check "opencode: one session, the kind opencode, silent" "opencode $(test_sha "$RAWSID") |" "$("$JQ_BIN" -r '"\(.client.kind) \(.session.hash)"' "$SB/api/ingest-bodies.log" | sort -u) |$OC_NOISE"; end_case
+for k in claude-code codex; do
+  cdx_case "$k"; oc_waits
+  check "$k: the first tool line after waiting still means working, and a helper keeps the name of the payload" '["started","working","waiting_input","working"] ["bridge-engineer","bridge-shield"]' \
+    "$(cdx_sent | "$JQ_BIN" -sc '[.[] | select(.type == "state") | .state]') $(cdx_sent | "$JQ_BIN" -sc '[.[] | select(.sub) | .sub.type] | unique')"; end_case
+done
+
+echo "== opencode helpers: a closed list of names, and the start finds the text of its launch (ALY-356.2 AC-07) =="
+for row in 'bridge-pathfinder|allye:bridge-pathfinder' 'bridge-engineer|allye:bridge-engineer' 'bridge-inspector|allye:bridge-inspector' 'bridge-shield|allye:bridge-shield' \
+           'bridge-archivist|allye:bridge-archivist' 'bridge-scout|allye:bridge-scout' 'allye:bridge-scout|allye:bridge-scout' 'bridge-other|bridge-other' 'my-bridge-scout|my-bridge-scout' 'general|general'; do
+  cdx_case opencode; oc_pay SubagentStart ".agent_id = \"ses_c\" | .agent_type = \"${row%%|*}\""
+  check "opencode: helper ${row%%|*}" "${row#*|}" "$(cdx_sent | "$JQ_BIN" -r 'select(.type == "sub_start") | .sub.type')"; end_case
+done
+cdx_case opencode
+oc_pay PreToolUse '.tool_name = "Agent" | .tool_use_id = "call_2" | .tool_input = {subagent_type: "bridge-engineer", description: "Build the task ALY-7.3 now"}'
+oc_pay SubagentStart '.agent_id = "ses_c" | .agent_type = "bridge-engineer"'
+oc_pay SubagentStop '.agent_id = "ses_c" | .agent_type = "bridge-inspector" | .last_assistant_message = "status: approved\nsummary: The change is good\ngate: WATCHER_APPROVED"'
+check "opencode: the launch text and task key reach the start, the report lines the stop" \
+  '[{"desc":"Build the task ALY-7.3 now","id":"ses_c","task":"ALY-7.3","type":"allye:bridge-engineer"},{"gate":"WATCHER_APPROVED","id":"ses_c","outcome":"pass","summary":"The change is good","type":"allye:bridge-inspector"}]' \
+  "$(cdx_sent | "$JQ_BIN" -sc '[.[] | select(.type == "sub_start" or .type == "sub_stop") | .sub]')"; end_case
+
+echo "== opencode title: only from session_title, cleaned, without the folder, and only for opencode (ALY-356.2 AC-11, BR-02) =="
+cdx_case opencode; mkdir -p "$SB/work/planted-folder"; RUN_ENV=("ALLYE_SESSION_LABEL=Planted env label"); OCWD=".cwd = \"$SB/work/planted-folder\""
+oc_pay SessionStart ".source = \"startup\" | $OCWD"; oc_pay UserPromptSubmit "$OCWD"
+check "opencode: without a title there is no label, also with ALLYE_SESSION_LABEL set" "" "$(oc_label)"
+oc_pay UserPromptSubmit "$OCWD | .session_title = \"Fix the login page\""
+check "opencode: the title is sent, without the name of the folder" '{"source":"ai","text":"Fix the login page"}' "$(oc_label)"
+oc_pay Stop "$OCWD | .session_title = \"Fix the login page\""
+check "opencode: the same title is sent once" "1" "$(oc_label | wc -l | tr -d ' ')"
+oc_pay SessionTitle "$OCWD | .session_title = \"Fix the login form\""
+check "opencode: a new title is sent at once, also by an event that says nothing else" '{"source":"ai","text":"Fix the login form"}' "$(oc_label | tail -n 1)"
+oc_pay UserPromptSubmit "$OCWD | $OC_HELPER | .session_title = \"Title of a helper\""
+oc_pay SessionEnd "$OCWD | .session_title = \"Title at the end\""
+check "opencode: the title of a helper and one at the end are not sent" "2" "$(oc_label | wc -l | tr -d ' ')"
+check "opencode: neither the folder nor the environment label is in any file, log or request" "0" "$(cat "$DATA"/live/* "$SB/api/ingest-bodies.log" "$SB/api/requests.log" 2>/dev/null | grep -ciE 'planted' || true)"; end_case
+
+cdx_case opencode
+oc_pay UserPromptSubmit '.session_title = "Rotate password hunter2 in /srv/MARKER_PATH for dev@MARKER-MAIL.example.com `MARKER_CODE` today please"'
+check "opencode: secrets, paths, addresses and code are cut out of a title" "0 1" "$(cat "$DATA"/live/* "$SB/api/ingest-bodies.log" "$SB/log"/* 2>/dev/null | grep -cE 'MARKER|hunter2' || true) $(oc_label | wc -l | tr -d ' ')"
+oc_pay UserPromptSubmit ".session_title = \"$(printf 'word %.0s' $(seq 1 40))\""
+check "opencode: a title has at most 60 characters" "60 yes" "$(oc_label | tail -n 1 | "$JQ_BIN" -r '"\(if (.text | length) <= 60 then 60 else (.text | length) end) \(if (.text | endswith("\u2026")) then "yes" else "no" end)"')"
+B0=$(oc_label | wc -l)
+for bad in 7 null '""' '["a title"]' '{"text":"a title"}' '"/srv/only/a/path"'; do oc_pay UserPromptSubmit ".session_title = $bad"; done
+check "opencode: a title of another shape, or with nothing left of it, sends no label; the hook stays silent" "$B0|" "$(oc_label | wc -l)|$OC_NOISE"; end_case
+
+for flag in activity-off detailed-off; do
+  cdx_case opencode; mkdir -p "$DATA/live"; chmod 700 "$DATA/live"; : >"$DATA/live/$flag"; chmod 600 "$DATA/live/$flag"
+  SHIMD="$SHIMS_STUB"; oc_pay UserPromptSubmit '.session_title = "Fix the login page"'
+  check "opencode, $flag: no label in the spool and no label file" "1 0 no" "$(cdx_spool | grep -c '"working"') $(cdx_spool | grep -c '"label"' || true) $([ -e "$DATA/live/$(test_sha "$RAWSID").label" ] && echo yes || echo no)"; end_case
+done
+cdx_case opencode; SHIMD="$SHIMS_STUB"; oc_pay UserPromptSubmit '.session_title = "Fix the login page"'; B0=$(cdx_spool | grep -c '"label"')
+: >"$DATA/live/activity-off"; chmod 600 "$DATA/live/activity-off"; SHIMD="$SHIMS"; oc_pay Stop
+check "opencode: a title spooled before the texts went off is not sent" "1 0 1" "$B0 $(oc_label | wc -l | tr -d ' ') $(cdx_sent | grep -c '"idle"')"; end_case
+for k in claude-code codex; do
+  cdx_case "$k"; oc_pay SessionStart '.source = "startup" | .session_title = "Fix the login page"'; oc_pay UserPromptSubmit '.session_title = "Fix the login page"'
+  check "$k: session_title is ignored" "2 0" "$(cdx_sent | wc -l | tr -d ' ') $(oc_label | wc -l | tr -d ' ')"; end_case
+done
+# the batch builder is the last gate: a label with a folder in the spool leaves without the folder
+cdx_case opencode; SHIMD="$SHIMS_STUB"; oc_pay UserPromptSubmit
+AT=$("$JQ_BIN" -r .at "$(spool_of "$RAWSID")"); SQ=$("$JQ_BIN" -r .seq "$(spool_of "$RAWSID")")
+printf '{"seq":%s,"type":"label","label":{"text":"Old title","source":"ai","cwd":"planted-folder"},"at":"%s"}\n' $((SQ + 1)) "$AT" >>"$(spool_of "$RAWSID")"
+printf '%s' $((SQ + 1)) >"$DATA/live/$(test_sha "$RAWSID").seq"; SHIMD="$SHIMS"; oc_pay Stop
+check "opencode: the batch builder removes a spooled folder name" '{"source":"ai","text":"Old title"}' "$(oc_label)"; end_case
+
+echo "== opencode tools: no fingerprint of a call, foreign tools without a name (ALY-356.2 BR-02, BR-04) =="
+cdx_case opencode
+oc_pay PreToolUse '.tool_name = "mcp__other__tool" | .tool_use_id = "call_3" | .tool_input = {command: "MARKER_INPUT"}'
+oc_pay PostToolUse '.tool_name = "Bash" | .tool_use_id = "call_4" | .tool_input = {command: "MARKER_INPUT"} | .tool_response = "MARKER_RESULT"'
+check "opencode: a foreign tool is mcp, a command end has no h" '[{"tool":"mcp","tu":"call_3","type":"tool"},{"ok":true,"tu":"call_4","type":"cmd_end"}]' "$(cdx_sent | "$JQ_BIN" -sc .)"
+check "opencode: nothing of the input or the result is on disk, in a log or in a request" "0" "$(cat "$DATA"/live/* "$SB/api/ingest-bodies.log" "$SB/log"/* 2>/dev/null | grep -c MARKER_ || true)"; end_case
+
+# ─── ALY-356.8: the way of OpenCode into hooks/live-answer.sh ───
+# oca_case: an OpenCode pairing against the answer stub; HOME is a folder beside the project. oca TOOL INPUT [BLOCK-FILTER [FILTER]]: a payload.
+#@always
+oca_case() { ans_case; credkind '"opencode"'; mkdir -p "$SB/proj/src"; : >"$SB/none"; REAL="$REALBIN_RP"; }
+oca() {
+  "$JQ_BIN" -nc --arg t "$1" --argjson i "$2" --arg f "$SB/proj" "{hook_event_name: \"PermissionRequest\", session_id: \"sess-0001\", tool_name: \$t, tool_input: \$i,
+    opencode: ({request: \"per_0001\", options: [\"allow_once\", \"deny\"], more: false, high: false, folder: \$f} | ${3:-.})} | ${4:-.}" >"$SB/stdin"
+}
+oca_q() { oca AskUserQuestion "$("$JQ_BIN" -c "{questions: (.tool_input.questions | ${1:-.})}" "$QFIX")" '.request = "frm_0001" | .options = []'; }
+oca_run() { : >"$SB/api/requests.log"; ans_run 3<"${1:-$SB/none}"; }
+oca_word() { printf '%b' "$1" >"$SB/word"; }
+OCA_YES='{"status":"answered","decision":{"behavior":"allow","option":"allow_once"}}'
+oca_decide() { printf '%s' "$1" >"$SB/api/wait-data"; smode wait rawdata; }
+oca_risk() { oca_run; qbody | "$JQ_BIN" -r .risk; }
+#@end
+
+echo "== opencode answer: one request, only the listed fields, the answer goes to the adapter and is acknowledged after its word (ALY-356.8 AC-21, BR-04, BR-07, D-12) =="
+oca_case; oca_decide "$OCA_YES"; oca_word 'applied\n'
+oca Bash '{"command":"curl https://MARKER.example/?token=MARKER -o /srv/MARKER"}' '.more = true' '.cwd = "/srv/MARKER" | .permission_suggestions = ["MARKER"]'; oca_run "$SB/word"
+check "a permission: the whole body, with the hash of the request id and the hashed session" \
+  "$("$JQ_BIN" -nSc --arg h "$(test_sha per_0001)" --arg s "$SH1" '{session_hash: $s, kind: "permission", hash: $h, risk: "high", tool: "Bash", phrase: "Run a command", options: [{id: "allow_once", label: "Yes"}, {id: "deny", label: "No"}], options_partial: true}')" "$(qbody | "$JQ_BIN" -Sc .)"
+check "one line with the chosen option, then the ack; exit 0, nothing marked anywhere" '0|{"option":"allow_once"}||1 0 0' "$RC|$OUT|$ERR|$(sacks) $(scancels) $(slog | grep -c MARKER || true)"
+for w in '' 'applied' 'applied \n' 'no\n'; do   # no word, a cut word, another word
+  oca_word "$w"; oca_run "$SB/word"; check "the word '$w' confirms nothing: no ack" '{"option":"allow_once"}|0' "$OUT|$(sacks)"
+done
+mkfifo "$SB/hang"; exec 8<>"$SB/hang"; oca_run "$SB/hang" 8>&-; exec 8>&-
+check "a word that never comes: the script ends by itself without an ack" "yes 0" "$([ $((RUN_T1 - RUN_T0)) -ge 4 ] && [ $((RUN_T1 - RUN_T0)) -le 20 ] && echo yes || echo no) $(sacks)"
+oca_decide '{"status":"answered","decision":{"behavior":"deny","option":"deny","message":"  use\u200b the\n staging \u001b[31mfile "}}'; oca_run
+check "the text of a No is cleaned" '{"option":"deny","text":"use the staging file"}' "$OUT"
+oca_decide '{"status":"answered","decision":{"behavior":"allow","option":"allow_always"}}'; oca WebSearch '{}' '.options = ["allow_once","allow_always","deny"]'; oca_run
+check "always, where it was offered" '{"option":"allow_always"}' "$OUT"
+end_case_ans
+
+echo "== opencode answer: a malformed, foreign or late answer settles nothing (ALY-356.8 AC-17, BR-09, S-06) =="
+oca_case; oca Bash '{"command":"echo hi"}'; oca_word 'applied\n'
+for d in '{"behavior":"allow"}' '{"behavior":"allow","option":"allow_always"}' '{"behavior":"deny","option":"allow_once"}' '{"behavior":"allow","option":"allow_once","message":"x"}' \
+         '{"behavior":"allow","option":"allow_once","patterns":["*"]}' '{"behavior":"allow","option":["allow_once"]}' '{"answers":[{"q":0,"picks":[0]}]}' null; do
+  oca_decide "{\"status\":\"answered\",\"decision\":$d}"; oca_run "$SB/word"; check "refused: $d" '{"ended":"malformed"}|0' "$OUT|$(sacks)"
+done
+for row in 'terminal|{"ended":"terminal","reason":"cmd_end"}' 'no_audience|{"ended":"expired","reason":"no_audience"}' '500|{"ended":"failed"}'; do
+  smode wait "${row%%|*}"; oca_run; check "the end is told by its reason: ${row%%|*}" "${row#*|}" "$OUT"
+done
+smode wait hold; RUN_ENV+=("LIVE_ANSWER_BUDGET_S=3"); oca_run; check "no answer in time: said, and the request is cancelled" '{"ended":"timeout"}|1' "$OUT|$(scancels)"; end_case_ans
+for off in off disabled activity-off detailed-off unpair newpair; do
+  oca_case; oca Bash '{"command":"echo hi"}'; oca_word 'applied\n'; oca_decide "$OCA_YES"; smode wait "slow rawdata"
+  ans_bg 3<"$SB/word"; swait_hits 1
+  case "$off" in
+    unpair) rm -f "$CRED" ;;
+    newpair) "$JQ_BIN" '.token = "alyh_" + ("Z" * 43)' "$CRED" >"$CRED.new"; chmod 600 "$CRED.new"; mv "$CRED.new" "$CRED" ;;
+    *) : >"$DATA/live/$off" ;;
+  esac
+  ans_bg_end; check "$off while it waits: the answer is dropped, no ack" '{"ended":"switched_off"}|0' "$OUT|$(sacks)"; end_case_ans
+done
+
+echo "== opencode answer: when nothing may be opened, nothing is (ALY-356.8 AC-16, S-06) =="
+oca_none() { oca_run; check "$1: no request, and the adapter is told" '{"ended":"not_opened"}|0' "$OUT|$(slog | wc -l | tr -d ' ')"; }
+oca_case; mkdir -p -m 700 "$DATA/live"
+for off in off disabled activity-off detailed-off; do
+  : >"$DATA/live/$off"; oca Read '{}'; oca_none "$off"; oca_q; oca_none "$off, a question"; rm -f "$DATA/live/$off"
+done
+oca Bash '{}' . 'del(.opencode)'; oca_none "without the block"
+oca Bash '{}' '.save = ["*"]'; oca_none "a block with another key"
+oca Bash '{}' '.options = ["allow_once","allow_always","deny"]'; oca_none "always for a shell command"
+oca mcp__allye__tasks '{}' '.options = ["allow_once","allow_always","deny"]'; oca_none "always for an MCP tool"
+oca Bash '{}' '.options = []'; oca_none "a permission without options"
+oca Bash '{}' '.request = "ses_1"'; oca_none "an id that is no permission"
+oca artifact_publish '{}'; oca_none "an unknown tool"
+oca_q '[.[0], .[0], .[0], .[0], .[0]]'; oca_none "five questions (refused, not cut)"
+oca_q '[.[0] | .options = [range(5) | {label: "Option \(.)"}]]'; oca_none "five options"
+oca_q '[.[0] | .options = [{label: "Use it"}, {label: "Use `x` it"}]]'; oca_none "two options with the same cleaned label"
+smode open-created false
+for k in permission question; do
+  if [ "$k" = question ]; then oca_q; else oca Bash '{}'; fi
+  oca_run; check "a $k that another run opened: not joined, not cancelled" '{"ended":"not_opened"}|1 0 0' "$OUT|$(sopen) $(swaits) $(scancels)"
+done; end_case_ans
+ans_case; : >"$SB/none"; oca Bash '{"command":"echo hi"}'; oca_run
+check "claude-code: a payload with the block of OpenCode opens nothing" "||0" "$OUT|$ERR|$(slog | wc -l | tr -d ' ')"; end_case_ans
+
+echo "== opencode answer: questions by number (ALY-356.8 AC-21, BR-09) =="
+oca_case; oca_q '[.[0] | .multiSelect = false | .options = [{label: "Red", description: "d"}, {label: "Blue"}]] + [.[0] | .multiSelect = true | .options = [{label: "Red"}, {label: "Blue"}]]'
+oca_word 'applied\n'; qdec '{"answers":[{"q":1,"picks":[1,0],"other":"my\u200b own"},{"q":0,"picks":[1]}]}'; oca_run "$SB/word"
+check "a question: sent as for Claude Code, with the hash of the form id" "question AskUserQuestion $(test_sha frm_0001) 2" "$(qbody | "$JQ_BIN" -r '"\(.kind) \(.tool) \(.hash) \(.questions | length)"')"
+check "the answers come out by number, cleaned, also for two equal questions, and are acknowledged" '{"answers":[{"q":0,"picks":[1]},{"q":1,"picks":[0,1],"other":"my own"}]}|1' "$OUT|$(sacks)"
+for d in '{"answers":[{"q":0,"picks":[1]}]}' '{"answers":[{"q":0,"picks":[2]},{"q":1,"picks":[0]}]}' '{"answers":[{"q":0,"picks":[0,1]},{"q":1,"picks":[0]}]}' '{"behavior":"allow","option":"allow_once"}'; do
+  qdec "$d"; oca_run "$SB/word"; check "refused: $d" '{"ended":"malformed"}|0' "$OUT|$(sacks)"
+done; end_case_ans
+
+echo "== opencode answer: the risk is high in every case that cannot be placed (ALY-356.8 AC-20, BR-10, D-12) =="
+oca_case; smode wait terminal; ln -s /etc "$SB/proj/out"; P="$SB/proj"
+for t in Read Edit; do oca "$t" "{\"file_path\":\"$P/src/a.ts\"}"; check "$t inside the project" normal "$(oca_risk)"; done
+oca Grep "{\"path\":\"$P\"}"; check "a search in the project" normal "$(oca_risk)"
+oca Glob "{\"path\":\"$P/src\",\"pattern\":\"*.ts\"}"; check "a file search in the project" normal "$(oca_risk)"
+for f in opencode.json src/OpenCode.jsonc package.json .env out/passwd ../x; do oca Edit "{\"file_path\":\"$P/$f\"}"; check "protected or outside: $f" high "$(oca_risk)"; done
+oca Read "{\"file_path\":\"$P/src/a.ts\"}" '.high = true'; check "the adapter wants it high" high "$(oca_risk)"
+oca Grep '{}'; check "a search whose folder is not known" high "$(oca_risk)"
+mkdir -p "$SB/home/work"
+for f in null '"/"' "\"$SB\"" "\"$SB/home\"" '"proj"' "\"$P/none\""; do   # the folder decides, never the environment or the cwd of the payload
+  oca Read "{\"file_path\":\"$P/src/a.ts\"}" ".folder = $f" ".cwd = \"$P\""; check "project folder ${f//$SB/SB}" high "$(oca_risk)"
+done
+oca Read "{\"file_path\":\"$SB/home/work/a.ts\"}" ".folder = \"$SB/home/work\""; check "a project inside the home folder" normal "$(oca_risk)"
+for t in Bash WebFetch WebSearch Skill Agent external_directory mcp__other__tool mcp__allye__tasks; do oca "$t" '{"action":"task_list"}'; check "$t" high "$(oca_risk)"; done
+check "a tool of a connection goes out as mcp, with the phrase of an Allye call" "mcp" "$(qbody | "$JQ_BIN" -r .tool)"
+for row in 'external_directory|{"path":"/srv/x"}|Use a folder outside the project' 'Bash|{}|Use a tool' 'mcp__other__tool|{}|Use a tool' 'mcp__allye__tasks|{"action":"task_start","task":"ALY-1.2"}|Start task ALY-1.2'; do
+  IFS='|' read -r t i want <<<"$row"; oca "$t" "$i"; oca_run; check "phrase of $t $i" "$want" "$(qbody | "$JQ_BIN" -r .phrase)"
+done; end_case_ans
+
+echo "== opencode answer: a stop leaves no request behind, and no program holds the confirmation (ALY-356.8 S-08, S-09) =="
+oca_case; oca Bash '{"command":"echo hi"}'; smode open slow; ans_bg 3<"$SB/none"; sopen_hits 1; kill -TERM -- "-$BGPID"; ans_bg_end
+check "stopped during a slow open, the whole group: the open ends, then the request is cancelled; nothing printed" "0||1 0 1" "$RC|$OUT|$(sopen) $(swaits) $(scancels)"
+smode open ok; smode wait hold; : >"$SB/api/requests.log"; mkfifo "$SB/hold"; exec 8<>"$SB/hold"; ans_bg 3<"$SB/hold" 8>&-; swait_hits 1
+if [ -d /proc/self ]; then
+  held=0; seen=0
+  for f in /proc/[0-9]*; do
+    { [ "$(cat "$f/comm")" = curl ] && tr '\0' '\n' <"$f/environ" | grep -qx "ANS_MARK=$MARK"; } 2>/dev/null || continue
+    seen=$((seen + 1)); ls -l "$f/fd" 2>/dev/null | grep -q "$SB/hold" && held=1
+  done
+  check "the curl of the wait runs and does not hold the pipe" "1 0" "$seen $held"
+fi
+kill -TERM "$BGPID"; ans_bg_end; exec 8>&-
+check "stopped while it waits: cancelled once, nothing printed" "0||1" "$RC|$OUT|$(scancels)"; end_case_ans
+
+echo "== opencode watcher: a process named opencode, or opencode.exe as npm installs it, owns an OpenCode session only (ALY-356.2 S-11) =="
+if [ -d /proc/self ]; then
+  for row in 'opencode|opencode|yes' 'opencode|opencode.exe|yes' 'opencode|opencode-x|no' 'opencode|opencode.exe2|no' 'opencode|codex|no' 'opencode|codex.exe|no' \
+    'claude-code|opencode|no' 'codex|opencode|no' 'claude-code|opencode.exe|no' 'codex|opencode.exe|no'; do
+    IFS='|' read -r k comm want <<<"$row"
+    wcase "" "$SHIMS"; credkind "\"$k\""; mkdir -p "$SB/obin"; ln -s "$NODE_BIN" "$SB/obin/$comm"; owner_start 0 "$SB/obin/$comm"
+    check "watcher: the owner's comm is $comm (not vacuous)" "$comm" "$(cat "/proc/$OPID/comm" 2>/dev/null)"
+    owner_go session-start-startup; W=$(wpid)
+    check "watcher: a $k credential with an owner named $comm: watcher $want" "$want" "$([ -n "$W" ] && echo yes || echo no)"
+    if [ "$want" = yes ]; then
+      printf 'exit\n' >"$OWN/go.$((GO + 1)).tmp"; mv "$OWN/go.$((GO + 1)).tmp" "$OWN/go.$((GO + 1))"; wait_for '[ -e "$OWN/rc" ]'
+      alive "$OPID" "$OSTART" && kill -KILL "$OPID" 2>/dev/null
+      wait_for 'grep -q end_process_gone "$SB/api/ingest-bodies.log"'
+      check "watcher: $comm closed by force: the run is ended with the kind opencode" "opencode ended end_process_gone" "$(tail -n 1 "$SB/api/ingest-bodies.log" | "$JQ_BIN" -r '"\(.client.kind) \(.events[0].state) \(.events[0].code)"')"
+    fi
+    check "watcher $k/$comm: cleanup" "clean" "$(watch_cleanup)"; owner_stop; end_case
+  done
+fi
+
+echo "== a signal during the exit of a watcher or final flusher leaves no lock behind (ALY-356.2) =="
+# ex_start MODE LOCK: the script in that mode, holding LOCK, with an rm that reports itself in $SB/rm.now, takes half a second
+# and then runs the rm of this test's own PATH
+ex_start() {
+  mkdir -p "$SB/slow"; printf '#!%s\n: >%q\nsleep 0.5\nPATH=%q exec rm "$@"\n' "$BASH_BIN" "$SB/rm.now" "$PATH" >"$SB/slow/rm"
+  printf '#!%s\ncat >/dev/null\n: >%q\nsleep 0.3\nexit 7\n' "$BASH_BIN" "$SB/curl.now" >"$SB/slow/curl"; chmod +x "$SB/slow"/*
+  mkdir "$2"
+  env -i HOME="$SB/home" PATH="$SB/slow:$REAL" CLAUDE_PLUGIN_DATA="$DATA" LIVE_HASH="$EXH" ALLYE_LIVE_WATCH_INTERVAL=1 "$BASH_BIN" "$HOOK" "$1" </dev/null >/dev/null 2>&1 &
+  EXP=$!; EXS=$(pstart "$EXP"); TRACK+=("$EXP $EXS"); printf '%s %s' "$EXP" "$EXS" >"$2/p"
+}
+ex_result() { echo "$([ -e "$SB/rm.now" ] && echo yes || echo no) $(ls "$DATA/live" | grep -c '\.lock$' || true)"; }   # the slow rm ran, locks left
+EXH=$(test_sha "$RAWSID")
+cdx_case opencode; mkdir -m 700 "$DATA/live"; ( umask 077; printf ended >"$DATA/live/$EXH.state"; printf '%s %s' "$$" "$(pstart "$$")" >"$DATA/live/$EXH.watch" )
+ex_start watch "$DATA/live/$EXH.watch.lock"; wait_for '[ -e "$SB/rm.now" ]'; kill -TERM "$EXP" 2>/dev/null; wait "$EXP" 2>/dev/null
+check "watcher: a TERM while it exits by itself: watch.lock is still removed" "yes 0" "$(ex_result)"; end_case
+cdx_case opencode; mkdir -m 700 "$DATA/live"; ( umask 077; printf '{"seq":1,"at":"%s","type":"state","state":"ended","code":"end_other"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$DATA/live/$EXH.spool" )
+ex_start final "$DATA/live/$EXH.final.lock"; wait_for '[ -e "$SB/curl.now" ]'; kill -TERM "$EXP" 2>/dev/null; wait_for '[ -e "$SB/rm.now" ]'; kill -TERM "$EXP" 2>/dev/null; wait "$EXP" 2>/dev/null
+check "final flusher: a second TERM while the first one ends it: final.lock and flush.lock are still removed" "yes 0" "$(ex_result)"; end_case
 
 #@keepnext
 echo "== no final flusher left behind (ALY-217.7 AC-39) =="

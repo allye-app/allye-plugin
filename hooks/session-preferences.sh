@@ -95,11 +95,14 @@ ORG=$(printf '%s' "$CRED_BEFORE" | jq -r '.tenantName')
 [[ "$TOKEN" =~ ^alyh_[A-Za-z0-9_-]{43}$ ]] || emit "$HINT_FIX"
 valid_api_url "$API" || emit "$HINT_FIX"
 
+# The OpenCode adapter stops this script after 5 s (packages/allye-opencode/src/live/runner.ts), session read included: half a second is left for the rest.
+MAX_TIME=3
+[ "$KIND" != opencode ] || MAX_TIME=4.5
 RESP=$({
   printf 'url = "%s/api/memories/preferences"\n' "$API"
   printf 'header = "Authorization: Bearer %s"\n' "$TOKEN"
   printf 'header = "Accept: application/json"\n'
-  printf 'max-time = 3\n'
+  printf 'max-time = %s\n' "$MAX_TIME"
   printf 'connect-timeout = 2\n'
   printf 'max-filesize = 1048576\n'
   printf 'noproxy = "*"\n'

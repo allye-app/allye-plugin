@@ -7,6 +7,10 @@
 import type { Plugin } from "@opencode/plugin"
 import { realpathSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
+import { allyeHooks } from "./live/command.ts"
+import { EVENTS, fromPrompt } from "./live/events.ts"
+import { runner } from "./live/runner.ts"
+import type { Answering } from "./live/waits.ts"
 import { crewPrompt, crewRoles, type Crew, type Role } from "./roles.ts"
 import type { SkillsPathsOptions } from "./skills-paths.ts"
 import { bridgeSkill, organizationSkills, type SkillText } from "./skills.ts"
@@ -63,10 +67,26 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
     }
   }
 
+  /** Live and the pinned preferences: nothing runs before the user paired this OpenCode. */
+  type SessionID = Parameters<Context["session"]["get"]>[0]["sessionID"]
+  const session = (id: string) => ctx.session.get({ sessionID: id as SessionID })
+  /** Open permissions and questions, for the answers from Allye. The list of a session holds only what is still open. */
+  const { directory, workspaceID, project } = ctx.location
+  const answering: Answering = {
+    folder: workspaceID === undefined ? project.directory : undefined,
+    project: project.id,
+    servers: async () => (await ctx.mcp.list()).data.map((server) => server.name),
+    permissions: (sessionID) => ctx.permission.list({ sessionID }),
+    forms: (sessionID) => ctx.session.form.list({ sessionID }),
+    reply: ({ reply, ...request }) => ctx.permission.reply({ ...request, decision: reply }),
+    answer: (input) => ctx.session.form.reply(input),
+  }
+  const live = runner({ hooksDir: join(dirname(crew.skillsDir), "hooks"), directory, session, answering, env: options.env, home: options.home })
+
   /** The agent last seen at work per session: a main session names none, also when the user's default agent is a helper. */
   const working = new Map<string, string>()
   /** Without an agent in the event it is the session's, then the last seen. A session that cannot be read counts as nobody's: null. */
-  const agentOf = async (event: { agent?: string; sessionID: Parameters<Context["session"]["get"]>[0]["sessionID"] }) => {
+  const agentOf = async (event: { agent?: string; sessionID: SessionID }) => {
     if (event.agent) return event.agent
     try {
       const session = await ctx.session.get({ sessionID: event.sessionID })
@@ -123,8 +143,8 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
   await ctx.tool.hook("execute.before", (event) => {
     working.set(event.sessionID, event.agent)
     const role = roles.get(event.agent)
-    if (!role || role.tools.has(event.tool) || (event.tool === "execute" && role.allye.length > 0)) return
-    throw new Error(`Allye: ${event.tool} is not a tool of ${event.agent}.`)
+    if (role && !role.tools.has(event.tool) && !(event.tool === "execute" && role.allye.length > 0)) throw new Error(`Allye: ${event.tool} is not a tool of ${event.agent}.`)
+    live.before(event) // only a call that the role allows
   })
   await ctx.session.hook("compaction", limitTools)
   await ctx.session.hook("generate", limitTools)
@@ -132,7 +152,15 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
     working.set(event.sessionID, event.agent)
     if (!event.system.some((part) => part.text === crew.bootstrap)) event.system.push({ type: "text", text: crew.bootstrap })
     await limitTools(event)
+    const preferences = await live.preferences(event.sessionID)
+    if (preferences && !event.system.some((part) => part.text === preferences)) event.system.push({ type: "text", text: preferences })
   })
+  // Without one of these Live shows less; the plugin and its limits work without them (BR-06).
+  const optional = (hook: Promise<unknown>) => hook.catch(() => {})
+  await optional(ctx.tool.hook("execute.after", (event) => live.after(event)))
+  await optional(ctx.session.hook("prompt", (event) => live.signal(() => fromPrompt(event))))
+  // Before the summary is made: the request after it reads the preferences again.
+  await optional(ctx.session.hook("compaction", (event) => live.compacted(event.sessionID)))
 
   await ctx.skill.transform((editor) => {
     if (editor.get("bridge")) editor.remove("bridge")
@@ -144,7 +172,8 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
   })
   // Typed as `/bridge <mode>`, like the command that version 1 makes of the skill: the skill's text, then what the user typed.
   // The editor can only add. The commands in the user's settings are applied later and win; here only plugins before this one show.
-  if (!(await ctx.command.list()).data.some((command) => command.name === "bridge")) {
+  const commands = (await ctx.command.list()).data.map((command) => command.name)
+  if (!commands.includes("bridge")) {
     await ctx.command.transform((editor) =>
       editor.add({
         name: "bridge",
@@ -155,6 +184,10 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
         },
       }),
     )
+  }
+  if (!commands.includes("allye-hooks")) {
+    const command = allyeHooks({ live, session, say: (input) => ctx.session.prompt({ ...input, sessionID: input.sessionID as SessionID }), env: options.env })
+    await ctx.command.transform((editor) => editor.add(command))
   }
   // The rules name every folder that may be trusted; the hook above asks for one whose skill is not registered.
   const candidates = [...bridgeFolders, ...organization.flatMap((entry) => entry.folders)]
@@ -168,4 +201,6 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
       })
     }
   })
+  void live.listen((signal) => ctx.event.subscribe({ types: EVENTS, signal }))
+  return () => live.dispose()
 }

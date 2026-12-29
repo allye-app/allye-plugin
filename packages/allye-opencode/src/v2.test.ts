@@ -5,10 +5,11 @@
  */
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
-import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { syncBuiltinESMExports } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
 import { RENAMED } from "./renamed-agents.ts"
 import type { CrewAgent } from "./roles.ts"
 import { version2 } from "./v2.ts"
@@ -52,6 +53,15 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
   const registered: { kind: string; name: string; run: Any }[] = []
   const order: string[] = []
   const prompts: Any[] = []
+  /** What waits for the user, as OpenCode's lists give it: only what is still open. */
+  const requests = { permissions: [] as Any[], forms: [] as Any[], replies: [] as Any[] }
+  const settle = (list: Any[], id: string, sessionID: string) => {
+    const index = list.findIndex((one) => one.id === id && one.sessionID === sessionID)
+    if (index < 0) throw new Error(`not found: ${id}`)
+    list.splice(index, 1)
+  }
+  const emit = (type: string, data: Any) => streams.forEach((stream) => stream.give({ type, data }))
+  const streams: { types: readonly string[]; give: (event: Any) => void }[] = []
   const register = (kind: string) => async (name: string, run: Any) => {
     if (failing === `${kind}.${name}`) throw new Error(`no ${name}`)
     const entry = { kind, name, run }
@@ -64,6 +74,26 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
     return event
   }
   const ctx = {
+    location: { directory: home, project: { id: "global", directory: home, canonical: home } },
+    event: {
+      /** Only the types that were asked for, until the signal aborts, as @opencode/client 2.6.7 does. */
+      subscribe: async function* ({ types, signal }: Any) {
+        if (failing === "event.subscribe") throw new Error("no events")
+        const waiting: Any[] = []
+        let wake = () => {}
+        const stream = { types, give: (event: Any) => (types.includes(event.type) && waiting.push(event), wake()) }
+        streams.push(stream)
+        signal.addEventListener("abort", () => wake())
+        try {
+          while (!signal.aborted) {
+            while (waiting.length) yield waiting.shift()
+            await new Promise<void>((resolve) => (wake = resolve))
+          }
+        } finally {
+          streams.splice(streams.indexOf(stream), 1)
+        }
+      },
+    },
     session: {
       hook: register("session"),
       get: async ({ sessionID }: Any) => {
@@ -71,8 +101,27 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
         return { id: sessionID, ...sessions[sessionID] }
       },
       prompt: async (input: Any) => void prompts.push(input),
+      form: {
+        list: async ({ sessionID }: Any) => requests.forms.filter((one) => one.sessionID === sessionID),
+        reply: async ({ sessionID, formID, answer }: Any) => {
+          settle(requests.forms, formID, sessionID)
+          requests.replies.push({ formID, answer })
+          emit("form.replied", { id: formID, sessionID, answer })
+        },
+      },
     },
-    permission: { hook: register("permission") },
+    mcp: { list: async () => ({ location: {}, data: [{ name: "allye", status: { status: "connected" } }] }) },
+    permission: {
+      hook: register("permission"),
+      list: async ({ sessionID }: Any) => requests.permissions.filter((one) => one.sessionID === sessionID),
+      /** Its field is `decision`, not `reply` as in the event. */
+      reply: async ({ sessionID, requestID, decision, message }: Any) => {
+        if (!["once", "always", "reject"].includes(decision)) throw new Error("Invalid request")
+        settle(requests.permissions, requestID, sessionID)
+        requests.replies.push({ requestID, decision, message })
+        emit("permission.replied", { sessionID, requestID, reply: decision })
+      },
+    },
     tool: {
       hook: register("tool"),
       list: async () => {
@@ -140,10 +189,21 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
     const rules = state.agents().get(agent ?? sessions[sessionID]?.agent ?? "build")!.permissions
     return run("permission", "evaluate", { sessionID, ...(agent ? { agent } : {}), action, resources, effect: effect(rules, action, resources) })
   }
+  let cleanup: Any
+  t.after(() => cleanup?.())
   return {
-    ctx, home, order, prompts, registered, run, decide, ...state,
-    load: async (list = agents) => version2({ bootstrap: START, agents: list, skillsDir }, { env: { XDG_CONFIG_HOME: home } })(ctx as Any),
-    dispose: () => registered.splice(0),
+    ctx, home, order, prompts, requests, registered, run, decide, streams, ...state,
+    /** `skills`: the folder of the skills in the package; the hook scripts lie beside it. */
+    load: async (list = agents, skills = skillsDir) => {
+      const env = { XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, HOME: home, PATH: process.env.PATH }
+      cleanup = await version2({ bootstrap: START, agents: list, skillsDir: skills }, { env })(ctx as Any)
+    },
+    /** OpenCode removes what a plugin registered and calls its cleanup. */
+    dispose: () => {
+      registered.splice(0)
+      cleanup?.()
+    },
+    event: emit,
     effect: async (...input: Parameters<typeof decide>) => (await decide(...input)).effect,
     /** What the model of an agent is offered: a tool whose action is denied is not in the list; Code Mode hides MCP tools. */
     offered: async (agent: string, name = "context") => {
@@ -358,7 +418,7 @@ test("BR-01: /bridge is a command that loads the Bridge skill and passes on what
   const e = editor(t)
   await e.load()
   const [command, ...more] = e.commands()
-  assert.deepEqual(more, [])
+  assert.deepEqual(more.map((c) => c.name), ["allye-hooks"])
   assert.equal(command.name, "bridge")
   assert.match(command.description, /^Coordinator of the Bridge crew\./)
   const files = [{ uri: "file:///a.png" }]
@@ -370,12 +430,15 @@ test("BR-01: /bridge is a command that loads the Bridge skill and passes on what
   ])
 })
 
-test("a bridge command that the user already has is not replaced", async (t) => {
-  const own = { name: "bridge", description: "mine" }
-  for (const registry of [{ earlier: { commands: [own] } }, { later: { commands: [own] } }]) {
-    const e = editor(t, registry)
-    await e.load()
-    assert.deepEqual(e.commands(), [own], Object.keys(registry)[0])
+test("a bridge or allye-hooks command that the user already has is not replaced", async (t) => {
+  for (const [name, other] of [["bridge", "allye-hooks"], ["allye-hooks", "bridge"]]) {
+    const own = { name, description: "mine" }
+    for (const registry of [{ earlier: { commands: [own] } }, { later: { commands: [own] } }]) {
+      const e = editor(t, registry)
+      await e.load()
+      assert.deepEqual(e.commands().find((command) => command.name === name), own, Object.keys(registry)[0])
+      assert.deepEqual(e.commands().map((command) => command.name).sort(), [name, other].sort())
+    }
   }
 })
 
@@ -446,7 +509,7 @@ test("AC-07: loaded again or reloaded nothing is double; removed, nothing is lef
   assert.deepEqual([e.skills().sort((a, b) => a.id.localeCompare(b.id)), [...e.agents().values()]], once)
   const event = await e.run("session", "context", { agent: "build", sessionID: "s", system: [], tools: {} })
   assert.equal(event.system.length, 1)
-  const command = ["bridge"]
+  const command = ["bridge", "allye-hooks"]
   assert.deepEqual(e.commands().map((c) => c.name), command)
   e.dispose()
   assert.deepEqual([e.skills(), [...e.agents().keys()], e.commands()], [[], ["build"], []])
@@ -458,10 +521,19 @@ test("the limits are registered before the helpers, and without one of them ther
   const ok = editor(t)
   await ok.load()
   assert.equal(ok.order.at(-1), "agent.transform")
-  for (const failing of ok.order.slice(0, -1)) {
+  // What only Live needs is no limit: without it the plugin still loads, and every limit is there (BR-06 of ALY-356).
+  const onlyLive = ["tool.execute.after", "session.prompt"]
+  for (const failing of ok.order.slice(0, -1).filter((name) => !onlyLive.includes(name))) {
     const e = editor(t, { failing })
+    // `session.compaction` is registered twice: first as a limit, then for the preferences.
     await assert.rejects(e.load(), /^Error: no /, failing)
     assert.deepEqual([...e.agents().keys()], ["build"], failing)
+  }
+  for (const failing of [...onlyLive, "event.subscribe"]) {
+    const e = editor(t, { failing })
+    await e.load()
+    assert.deepEqual([...e.agents().keys()].sort(), [...SIX, "build"], failing)
+    assert.deepEqual(new Set(e.order), new Set(ok.order.filter((name) => name !== failing)), failing)
   }
 })
 
@@ -479,4 +551,178 @@ test("NFR-01: loading makes no network call", async (t) => {
   const e = editor(t)
   await e.load()
   assert.equal(calls, 0)
+})
+
+// ─── Live and the pinned preferences (ALY-356) ───
+
+/** A package whose hook scripts write down what they get, and a paired or unpaired OpenCode. */
+function live(t: TestContext, { paired = true, report = "", preferences = `echo '{"hookSpecificOutput":{"additionalContext":"likes tea"}}'`, ...options }: Any = {}) {
+  const e = editor(t, { sessions: { main: { title: "Fix the login page", location: { directory: "/work" } }, child: { parentID: "main", agent: "bridge-scout", location: { directory: "/work" } } }, ...options })
+  const pack = join(e.home, "package")
+  const [log, reads] = [join(e.home, "log"), join(e.home, "reads")]
+  mkdirSync(join(pack, "hooks"), { recursive: true })
+  symlinkSync(skillsDir, join(pack, "skills"))
+  writeFileSync(join(pack, "hooks/live-report.sh"), report || `{ cat; echo; } >>'${log}'`)
+  writeFileSync(join(pack, "hooks/session-preferences.sh"), `echo x >>'${reads}'\n${preferences}`)
+  const data = join(e.home, "allye/opencode")
+  if (paired) {
+    mkdirSync(data, { recursive: true })
+    chmodSync(data, 0o700)
+    writeFileSync(join(data, "hook-credential.json"), "{}", { mode: 0o600 })
+  }
+  const lines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").trim().split("\n").filter(Boolean) : [])
+  const sent = () => lines(log).map((line) => JSON.parse(line))
+  return {
+    ...e, data, sent,
+    reads: () => lines(reads).length,
+    load: () => e.load(agents, join(pack, "skills")),
+    until: async (count: number) => {
+      for (const end = Date.now() + 8000; lines(log).length < count; await pause(10)) if (Date.now() > end) throw new Error(`only ${lines(log).length} of ${count}`)
+      return sent()
+    },
+    system: async (sessionID = "main", agent = "build") => (await e.run("session", "context", { agent, sessionID, system: [], tools: {} })).system.map((part: Any) => part.text),
+  }
+}
+const names = (list: Any[]) => list.map((x) => [x.hook_event_name, x.agent_type, x.tool_name].filter(Boolean).join(" "))
+
+test("ALY-356 AC-01, AC-07: hooks and events of a paired OpenCode reach the reporter; a refused call does not", async (t) => {
+  const e = live(t)
+  await e.load()
+  const call = { sessionID: "main", agent: "build", id: "call_1", codemode: false, messageID: "msg" }
+  await e.run("session", "prompt", { sessionID: "main", messageID: "msg", prompt: { text: "mission ALY-7 MARKER", skills: [{ id: "bridge" }] }, delivery: "steer" })
+  e.event("session.execution.started", { sessionID: "main" })
+  await e.until(3)
+  await e.run("tool", "execute.before", { ...call, tool: "read", input: { path: "/MARKER/a.ts" } })
+  await e.run("tool", "execute.after", { ...call, tool: "read", input: { path: "/MARKER/a.ts" }, status: "completed", result: { content: "MARKER" } })
+  const scout = { ...call, sessionID: "child", agent: "bridge-scout" }
+  await assert.rejects(e.run("tool", "execute.before", { ...scout, id: "call_2", tool: "edit", input: {} }), /is not a tool of/)
+  await e.run("tool", "execute.after", { ...scout, id: "call_2", tool: "edit", input: {}, status: "error", error: { message: "MARKER" } })
+  await e.run("tool", "execute.before", { ...scout, id: "call_3", tool: "shell", input: { command: "ls" } })
+  await e.until(6)
+  e.event("permission.asked", { id: "per_1", sessionID: "child", action: "shell", resources: ["MARKER"] })
+  await e.until(7)
+  e.event("permission.replied", { requestID: "per_1", sessionID: "child", reply: "once" })
+  const sent = await e.until(8)
+  assert.deepEqual(names(sent), ["SessionStart", "UserPromptExpansion", "UserPromptSubmit", "PreToolUse Read", "PostToolUse Read", "PreToolUse bridge-scout Bash", "PermissionRequest", "UserPromptSubmit"])
+  assert.equal(sent[1].command_args, "mission ALY-7")
+  assert.deepEqual(new Set(sent.map((x) => x.session_id)), new Set(["main"]))
+  assert.doesNotMatch(JSON.stringify(sent), /MARKER/)
+})
+
+test("ALY-356 AC-05: not paired, no script starts and the requests are as before", async (t) => {
+  const e = live(t, { paired: false })
+  await e.load()
+  e.event("session.execution.started", { sessionID: "main" })
+  await e.run("tool", "execute.before", { sessionID: "main", agent: "build", id: "c", tool: "read", input: {} })
+  assert.deepEqual(await e.system(), [START])
+  await pause(200)
+  assert.deepEqual([e.sent(), e.reads(), existsSync(e.data)], [[], 0, false])
+})
+
+test("ALY-356 AC-03: a session holds the preferences once in every request, read again after a compaction; a helper gets none", async (t) => {
+  const e = live(t)
+  await e.load()
+  assert.deepEqual([await e.system(), await e.system()], [[START, "likes tea"], [START, "likes tea"]])
+  const twice = { agent: "build", sessionID: "main", system: [] as Any[], tools: {} }
+  await e.run("session", "context", twice)
+  await e.run("session", "context", twice)
+  assert.equal(twice.system.length, 2)
+  assert.equal(e.reads(), 1)
+  assert.deepEqual(await e.system("child", "bridge-scout"), [START])
+  assert.equal(e.reads(), 1)
+  await e.run("session", "compaction", { agent: "build", sessionID: "main", system: [], tools: {} })
+  assert.deepEqual(await e.system(), [START, "likes tea"])
+  assert.equal(e.reads(), 2)
+})
+
+test("ALY-356 AC-06, NFR-01: a reporter that hangs adds no wait to a call, and a call is never changed", async (t) => {
+  const e = live(t, { report: "sleep 30" })
+  await e.load()
+  const input = Object.freeze({ path: "/a.ts" })
+  const before = performance.now()
+  for (let n = 0; n < 20; n++) await e.run("tool", "execute.before", { sessionID: "main", agent: "build", id: `c${n}`, tool: "read", input })
+  assert.ok(performance.now() - before < 500)
+})
+
+test("ALY-356: loaded again a session is not reported twice, and removed nothing follows it any more", async (t) => {
+  const e = live(t)
+  await e.load()
+  e.event("session.execution.started", { sessionID: "main" })
+  await e.until(2)
+  assert.equal(await e.system().then((parts: string[]) => parts.length), 2)
+  e.dispose()
+  await pause(20)
+  assert.equal(e.streams.length, 0)
+  await e.load()
+  assert.equal(e.streams.length, 1)
+  e.event("session.execution.succeeded", { sessionID: "main" })
+  assert.deepEqual(names(await e.until(3)), ["SessionStart", "UserPromptSubmit", "Stop"])
+  await e.system()
+  assert.equal(e.reads(), 1)
+})
+
+test("ALY-356 BR-01: loading runs no pairing; the user's command does, with one prompt to the agent", async (t) => {
+  const e = live(t, { paired: false })
+  writeFileSync(join(e.home, "package/hooks/allye-hooks.sh"), `echo "$*" >>'${e.home}/calls'; printf 'challenge: %064d\\ndeviceName: box\\nclientKind: opencode\\n' 0`)
+  await e.load()
+  assert.equal(existsSync(join(e.home, "calls")), false)
+  const command = e.commands().find((c) => c.name === "allye-hooks")
+  await command.execute({ sessionID: "main", prompt: { text: "pair" }, delivery: "steer" })
+  assert.equal(readFileSync(join(e.home, "calls"), "utf8"), `begin ${e.data} opencode\n`)
+  assert.equal(e.prompts.length, 1)
+  assert.deepEqual([e.prompts[0].sessionID, e.prompts[0].delivery], ["main", "steer"])
+  assert.match(e.prompts[0].text, /hooks_pair_start/)
+})
+
+test("ALY-356 AC-12, AC-13: an answer from Allye reaches OpenCode's permission and form; a refused call opens nothing", async (t) => {
+  const e = live(t)
+  const [opened, words] = [join(e.home, "opened"), join(e.home, "words")]
+  writeFileSync(join(e.home, "package/hooks/live-answer.sh"), `IFS= read -r line || true; printf '%s\\n' "$line" >>'${opened}'
+case "$line" in *AskUserQuestion*) echo '{"answers":[{"q":0,"picks":[1]}]}' ;; *) echo '{"option":"allow_always"}' ;; esac
+IFS= read -r -t 5 word <&3; echo "$word" >>'${words}'`)
+  const project = { id: "prj_1", directory: e.home, canonical: e.home }
+  Object.assign(e.ctx.location, { project })
+  await e.load()
+  const call = { sessionID: "main", messageID: "msg", agent: "build", codemode: false }
+  const scout = { ...call, sessionID: "child", agent: "bridge-scout" }
+  const source = (id: string) => ({ type: "tool", messageID: "msg", id })
+  const ask = (request: Any) => {
+    e.requests.permissions.push(request)
+    e.event("permission.asked", request)
+  }
+  await e.run("tool", "execute.before", { ...call, id: "c1", tool: "skill", input: { id: "bridge" } })
+  ask({ id: "per_1", sessionID: "main", action: "skill", resources: ["bridge"], save: ["bridge"], source: source("c1") })
+  await e.run("tool", "execute.before", { ...call, id: "c2", tool: "question", input: {} })
+  // A helper may not ask questions: its call is refused, so a form that names it is nobody's.
+  await assert.rejects(e.run("tool", "execute.before", { ...scout, id: "c3", tool: "question", input: {} }), /is not a tool of/)
+  const field = { key: "q0", title: "Color", description: "Which color?", type: "string", custom: true, options: [{ value: "red", label: "Red" }, { value: "blue", label: "Blue" }] }
+  for (const [id, sessionID, callID] of [["frm_1", "main", "c2"], ["frm_2", "child", "c3"]]) {
+    const form = { id, sessionID, title: "Questions", metadata: { kind: "question", tool: { messageID: "msg", id: callID } }, fields: [field] }
+    e.requests.forms.push(form)
+    e.event("form.created", { form })
+  }
+  const lines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").trim().split("\n") : [])
+  for (const end = Date.now() + 8000; lines(words).length < 2; await pause(10)) assert.ok(Date.now() < end, "waited too long")
+  await pause(300)
+  assert.deepEqual(lines(words), ["applied", "applied"])
+  assert.deepEqual(e.requests.replies.sort((a, b) => Number("formID" in a) - Number("formID" in b)), [{ requestID: "per_1", decision: "always", message: undefined }, { formID: "frm_1", answer: { q0: "blue" } }])
+  const payloads = lines(opened).map((line) => JSON.parse(line))
+  assert.deepEqual([...new Set(payloads.map((one) => one.session_id))], ["main"])
+  assert.deepEqual(payloads.map((one) => one.opencode.request).sort(), ["frm_1", "per_1"])
+  assert.equal(payloads.find((one) => one.opencode.request === "per_1").opencode.folder, e.home)
+})
+
+test("ALY-356 NFR-01: an open request holds up neither the hooks nor another session", async (t) => {
+  const e = live(t)
+  writeFileSync(join(e.home, "package/hooks/live-answer.sh"), `echo x >>'${e.home}/opened'; exec sleep 30`)
+  await e.load()
+  const request = { id: "per_1", sessionID: "main", action: "shell", resources: ["ls"], source: { type: "tool", messageID: "msg", id: "c" } }
+  e.requests.permissions.push(request)
+  e.event("permission.asked", request)
+  for (const end = Date.now() + 8000; !existsSync(join(e.home, "opened")); await pause(10)) assert.ok(Date.now() < end)
+  const before = performance.now()
+  await e.run("tool", "execute.before", { sessionID: "child", messageID: "m", agent: "bridge-scout", id: "c2", tool: "read", codemode: false, input: { path: "a" } })
+  await e.run("tool", "execute.after", { sessionID: "child", messageID: "m", agent: "bridge-scout", id: "c2", tool: "read", codemode: false, input: {}, status: "completed" })
+  assert.ok(performance.now() - before < 100)
+  e.requests.permissions.splice(0)
 })

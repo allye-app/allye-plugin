@@ -11,8 +11,12 @@
 #
 # Client kind (ALY-354.2, BR-03, BR-05): LIVE_KIND comes only from the paired credential (load_live_credential). Codex calls this script with
 # nearly the same payloads (codex-rs/hooks/src/schema.rs at rust-v0.180.0). Everything below that reads a transcript, a subagent metadata
-# file or a mission log, builds a session label or hashes a tool call (`h`) runs for `claude-code` ONLY; every other kind sends less.
-# For `codex` the jq program also maps Interrupt, a prompt inside a helper and apply_patch.
+# file or a mission log, builds a session label from one of them or hashes a tool call (`h`) runs for `claude-code` ONLY; every other kind
+# sends less. For `codex` the jq program also maps Interrupt, a prompt inside a helper and apply_patch.
+# For `opencode` (ALY-356.2) the caller is the adapter of packages/allye-opencode, which hands over a closed list of fields. Four things are
+# its own: the owner process `opencode`; the Bridge helper names `bridge-<id>`, reported as `allye:bridge-<id>` (ocin); the session title in the
+# field `session_title`, cleaned like Claude's title and sent without the folder name; and no automatic `working` after `waiting_input`,
+# because the adapter alone knows when the last open permission or question is answered (BR-11).
 set -u
 umask 077
 LC_ALL=C   # plain shell variable (not exported): bash character ranges match bytes only
@@ -521,7 +525,8 @@ batch_build() {
   strip=0
   if [ -e "$LIVE_DIR/activity-off" ] || [ -L "$LIVE_DIR/activity-off" ] || [ -e "$LIVE_DIR/detailed-off" ] || [ -L "$LIVE_DIR/detailed-off" ]; then strip=1; fi
   notu=0; if notu_active; then notu=1; fi   # ALY-269.2 (AC-12): after a 400 for tu/cmd_end the batch goes without them
-  # ALY-354.2 (BR-03): a line spooled before (or by) anything else still leaves without `h` and without a label for a kind other than claude-code
+  # ALY-354.2 (BR-03): a line spooled before (or by) anything else still leaves without `h` for a kind other than claude-code, and without a
+  # label for one other than claude-code and opencode; a label of opencode leaves without the folder name (ALY-356.2)
   base=$(printf '{"client":{"kind":"%s"},"session":{"hash":"%s"},"events":[' "$LIVE_KIND" "$HASH")
   out=$(head -n "$n" "$SPOOL" 2>/dev/null | jq -Rn -r --arg base "$base" --arg kind "$LIVE_KIND" --arg strip "$strip" --arg notu "$notu" --argjson now "$now" "$(jq_valid_def)"'
     [inputs] as $L
@@ -530,9 +535,9 @@ batch_build() {
         else (($L[$i] | try fromjson catch null)) as $e
           | if ($e | ok | not) then .k = $i + 1
             elif ($e | fresh($now) | not) then .k = $i + 1 | .max = ([.max, $e.seq] | max)
-            elif ($strip == "1" or $kind != "claude-code") and $e.type == "label" then .k = $i + 1 | .max = ([.max, $e.seq] | max)   # a label is display text (ALY-263.6, BR-03): not sent while texts are off
+            elif ($strip == "1" or ($kind | IN("claude-code","opencode") | not)) and $e.type == "label" then .k = $i + 1 | .max = ([.max, $e.seq] | max)   # a label is display text (ALY-263.6, BR-03): not sent while texts are off
             elif $notu == "1" and $e.type == "cmd_end" then .k = $i + 1 | .max = ([.max, $e.seq] | max)   # ALY-269.2: dropped for 10 minutes after a 400
-            else ($e | keep | (if $kind != "claude-code" then del(.h) else . end) | (if $notu == "1" then del(.tu) else . end) | if $strip == "1" then del(.activity) | (if (.sub | type) == "object" then .sub |= del(.desc, .summary) else . end) else . end) as $ev | ($ev | tojson | utf8bytelength) as $len
+            else ($e | keep | (if $kind != "claude-code" then del(.h) else . end) | (if $kind == "opencode" and .type == "label" then del(.label.cwd) else . end) | (if $notu == "1" then del(.tu) else . end) | if $strip == "1" then del(.activity) | (if (.sub | type) == "object" then .sub |= del(.desc, .summary) else . end) else . end) as $ev | ($ev | tojson | utf8bytelength) as $len
               | (if (.evs | length) > 0 then 1 else 0 end) as $sep
               | if ((.evs | length) >= 50) or (((.evs | length) > 0) and ((.size + $sep + $len) > 16384)) then .done = true
                 elif (.size + $sep + $len) > 16384 then .k = $i + 1 | .max = ([.max, $ev.seq] | max)
@@ -811,7 +816,7 @@ final_main() {
   BACKOFFF="$LIVE_DIR/backoff"; FINALD="$LIVE_DIR/$HASH.final.lock"
   ME=""; FSLEEP=""; FTOK=""; TMPF=""
   trap final_exit EXIT
-  trap 'exit 0' INT TERM
+  trap 'final_exit; exit 0' INT TERM
   cd / 2>/dev/null
   until { p=""; { IFS=' ' read -r p _ <"$FINALD/p"; } 2>/dev/null; [ "$p" = "$$" ]; }; do
     i=$((i + 1)); [ "$i" -le 20 ] || return 0
@@ -843,8 +848,12 @@ final_attempt() {
   if spool_has_end; then return 1; fi
   return 0
 }
+# final_exit, and watch_exit below: a TERM or INT that comes while the exit is under way must not cut it short, or the lock stays behind
+# (ALY-356.2). The first line ignores both; the traps call the exit itself, for a signal that comes before that line. Twice does no harm.
 final_exit() {
+  trap '' INT TERM
   [ -z "$FSLEEP" ] || kill "$FSLEEP" 2>/dev/null   # this flusher's own sleep child
+  FSLEEP=""
   LIVE_TOKEN=""
   [ -z "$TMPF" ] || rm -f "$TMPF" "$TMPF.2" 2>/dev/null
   if [ -n "$FTOK" ]; then rm -f "$BATCHF" "$HDRF" "$RESPF" 2>/dev/null; lock_drop "$FLOCK" "$FTOK"; fi
@@ -857,7 +866,7 @@ final_exit() {
 # shells (sh, bash, dash, zsh, ksh, fish; a leading `-` stripped) and wrappers (env, timeout, nohup, stdbuf, setsid,
 # flock, script) are skipped; the walk stops at a process of another uid, at PID 1 or after 8 levels; the first other
 # process is the owner only if its name (the 15-character comm) is exactly claude, node, bun or node-MainThread (the
-# main-thread name Node 26 gives itself), or codex for a Codex credential (ALY-354.2); fail safe: tmux, screen, sshd, systemd are never owners. Prints "<pid> <start>". Linux reads only /proc/<pid>/stat and the owner of /proc/<pid>;
+# main-thread name Node 26 gives itself), or codex for a Codex credential (ALY-354.2) and opencode, or opencode.exe (the program file of the npm package, also on Linux), for an OpenCode one (ALY-356.2); fail safe: tmux, screen, sshd, systemd are never owners. Prints "<pid> <start>". Linux reads only /proc/<pid>/stat and the owner of /proc/<pid>;
 # elsewhere `ps -o ppid=,uid=,state=,comm=` (checked manually on macOS). Every value is matched as digits before use.
 owner_find() {
   local p="$1" lvl=0 l c pp u st
@@ -877,8 +886,8 @@ owner_find() {
     c=${c#-}
     case "$c" in
       sh|bash|dash|zsh|ksh|fish|env|timeout|nohup|stdbuf|setsid|flock|script) p="$pp"; continue ;;
-      claude|node|bun|node-MainThread|codex)
-        [ "$c" != codex ] || [ "${LIVE_KIND:-}" = codex ] || return 1
+      claude|node|bun|node-MainThread|codex|opencode|opencode.exe)
+        case "$c" in codex|opencode*) [ "${LIVE_KIND:-}" = "${c%.exe}" ] || return 1 ;; esac
         st=$(proc_start "$p") || return 1; [[ "$st" =~ ^[0-9]+$ ]] || return 1; printf '%s %s' "$p" "$st"; return 0 ;;
       *) return 1 ;;
     esac
@@ -935,7 +944,7 @@ watch_main() {
   [[ "$WCFP" =~ ^[0-9a-f]{64}$ ]] || return 0
   ME=$$; WSLEEP=""; WHAVE=0; STATE_TOKEN=""; FTOK=""; TMPF=""; ENDF=""
   trap watch_exit EXIT
-  trap 'exit 0' INT TERM
+  trap 'watch_exit; exit 0' INT TERM
   cd / 2>/dev/null
   SECONDS=0
   while :; do
@@ -1070,7 +1079,9 @@ watch_end_run() {
 watch_unlock() { [ "$WHAVE" = 1 ] && lock_drop "$LOCKD" "$STATE_TOKEN"; WHAVE=0; return 0; }
 watch_exit() {
   local p=""
+  trap '' INT TERM
   [ -z "$WSLEEP" ] || kill "$WSLEEP" 2>/dev/null   # this watcher's own sleep child
+  WSLEEP=""
   LIVE_TOKEN=""
   [ -z "$TMPF" ] || rm -f "$TMPF" "$TMPF.2" 2>/dev/null
   [ -z "$ENDF" ] || rm -f "$ENDF" 2>/dev/null
@@ -1194,7 +1205,7 @@ label_state_read() {  # sets LBLMS and LBLSTORED from $LBLF, or empties them (ab
   if [[ "$l" =~ ^([0-9]{13})\ (\{.*\})$ ]]; then LBLMS="${BASH_REMATCH[1]}"; LBLSTORED="${BASH_REMATCH[2]}"; fi
 }
 LBLF="$LIVE_DIR/$HASH.label"
-if [ "$LIVE_KIND" = claude-code ] && ! texts_off; then   # ALY-354.2 (BR-03): no label for another kind, also not from ALLYE_SESSION_LABEL
+if [ "$LIVE_KIND" = claude-code ] && ! texts_off; then   # ALY-354.2 (BR-03): nothing of this for another kind, also not ALLYE_SESSION_LABEL
   label_state_read
   # ALY-263.13: no clock fork when the stored time is plainly recent: bash's own clock decides "not due" (the date shim of the tests
   # sets a fake clock, so any other case, a stored time ahead of the real clock included, goes through now_ms as before).
@@ -1247,6 +1258,17 @@ if [ "$LIVE_KIND" = claude-code ] && ! texts_off; then   # ALY-354.2 (BR-03): no
       LBLTT=""; LBLGOT=""
     fi
   fi
+elif [ "$LIVE_KIND" = opencode ] && ! texts_off; then
+  # ALY-356.2 (AC-11): the title is in the payload itself, so there is nothing to read and no once-a-minute bound; it goes to jq on stdin. A
+  # helper's title is not the session's. The folder name is never part of it (c stays null).
+  case "$INPUT" in *'"session_title"'*)
+    label_state_read
+    if [ "$LBLBAD" = 0 ]; then
+      LBLIN=$(printf '%s' "$INPUT" | jq -c 'select(.hook_event_name | strings | . != "" and . != "SessionEnd") | select((.agent_id // null) == null)
+        | .session_title | strings | {t: null, a: .[0:4096], c: null}' 2>/dev/null) || LBLIN=""
+      if [ -n "$LBLIN" ]; then LBLDUE=1; else LBLIN=null; fi
+    fi ;;
+  esac
 fi
 
 # ─── ALY-263.10: task key inputs (AC-10, D-07, D-14, AC-02), read outside the lock like the other files. TKPFX: the one project prefix of
@@ -1987,19 +2009,28 @@ def rspass($e):
 # custom-title key can make an explicit label. The cleaner is actclean with 60 characters and no minimum (a title can be one word).
 # cwd (the basename): exactly one path component through the D-08 basename rules (shape, denylist, the long/hex/secret drops of actdrop;
 # all-dot names are not names). The API requires the label text, so a basename is never sent alone: no label text, nothing is sent.
+# ALY-356.2: for opencode $lblraw holds only `a`, the title of the payload; ALLYE_SESSION_LABEL counts for claude-code alone.
 def lblbase: if type == "string" and test("\\A[A-Za-z0-9._-]{1,60}\\z") and (test("\\A\\.+\\z") | not) and (namedeny | not) and (actdrop | not) then . else null end;
 def lblnorm: actclean(60; 1; 2);
 def lblc:
   if $txt != "1" or ($lblraw | try fromjson catch null | type) != "object" then null else
     ($lblraw | fromjson) as $lbl
     | ($lbl.c | lblbase) as $b
-    | ([(($ENV.ALLYE_SESSION_LABEL | lblnorm) | select(. != null) | {text: ., source: "explicit"}),
+    | ([((if $kind == "claude-code" then $ENV.ALLYE_SESSION_LABEL else null end | lblnorm) | select(. != null) | {text: ., source: "explicit"}),
         (($lbl.t | lblnorm) | select(. != null) | {text: ., source: "explicit"}),
         (($lbl.a | lblnorm) | select(. != null) | {text: ., source: "ai"})] | .[0]) as $l
     | if $l != null then $l + (if $b != null then {cwd: $b} else {} end) else null end
   end;
-# BR-14: the first tool/subagent-start event after waiting_input is preceded by a `state working`.
-. as $in
+# ALY-356.2 (AC-07): OpenCode names the six helpers of Bridge `bridge-<id>`; Live knows them as `allye:bridge-<id>`. Applied to the payload once,
+# to the helper itself and to the call that starts it, so both keep matching. Any other name stays as it is.
+def ocrole: if type == "string" and test("\\Abridge-(pathfinder|engineer|inspector|shield|archivist|scout)\\z") then "allye:" + . else . end;
+def ocin: if $kind != "opencode" then . else
+    (if has("agent_type") then .agent_type |= ocrole else . end)
+    | (if (.tool_input | type) == "object" and (.tool_input | has("subagent_type")) then .tool_input.subagent_type |= ocrole else . end) end;
+# BR-14: the first tool/subagent-start event after waiting_input is preceded by a `state working`; not for opencode (BR-11 of ALY-356): a tool of
+# a helper goes on while a permission is open, and the adapter reports `working` itself.
+ocin
+| . as $in
 | evs as $e0
 | (try subsc($e0) catch {out: $e0, seen: null, new: []}) as $sb
 | (try stashc($sb.new) catch {ds: {}, st: null}) as $sc
@@ -2009,7 +2040,7 @@ def lblc:
 | (try rspass($tk.out) catch {out: $tk.out, st: null}) as $rs
 | $rs.out as $all
 | (reduce $all[] as $ev ({out: [], last: $last};
-    (if ($ev.type | IN("tool","sub_tool","sub_start","trig")) and ($ev.syn | not) and .last == "waiting_input"
+    (if ($ev.type | IN("tool","sub_tool","sub_start","trig")) and ($ev.syn | not) and .last == "waiting_input" and $kind != "opencode"
        then .out += [{type: "state", state: "working"}] | .last = "working" else . end)
     | (if $ev.type == "trig" then . else .out += [$ev | del(.syn)] end)
     | if $ev.type == "state" then .last = $ev.state else . end)) as $r
