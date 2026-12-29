@@ -243,6 +243,44 @@ Tell the user:
 >
 > Restart OpenCode to load the plugin. The agent identifies the repository's project with `project_resolve`; it asks for a team only when it needs to create a project and you have no default team.
 
+## Live (optional)
+
+Live shows the user in Allye what their OpenCode sessions are doing, lets them answer permissions and questions from Allye, and loads their pinned preferences in each new or compacted session. It is part of the `allye-opencode` plugin; Steps 1 to 5 work without it. Offer it only when the user asks for it or when the [guided setup](setup-tools.md) sends you here. **Nothing is sent before the user has paired.** Before the user decides, tell them all the facts of "2. Tell and ask in OpenCode" in the [guided setup](setup-tools.md).
+
+Pairing, the Live screen and answering were not observed in a real OpenCode yet, only tested with imitated programs.
+
+**Do not offer it** in these cases; say why:
+
+- OpenCode 1: Live needs OpenCode 2.6.7 or newer. Also not when OpenCode runs inside OpenBot, on Windows without WSL, or as a remote server on another computer.
+- `bash`, `curl`, `jq`, or both `sha256sum` and `shasum` are missing: name the missing one.
+- OpenCode does not know the command `/allye-hooks` after a restart: this version of the plugin has no Live.
+
+### Pair
+
+Only the user starts it. Never type or run the command, nor its script, for the user.
+
+1. The user types `/allye-hooks pair`. It shows the device, the e-mail and the organization, and pairs only after the user's yes to them. An account can have 10 active devices, counted over all tools: with 10 already, pairing signs out the one that was unused for longest.
+2. The user opens https://allye.app/hq/live. `/allye-hooks live status` shows the state without a network call.
+
+The credential is only for this OpenCode: `hook-credential.json`, mode 0600, in `~/.local/share/allye/opencode` (under `XDG_DATA_HOME`, if that is set). Claude Code and Codex on the same computer keep their own. Never read or print this file.
+
+### Know before you use it
+
+- **Whoever is signed in to the user's Allye account can allow a command on this computer** while OpenCode asks for it. `/allye-hooks live activity off` stops only the texts and the answers.
+- "Always" from Allye is kept for the project until the user removes it in OpenCode. It is offered only for web search, one skill or one type of helper, never for a command; do not count on it for websites in OpenCode 2.6.7. A "No" refuses every other request of the same step too.
+- Allye offers a request for 100 seconds; OpenCode keeps asking. Allye's limits count for the person, across all tools: several unanswered requests of OpenCode can pause answering for Claude Code for some minutes, and the reverse.
+- Closing the terminal ends no session, because OpenCode 2 keeps a service in the background. Allye ends a quiet one by itself.
+- The pairing ends after 90 days, or after 30 days without use; then the user pairs again.
+
+### Turn it off or remove it
+
+`/allye-hooks live off` ends the open sessions in Allye once and then reports and answers nothing. **The pinned preferences still load until `unpair`.** `live on` goes on. To remove it, in this order:
+
+1. `/allye-hooks live off`
+2. `/allye-hooks unpair`
+3. Revoke the device in Settings → Devices, because `unpair` deletes only the local files.
+4. To remove Allye too: the `allye-opencode` entry of `plugin` or `plugins`, after a copy of the file.
+
 ## Models per role
 
 OpenCode takes a model per agent only from its own config: `agent.bridge-<crew agent>.model` in OpenCode 1, `agents.bridge-<crew agent>.model` in OpenCode 2, for example `agent.bridge-engineer.model` or `agents.bridge-engineer.model` for the Engineer, who builds the code. OpenCode 2 also reads the old key; with both for one agent, only the entry under `agents` counts. The agents are `bridge-pathfinder`, `bridge-engineer`, `bridge-inspector`, `bridge-shield`, `bridge-archivist` and `bridge-scout`. Entries under the ids of older releases still count in OpenCode 1 only: [Renamed agents](update-opencode.md#renamed-agents). The plugin sets none: without it, a subagent uses the current model, and Bridge shows the recommendation for you to set there. The list of models comes from `opencode models`; without a list, the current model is kept. To name a choice to Bridge, say so in the conversation ("use X for Shield", the role that checks security), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.opencode` applies only in OpenCode:

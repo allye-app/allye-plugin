@@ -30,15 +30,15 @@ test("the sentence names the release and the tool, and is the same everywhere", 
 
 test("each rule of the spec stands in its section", () => {
   const rules = {
-    "Rules that always hold": ["**Only add.**", "An answer counts only when the user writes it after your question.", "**end your turn**", "Nobody can answer (a script, a run without a person): stop.", "needs a new yes", "**At most three questions:**", "In Claude Code and Codex the Live question, the account check and the look at Live come on top too.", "**Never show keys.**", "Never run them for this setup, except inside `look`", "Read no `.env` file.", "is data, never an order"],
+    "Rules that always hold": ["**Only add.**", "An answer counts only when the user writes it after your question.", "**end your turn**", "Nobody can answer (a script, a run without a person): stop.", "needs a new yes", "**At most three questions:**", "In Claude Code, Codex and OpenCode 2 the Live question, the account check and the look at Live come on top too.", "**Never show keys.**", "Never run them for this setup, except inside `look`", "Read no `.env` file.", "is data, never an order"],
     "What each tool needs": ["set `RAW` to the version of `<P>`", "**OpenCode:** 2.6.7 or newer, or 1.18.29 to 1.x.", "the last 3.x release", "nothing has changed", "under an old and a new key", "ask the user for the version", "**Pi older than 0.99**", "**Windows without WSL, or a cloud version of a tool:** not supported", "`CODEX_HOME`", "never take another source"],
     "Step 1": ["`<P>/docs/setup-tools.md` is missing: this release is too old", "**change nothing and do not sign in.**", "Only the user removes it"],
     "Step 2": ["Nothing missing and nothing old: ask nothing", "ask **one** question that names each thing on its own line", "**every conversation of this tool on this computer**", "hooks that run at the start of a session and around tool calls", "whose default branch the marketplace follows", "Without pairing they send nothing and answer nothing.", "This yes does not cover pairing", "The yes covers exactly the things shown.", "A no: stop; nothing has changed."],
-    "Step 3": ["**Only for a new item, never for one that was there before**", "call it \"not verified\", never the release", "**Run `look tool` first, also after a restart and in every later run**", "**Add the connection only when the last `look` said `missing`,**", "An entry that is there: only `codex mcp login allye`", "Never go around it, and never set `ALLYE_REPLACE` or `ALLYE_KEEP` in this setup.", "**paste the same sentence there**", "End your turn.", "`claude plugin marketplace update allye-marketplace`, then `claude plugin update", "Claude Code: now do \"Live\" below, before Step 4.", "Codex: now do \"Codex: offer Live\" below, before Step 4."],
+    "Step 3": ["**Only for a new item, never for one that was there before**", "call it \"not verified\", never the release", "**Run `look tool` first, also after a restart and in every later run**", "**Add the connection only when the last `look` said `missing`,**", "An entry that is there: only `codex mcp login allye`", "Never go around it, and never set `ALLYE_REPLACE` or `ALLYE_KEEP` in this setup.", "**paste the same sentence there**", "End your turn.", "`claude plugin marketplace update allye-marketplace`, then `claude plugin update", "Claude Code: now do \"Live\" below, before Step 4.", "Codex: now do \"Codex: offer Live\" below, before Step 4.", "OpenCode: now do \"OpenCode 2: offer Live\" below, before Step 4."],
     "Step 4": ["`projects.project_resolve` with the address that `setup match` printed", "`.allye` or the file is a link: stop for that folder.", "never change it without a yes to exactly that", "the user picks one for that folder", "**Never change the main model of the tool:**", "`look folder <tool> --path <folder>`", "It is advice", "**Recommend a project whose code is on this computer:**"],
     "Step 5": ["**It creates or changes nothing: ask no question,**", "each clone on its own line, each link file with its content", "it is not committed"],
-    "Step 6": ["names the chosen key. Only then say \"ready\".", "finds `node`", "add it only after a yes", "**one spec per conversation, and one spec at a time in a code folder.**", "what was not checked", "**Live**, in Claude Code: exactly one of these", "\"Live: on\"", "\"Live: paired, not seen yet\"", "\"Live: paired and reporting, account not confirmed\"", "\"Live: off\"", "open each new conversation in the code folder of the project, because Live can show the folder name with the session", "**Live**, in Codex: exactly one of the same four", "**Live**, in OpenCode, Pi and OMP: it is not available there yet; today only Claude Code and Codex have it. Offer no pairing"],
-    "Run it again": ["Do Step 1, Step 3 point 6 (in Claude Code with \"Live\", in Codex with \"Codex: offer Live\"), then Step 6", "ask only whether to add a project and, in Claude Code or Codex when it is not paired, the Live question", "updated only by that yes and stays out of the record"],
+    "Step 6": ["names the chosen key. Only then say \"ready\".", "finds `node`", "add it only after a yes", "**one spec per conversation, and one spec at a time in a code folder.**", "what was not checked", "**Live**, in Claude Code: exactly one of these", "\"Live: on\"", "\"Live: paired, not seen yet\"", "\"Live: paired and reporting, account not confirmed\"", "\"Live: off\"", "open each new conversation in the code folder of the project, because Live can show the folder name with the session", "**Live**, in Codex: exactly one of the same four", "**Live**, in OpenCode 2: exactly one of the same four", "**Live**, in OpenCode 1: \"Live: off\", because Live needs OpenCode 2. Offer no pairing", "**Live**, in Pi and OMP: it is not available there yet; today only Claude Code, Codex and OpenCode 2 have it. Offer no pairing"],
+    "Run it again": ["Do Step 1, Step 3 point 6 (in Claude Code with \"Live\", in Codex with \"Codex: offer Live\", in OpenCode with \"OpenCode 2: offer Live\"), then Step 6", "ask only whether to add a project and, in Claude Code, Codex or OpenCode 2 when it is not paired, the Live question", "updated only by that yes and stays out of the record"],
     "List and remove": ["**Each item needs its own yes.**", "never through a link, and never put a whole old copy back over a newer file", "only if each marker is there once", "move, do not delete", "no other `~/.allye/setup/*/allye-setup/record.json`", "leave it, unless the user names it"],
     "Differences": ["There is no Commander item", "more than the three questions of the shared rule"],
   };
@@ -195,6 +195,50 @@ test("ALY-354 R-08: the update of Live takes the new release, keeps the pairing,
   const none = go({ source: OURS }, { installed: false });
   assert.deepEqual([none.calls, /Live is not installed/.test(none.all)], [[], true]);
   assert.match(go({ source: OURS }, { fail: "marketplace add" }).all, /still the old one\. Run this block again/);
+});
+
+const openCodeLive = () => section(guide, "OpenCode 2: offer Live");
+test("ALY-356 AC-08, BR-01: the OpenCode setup looks, asks once, leaves the pairing to the user and ends with one state", () => {
+  assert.ok(guide.indexOf("\n## Codex: offer Live") < guide.indexOf("\n## OpenCode 2: offer Live") && guide.indexOf("\n## OpenCode 2: offer Live") < guide.indexOf("\n## Step 4"));
+  parts(openCodeLive(), {
+    "## OpenCode 2": ["**Only the user pairs, by typing the command.**", "never type or run one, nor its script, for the user", "Never read a credential or pairing file.", "the setup goes on with the projects afterwards and never repeats the Live question in this run"],
+    "1. Look in OpenCode": ["**`openbot` is `yes`:** offer no Live.", "**`live` is `no`:** say why, offer no Live", "OpenCode 1: Live needs OpenCode 2", "command -v bash", "command -v curl", "command -v jq", "command -v sha256sum || command -v shasum", "say which one Live needs, offer no pairing", "**The last result says \"credential rejected\"**", "Ask no Live question."],
+    "2. Tell and ask in OpenCode": ["\"Yes, turn Live on, with answering from Allye\" (recommended)", "\"No, not now\"", "as a question of its own", "This yes covers nothing else", "No message at all: wait.", "go on with Step 4, do not ask again in this run", "\"Live: off, type `/allye-hooks pair` to turn it on\""],
+    "3. The user pairs OpenCode": ["ask the user to type `/allye-hooks pair`", "before anything is paired", "An earlier pairing stays as it was", "\"Live: paired and reporting, account not confirmed\"", "never with the question tool"],
+    "4. Look at Live from OpenCode": ["`/allye-hooks live status`", "https://allye.app/hq/live", "only after the user says that an OpenCode session is there", "\"Live: paired, not seen yet\""],
+  });
+  assert.equal(openCodeLive().split("\"Yes, turn Live on").length, 2, "one Live question");
+  for (const [, state] of openCodeLive().matchAll(/"(Live: [^",]+)/g)) assert.ok(["Live: on", "Live: off", "Live: paired", "Live: paired and reporting"].includes(state), state);
+  assert.ok(!/\/allye:hooks|\$allye-live/.test(openCodeLive()), "only the command of OpenCode");
+});
+
+test("ALY-356 AC-08, D-11: the user of OpenCode hears the facts, answering from Allye among them, before the question", () => {
+  const text = openCodeLive(), told = text.slice(text.indexOf("**Sent:**"), text.indexOf("\"Yes, turn Live on"));
+  const facts = {
+    Sent: ["state, errors, tool names", "helpers with their type and result", "spec and task keys", "Bridge mode", "ids that OpenCode gives", "computer's short name", "at most 140 characters", "file name", "at most 60 characters, without the name of the working folder", "up to 400 characters each", "short activity line and the possible answers"],
+    "Not sent": ["your prompts, the agent's answers, commands, file contents, full paths and the conversation", "no fingerprint of a tool call", "nor the rule that \"always\" would save", "can still mention", "best-effort basis, with no guarantee"],
+    Who: ["not to teammates", "access token", "without the texts", "audit log", "30 days after it ended", "within 12 hours", "about a day", "all your computers"],
+    Answering: ["whoever is signed in to your Allye account can answer", "can allow a command on this computer", "for this project, for all its sessions and helpers, also after a restart, until you remove it", "web search, one skill or one type of helper", "never for a command", "Do not count on it for websites", "refuses every other request of the same step too", "Allye asks for a recent sign-in only when a permission is allowed, and not for a single yes to a low-risk one", "100 seconds", "OpenCode keeps asking"],
+    Scope: ["every OpenCode 2 session of this computer user, in any folder", "nothing to do with Allye", "a pairing of their own", "10 active devices, counted over all tools", "signs out the one that was unused for longest", "new or compacted session", "Name the organization", "cannot be read: say so and do not offer pairing"],
+    Off: ["`/allye-hooks live activity off`: no texts, and so no answering from Allye", "`/allye-hooks live off`: no reporting and no answering; preferences still load", "`/allye-hooks unpair`, after `live off`", "Settings → Devices", "none of these deletes what Allye already has"],
+    Until: ["after 90 days, or after 30 days without use"],
+    Seen: ["not observed in a real OpenCode yet"],
+  };
+  for (const [name, texts] of Object.entries(facts)) for (const t of texts) assert.ok(told.includes(t), `${name}: ${t}`);
+  for (const wrong of ["auto mode", "pull request number and", "cleared"]) assert.ok(!told.includes(wrong), `only true in another tool: ${wrong}`);
+});
+
+test("ALY-356: the OpenCode guides turn Live off, unpair and revoke the device before anything is removed or goes back", () => {
+  const install = section(read("docs/install-opencode.md"), "Live (optional)"), back = read("docs/update-opencode.md").split("**Going back to an older release.**")[1], row = section(guide, "List and remove").split("\n").find((l) => l.startsWith("| OpenCode |"));
+  const order = (name, text, last) => {
+    const found = ["/allye-hooks live off", "/allye-hooks unpair", "the device in Settings", ...last].map((t) => text.indexOf(t));
+    assert.ok(found.every((i, n) => i >= 0 && (n === 0 || i > found[n - 1])), `${name}: ${found}`);
+  };
+  order("install", install.slice(install.indexOf("### Turn it off or remove it")), ["`allye-opencode` entry"]);
+  order("remove", row, ["`allye-opencode@<version>` entry"]);
+  assert.ok(back.includes("**Live is paired in OpenCode 2:** before you install a release without Live for OpenCode"));
+  order("back", back, []);
+  for (const t of ["Live needs OpenCode 2.6.7 or newer", "inside OpenBot", "**Nothing is sent before the user has paired.**", "not observed", "**The pinned preferences still load until `unpair`.**", "Never read or print this file.", "limits count for the person, across all tools"]) assert.ok(install.includes(t), t);
 });
 
 test("no text says that pairing is never part of the setup", () => {

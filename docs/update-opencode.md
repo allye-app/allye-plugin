@@ -251,4 +251,4 @@ Tell the user which old ids their config still names, and offer to rename them; 
 - the `agent` setting, `--agent` in scripts, and `@` mentions of an agent in saved prompts;
 - the user's own agent files named after an old id, both the file name and its `name`.
 
-**Going back to an older release.** OpenCode 2 needs Allye 4.0.0 or newer: no older release runs there. A release up to 3.4.1 knows only the old ids. Before it is installed, rename what stands under a new id back to the old one, in OpenCode and in Claude Code; else those settings have no effect there.
+**Going back to an older release.** OpenCode 2 needs Allye 4.0.0 or newer: no older release runs there. A release up to 3.4.1 knows only the old ids. Before it is installed, rename what stands under a new id back to the old one, in OpenCode and in Claude Code; else those settings have no effect there. **Live is paired in OpenCode 2:** before you install a release without Live for OpenCode, type `/allye-hooks live off`, then `/allye-hooks unpair`, and revoke the device in Settings → Devices.

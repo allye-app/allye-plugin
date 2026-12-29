@@ -291,5 +291,22 @@ test("codex: inside OpenBot the look says so, whatever the value, and never show
     const r = await at("codex", withEntry("codex", GOOD, { version: "codex-cli 0.180.0" }), undefined, { OPENBOT_AGENT_PROCESS });
     assert.deepEqual([r.code, r.openbot, r.live], [0, "yes", { state: "no", why: "not available for Codex inside OpenBot" }], JSON.stringify(OPENBOT_AGENT_PROCESS));
   }
-  assert.ok(!("openbot" in (await at("pi", withEntry("pi"), undefined, { OPENBOT_AGENT_PROCESS: "1" }))), "only for Codex");
+  assert.ok(!("openbot" in (await at("pi", withEntry("pi"), undefined, { OPENBOT_AGENT_PROCESS: "1" }))), "only for Codex and OpenCode");
+});
+
+test("opencode: Live can be offered only in OpenCode 2 and outside OpenBot, and never stops the setup (ALY-356 AC-08)", async () => {
+  // [version line, code of the look, state, reason]
+  await each([
+    ["2.6.7", 0, "available"], ["opencode v2.10.0", 0, "available"], ["3.0.0", 0, "available"],
+    ["1.18.29", 0, "no", "Live needs OpenCode 2"], ["1.19.6", 0, "no", "Live needs OpenCode 2"], ["0.99.99", 1, "no", "Live needs OpenCode 2"],
+    ["2.6.6", 1, "no", "Live needs OpenCode 2.6.7 or newer"], ["local", 0, "no", "the version of OpenCode cannot be read"],
+  ], async ([version, code, state, why]) => {
+    const r = await at("opencode", withEntry("opencode", GOOD, { version }));
+    assert.deepEqual([r.code, r.openbot, r.live], [code, "no", why ? { state, why } : { state }], version);
+  });
+  for (const OPENBOT_AGENT_PROCESS of ["1", "0", "", KEY]) for (const version of ["2.6.7", "1.19.6"]) {
+    const r = await at("opencode", withEntry("opencode", GOOD, { version }), undefined, { OPENBOT_AGENT_PROCESS });
+    assert.deepEqual([r.code, r.openbot, r.live], [0, "yes", { state: "no", why: "not available for OpenCode inside OpenBot" }], JSON.stringify(OPENBOT_AGENT_PROCESS));
+  }
+  for (const tool of ["claude-code", "pi", "omp"]) assert.deepEqual(Object.keys(await at(tool, withEntry(tool, GOOD))), ["code", "ok", "tool", "plugin", "connection"], `${tool}: as before`);
 });

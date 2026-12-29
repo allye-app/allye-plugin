@@ -6,7 +6,7 @@
 //   tool    <tool> --release <x.y.z> [--commit <sha>]    the tool, its Allye plugin and every connection named allye that counts here
 //   folder  <tool> --path <code folder>                  only the connections named allye that this folder brings
 //   <tool>: claude-code, codex, opencode, pi, omp
-//   For codex, `tool` also says whether this runs inside OpenBot and whether Live can be offered. Neither stops the setup.
+//   For codex and opencode, `tool` also says whether this runs inside OpenBot and whether Live can be offered. Neither stops the setup.
 //
 // One JSON object on stdout. Exit: 0 go on, 1 stop and show it, 2 wrong call.
 import { spawnSync } from "node:child_process";
@@ -310,6 +310,17 @@ function codexLive(answer, openbot) {
   return live.there ? { state: "installed", ...(live.version && { version: live.version }) } : { state: "missing" };
 }
 
+// --- Live in OpenCode 2 (ALY-356) --------------------------------------------------------------
+
+/** available: it can be offered, for it is part of the Allye plugin. no: it is not offered, and why. */
+function openCodeLive(at, openbot) {
+  const no = (why) => ({ state: "no", why });
+  if (openbot) return no("not available for OpenCode inside OpenBot");
+  if (!at.version) return no("the version of OpenCode cannot be read");
+  if (/^[01]\./.test(at.version)) return no("Live needs OpenCode 2");
+  return at.state === "ok" ? { state: "available" } : no("Live needs OpenCode 2.6.7 or newer");
+}
+
 function toolName(args) {
   if (!TOOLS.includes(args[0])) throw usage(`the tool is one of ${TOOLS.join(", ")}`);
   return [args[0], args.slice(1)];
@@ -327,9 +338,9 @@ function look(args) {
   }
   if (name === "claude-code" && found.connection.state === "missing" && !["missing", "stop"].includes(found.plugin.state)) found.connection = { state: "ready", where: ["the plugin, as plugin:allye:allye"] };
   const ok = Object.values(found).every((x) => x.state !== "stop");
-  if (name !== "codex") return { ok, ...found };
+  if (name !== "codex" && name !== "opencode") return { ok, ...found };
   const openbot = Object.hasOwn(env, "OPENBOT_AGENT_PROCESS"); // only whether it is set, never its value
-  return { ok, ...found, openbot: openbot ? "yes" : "no", live: codexLive(answer, openbot) };
+  return { ok, ...found, openbot: openbot ? "yes" : "no", live: name === "codex" ? codexLive(answer, openbot) : openCodeLive(at, openbot) };
 }
 function folder(args) {
   const [name, rest] = toolName(args), o = options(rest, { path: V });
