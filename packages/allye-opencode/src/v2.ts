@@ -9,7 +9,7 @@ import { realpathSync } from "node:fs"
 import { join, resolve, sep } from "node:path"
 import { crewPrompt, crewRoles, type Crew, type Role } from "./roles.ts"
 import type { SkillsPathsOptions } from "./skills-paths.ts"
-import { bridgeSkill, organizationSkills } from "./skills.ts"
+import { bridgeSkill, organizationSkills, type SkillText } from "./skills.ts"
 
 type Setup = Plugin.Plugin["setup"]
 type Context = Parameters<Setup>[0]
@@ -43,17 +43,27 @@ function isInside(resource: string, folders: readonly string[]): boolean {
 export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup => async (ctx: Context) => {
   const roles = crewRoles(crew.agents)
   const bridge = bridgeSkill(crew.skillsDir)
-  const organization = organizationSkills(options)
   // A folder above may be a link, and OpenCode may ask with either path.
-  const trusted = [...new Set([bridge, ...organization].flatMap((skill) => [skill.path, realpathSync(skill.path)]))]
+  const folders = (skill: SkillText) => [...new Set([skill.path, realpathSync(skill.path)])]
+  const trusted = folders(bridge)
+  const organization = organizationSkills(options).filter((skill) => {
+    try {
+      trusted.push(...folders(skill))
+      return true
+    } catch {
+      return false // removed since it was read: left out, the rest loads
+    }
+  })
 
-  /** Without an agent in the event it is the session's. A session that cannot be read counts as nobody's: null. */
+  /** The agent last seen at work per session: a main session names none, also when the user's default agent is a helper. */
+  const working = new Map<string, string>()
+  /** Without an agent in the event it is the session's, then the last seen. A session that cannot be read counts as nobody's: null. */
   const agentOf = async (event: { agent?: string; sessionID: Parameters<Context["session"]["get"]>[0]["sessionID"] }) => {
     if (event.agent) return event.agent
     try {
       const session = await ctx.session.get({ sessionID: event.sessionID })
       // A main session has no agent until one is chosen; a helper runs in a child session and always has one.
-      return session.agent ?? (session.parentID ? null : undefined)
+      return session.agent ?? working.get(event.sessionID) ?? (session.parentID ? null : undefined)
     } catch {
       return null
     }
@@ -101,6 +111,7 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
   })
   // Tools that ask no permission (sessions, automations, machines) are refused here, direct and in Code Mode.
   await ctx.tool.hook("execute.before", (event) => {
+    working.set(event.sessionID, event.agent)
     const role = roles.get(event.agent)
     if (!role || role.tools.has(event.tool) || (event.tool === "execute" && role.allye.length > 0)) return
     throw new Error(`Allye: ${event.tool} is not a tool of ${event.agent}.`)
@@ -108,6 +119,7 @@ export const version2 = (crew: Crew, options: SkillsPathsOptions = {}): Setup =>
   await ctx.session.hook("compaction", limitTools)
   await ctx.session.hook("generate", limitTools)
   await ctx.session.hook("context", async (event) => {
+    working.set(event.sessionID, event.agent)
     if (!event.system.some((part) => part.text === crew.bootstrap)) event.system.push({ type: "text", text: crew.bootstrap })
     await limitTools(event)
   })

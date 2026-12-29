@@ -5,7 +5,8 @@
  */
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { RENAMED } from "./renamed-agents.ts"
@@ -251,6 +252,23 @@ test("without an agent in the event: unknown is refused, a main session without 
   assert.deepEqual([await by("gone"), await by("child"), await by("main"), await by("chosen")], ["deny", "deny", "allow", "allow"])
 })
 
+test("AC-02: a helper as the default agent stays limited when neither the event nor its main session names it", async (t) => {
+  for (const seen of ["context", "execute.before"]) {
+    const e = editor(t, { general: EVERYTHING, sessions: { main: {}, other: {}, chosen: { agent: "build" } } })
+    await e.load()
+    const say = (agent: string, sessionID: string) =>
+      seen === "context" ? e.run("session", "context", { agent, sessionID, system: [], tools: {} }) : e.run("tool", "execute.before", { tool: "execute", agent, sessionID, input: {} })
+    await say("bridge-scout", "main")
+    await say("bridge-scout", "chosen")
+    const by = (session: string, action: string, path = "a.ts") => e.effect(undefined, action, [path], session)
+    assert.deepEqual([await by("main", "edit"), await by("main", "read", ".env"), await by("main", "read")], ["deny", "deny", "allow"], seen)
+    assert.equal(await by("other", "edit"), "allow", "another session is the user's")
+    assert.equal(await by("chosen", "edit"), "allow", "the agent of the session counts first")
+    await say("build", "main")
+    assert.equal(await by("main", "edit"), "allow", "the user went back to the main agent")
+  }
+})
+
 test("BR-02: leaving the project asks under allow all, only the skill folders do not, and a deny stays", async (t) => {
   const e = editor(t, { general: EVERYTHING })
   const skill = organizationSkill(e.home, "deploy")
@@ -281,6 +299,25 @@ test("BR-02: a skill folder below a link needs no question under its real path e
   symlinkSync(join(e.home, "real"), join(e.home, "opencode"))
   await e.load()
   for (const folder of ["opencode", "real"]) assert.equal(await e.effect("bridge-scout", "external_directory", [join(e.home, folder, "allye-skills/deploy/*")]), "allow", folder)
+})
+
+test("an organization skill that is removed while the plugin loads is left out and the rest loads", async (t) => {
+  const e = editor(t)
+  organizationSkill(e.home, "deploy")
+  const gone = organizationSkill(e.home, "gone")
+  const real = fs.realpathSync
+  t.after(() => {
+    fs.realpathSync = real
+    syncBuiltinESMExports()
+  })
+  fs.realpathSync = ((path: string) => {
+    if (path === gone) rmSync(gone, { recursive: true, force: true })
+    return real(path)
+  }) as Any
+  syncBuiltinESMExports()
+  await e.load()
+  assert.deepEqual(e.skills().map((skill) => skill.id), ["bridge", "deploy"])
+  assert.equal(await e.effect("bridge-scout", "external_directory", [`${gone}/*`]), "ask")
 })
 
 test("AC-03: the user's model, description and limits stay, and an allow outside the role opens nothing", async (t) => {

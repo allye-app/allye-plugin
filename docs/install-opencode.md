@@ -32,28 +32,57 @@ echo "npm has allye-opencode@$NPMV"
 
 ## Step 3: Configure the MCP server and the plugin
 
-Merge the Allye entries into the user's OpenCode config and pin the plugin to `allye-opencode@$VERSION`. Unrelated MCP servers, plugins and settings are kept. Any other `allye-opencode` plugin entry (unpinned, another version, or array form `["allye-opencode", {...}]`) is replaced by the pin; an array-form entry keeps its options and only its first element is re-pinned. A rerun leaves exactly one `allye` MCP entry and one `allye-opencode@$VERSION` plugin entry.
+Merge the Allye entries into the user's OpenCode config and pin the plugin to `allye-opencode@$VERSION`. Unrelated MCP servers, plugins and settings are kept. Any other `allye-opencode` plugin entry (unpinned, another version, or with options as `["allye-opencode", {...}]` or `{"package": "allye-opencode", "options": {...}}`) is replaced by the pin; an entry with options keeps its form and its options. A rerun changes nothing: one `allye` MCP entry and one `allye-opencode@$VERSION` plugin entry.
+
+Which OpenCode runs here decides what may be installed. The block reads it with `opencode --version` and stops before any change where the table refuses:
+
+| OpenCode | Allye 4.0.0 or newer | Allye 3.x or older |
+|---|---|---|
+| 2.6.7 or newer | the full plugin | refused: Allye 4.0.0 or newer is needed |
+| 2.0 to 2.6.6 | refused: update OpenCode to 2.6.7 or newer first | refused: Allye 4.0.0 or newer is needed |
+| 1.18.29 to 1.x | the full plugin | works |
+| older than 1.18.29 | refused. Two ways: update OpenCode, or install 3.5.0, the last 3.x release of Allye. An existing pinned install keeps working | works |
+| cannot be read | refused: say so to the user | refused: say so to the user |
 
 Safety rules the block implements:
 
-- OpenCode 2 is refused, because a plugin for version 1 does not run there. Say that the Allye plugin for OpenCode 2 does not exist yet.
+- **Allye's entries are updated where they stand.** OpenCode 1 reads `plugin` and `mcp.allye`. OpenCode 2 reads these too, and its own keys `plugins` and `mcp.servers.allye`. Without an Allye entry the block writes the old keys, for both versions read them; so an upgrade of OpenCode needs no step here. It converts no settings.
+- **Allye stands under an old and a new key:** the block changes nothing and prints one line for each way out, with both places and the names of the differing fields, never a value. Show the lines to the user and ask which entry stays. Only after the answer, set `ALLYE_KEEP` to that line, word for word, and run the block again. The other entry is removed. What is wrong with the entry that stays is asked on its own.
+- OpenCode 1 does not read settings that were converted to the new keys. When the user goes back from OpenCode 2 to 1, the plugin still loads from `plugin`, but not from `plugins`. The block says so when it finds Allye there.
+- At the end the block names each `bridge-*` agent in `agent` or `agents` that this release does not have, without its settings. It changes none of them: see [Renamed agents](update-opencode.md#renamed-agents).
 - If `opencode.jsonc` exists, alone or beside `opencode.json`, it stops and reports; it never creates `opencode.json` next to it.
 - The config is validated first: invalid JSON leaves the file byte-for-byte unchanged, nothing is backed up, and you report the parse error to the user.
 - The config directory is `$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is an absolute path other than `/`; an empty, relative or all-slash value counts as unset (trailing slashes are stripped first) and falls back to `~/.config/opencode`.
 - A symlinked config is resolved (`readlink -f` needs GNU coreutils or macOS 12.3+), and the file mode is preserved. A dangling symlink at `opencode.json` stops the run.
-- A `plugin` value that is not an array makes the transform fail, and the config is left unchanged.
+- A `plugin` or `plugins` value that is not an array makes the transform fail, and the config is left unchanged.
 - Close OpenCode before running this (a running OpenCode may rewrite the file). A shell killed mid-run can leave a `.opencode.json.XXXXXX` temp file (mode 600) in the config directory; delete it. An existing config is copied first (private, mode 600) to `~/.allye/backups/opencode/opencode.json.allye.backup.<UTC ts>`, and the new content is transformed from that copy into a temporary file in the same directory. If the copy fails, or the config changed since the copy, the config is left unchanged. The path is reported only after the config was replaced; on a failure after the backup, the message names the kept backup. A new config (none existed) is created private (mode 600). Backups accumulate in `~/.allye/backups/opencode/`; tell the user where they are so they can prune them.
 - The pin replaces the existing `allye-opencode` entry in place (same position; appended only when absent). jq rewrites the file, so its formatting is normalised and large numbers or duplicate keys may be normalised too; the backup has the original bytes. Only the file mode is preserved, not ownership or group.
-- **It asks before something of the user is lost.** An `allye` entry with another address, switched off or with other fields, an `allye-mcp` entry with an address or fields that are not Allye's, a newer `allye-opencode@<version>` or one from another source: the block names what would be lost, without values, and changes nothing. Show this to the user. Only after a yes to exactly that, set `ALLYE_REPLACE` to the shown text and run the block again; it fits no other loss.
+- **It asks before something of the user is lost.** An `allye` entry with another address or type, switched off or with other fields (right are `type`, `url` and `enabled: true` or no `enabled`; under `mcp.servers` `disabled: false` or no `disabled`), an `allye-mcp` entry with an address or fields that are not Allye's, a newer `allye-opencode@<version>` or one from another source: the block names what would be lost, without values, and changes nothing. Show this to the user. Only after a yes to exactly that, set `ALLYE_REPLACE` to the shown text and run the block again; it fits no other loss.
 - The legacy `allye-mcp` MCP entry is dropped from the config; `opencode mcp logout allye-mcp` (which clears only that obsolete registration) runs only after the config was replaced, and a logout failure is reported to the user and is not fatal.
-- The `allye` MCP entry ends as the Allye default (type, url, enabled). A differing one is replaced only after that yes and is recoverable from the backup.
+- A right `allye` MCP entry stays as it is; a missing one is written with `type`, `url` and `enabled`. A differing one is replaced only after that yes and is recoverable from the backup.
 
 ```bash
 : "${VERSION:?run the version step first}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
+# Which OpenCode runs here decides what may be installed: the table above.
 OCV=$(opencode --version 2>/dev/null || :)
-if [[ "$OCV" =~ (^|[^0-9.])([0-9]+)\.[0-9]+ ]] && [ "${BASH_REMATCH[2]}" -ge 2 ]; then
-  echo "This is OpenCode ${BASH_REMATCH[2]}. The Allye plugin runs only in OpenCode 1; nothing was changed." >&2
+if ! [[ "$OCV" =~ (^|[^0-9.])([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6}) ]]; then
+  echo "The version of OpenCode cannot be read from opencode --version; nothing was changed. Report this to the user." >&2
+  exit 1
+fi
+OCV="${BASH_REMATCH[2]}.${BASH_REMATCH[3]}.${BASH_REMATCH[4]}"
+OCMAJOR=$((10#${BASH_REMATCH[2]}))
+OCNUM=$((OCMAJOR * 1000000000000 + 10#${BASH_REMATCH[3]} * 1000000 + 10#${BASH_REMATCH[4]}))
+if [ "$OCMAJOR" -ge 2 ] && [ "${VERSION%%.*}" -lt 4 ]; then
+  echo "This is OpenCode $OCV, and Allye $VERSION runs only in OpenCode 1: Allye 4.0.0 or newer is needed. Nothing was changed." >&2
+  exit 1
+fi
+if [ "$OCMAJOR" -ge 2 ] && [ "$OCNUM" -lt 2000006000007 ]; then
+  echo "This is OpenCode $OCV. Allye needs 2.6.7 or newer: update OpenCode first. Nothing was changed." >&2
+  exit 1
+fi
+if [ "${VERSION%%.*}" -ge 4 ] && [ "$OCNUM" -lt 1000018000029 ]; then
+  echo "This is OpenCode $OCV, and Allye $VERSION needs 1.18.29 or newer. Nothing was changed. Two ways: update OpenCode, or install Allye 3.5.0, the last 3.x release (its number is RAW in Step 1). An Allye that is already installed keeps working." >&2
   exit 1
 fi
 X="${XDG_CONFIG_HOME:-}"
@@ -76,24 +105,78 @@ if [ -e "$CFG" ]; then
   CFG=$(readlink -f "$CFG") || { echo "could not resolve opencode.json; left unchanged" >&2; exit 1; }
   [ -f "$CFG" ] || { echo "opencode.json is not a regular file; left unchanged" >&2; exit 1; }
 fi
+# Allye can stand under the keys of OpenCode 1 (plugin, mcp.allye), of OpenCode 2 (plugins, mcp.servers.allye) or both.
+DEFS='
+  def pkg: if type == "array" then .[0] elif type == "object" then .package else . end;
+  def isa: pkg | type == "string" and test("(^|[/:@])allye-(opencode|plugin)");
+  def plain: pkg | test("^allye-opencode(@[0-9]+\\.[0-9]+\\.[0-9]+)?$");
+  def has_options: (type == "array" and length > 1) or (type == "object" and has("options"));
+  def options: if type == "array" then .[1] elif type == "object" then .options else null end;
+  def ours(k): [.[k] | if type == "array" then .[] else empty end | select(isa)];
+  def old(k): .mcp | if type == "object" then .[k] else null end;
+  def servers: old("servers") | if type == "object" and (.type | IN("local", "remote") | not) then . else null end;
+  def new(k): servers | if . == null then null else .[k] end;
+  # Only these names are ever shown, never a value.
+  def names: map(if IN("package", "options", "type", "url", "enabled", "disabled", "headers", "oauth", "timeout", "command", "environment", "codemode") then . else "one more" end) | unique | join(", ");
+  def wrong(at; switch; on): if type != "object" then "the entry \(at) is no object" else
+      (if .type == "remote" then empty else "the entry \(at) has another type" end),
+      (if .url == "https://mcp.allye.app/mcp" then empty else "the entry \(at) has another address" end),
+      (if has(switch) and .[switch] != on then "the entry \(at) is switched off" else empty end),
+      ((keys - ["type", "url", switch]) | select(length > 0) | "the entry \(at) has other fields: " + names) end;
+  def connection: (old("allye") | select(. != null) | wrong("mcp.allye"; "enabled"; true)),
+    (new("allye") | select(. != null) | wrong("mcp.servers.allye"; "disabled"; false));
+  def legacy(at): select(. != null) | if type == "object" and ((keys - ["type", "url", "enabled", "disabled", "oauth"]) == []) and ((.url // "") | tostring | test("^https://([a-z0-9-]+\\.)*(allye|devshire)\\.app(/[^?#]*)?$")) then empty
+    else "the entry \(at) has another address or other fields and would be removed" end;
+  def replaced: (old("allye-mcp") | legacy("mcp.allye-mcp")), (new("allye-mcp") | legacy("mcp.servers.allye-mcp")),
+    ((ours("plugin") + ours("plugins")) | (if all(plain) then empty else "an allye-opencode entry from another source or without a plain version" end),
+      (if (map(select(has_options)) | length) > 1 then "the options of a second allye-opencode entry" else empty end));
+  # Allye under an old and a new key: one line for each way out.
+  def ways(a; b; $fields): (if ($fields | length) == 0 then "no field differs" else "different: " + ($fields | names) end) as $d
+    | ["keep \(a) and remove \(b) (\($d))", "keep \(b) and remove \(a) (\($d))"];
+  def two: ours("plugin") as $p | ours("plugins") as $q | old("allye") as $a | new("allye") as $b
+    | [ (if $p == [] or $q == [] then empty else ways("plugin"; "plugins";
+          [(if ($p | map(pkg) | unique) == ($q | map(pkg) | unique) then empty else "package" end),
+           (if ($p | map(options | select(. != null))) == ($q | map(options | select(. != null))) then empty else "options" end)]) end),
+        (if $a == null or $b == null then empty else ways("mcp.allye"; "mcp.servers.allye";
+          if ($a | type) != "object" or ($b | type) != "object" then ["type"] else
+            [(($a | keys) + ($b | keys) | unique)[] | select(IN("enabled", "disabled") | not) | select($a[.] != $b[.])]
+            + (if ($a | has("disabled")) or ($b | has("enabled")) or (if $a | has("enabled") then $a.enabled else true end) != (if $b | has("disabled") then $b.disabled == false else true end) then ["enabled", "disabled"] else [] end) end) end) ]
+    | if length == 0 then empty else [combinations] | .[] | join("; ") end;
+  def settle($keep): (if $keep | contains("keep plugin and") then .plugins |= map(select(isa | not)) elif $keep | contains("keep plugins and") then .plugin |= map(select(isa | not)) else . end)
+    | (if $keep | contains("keep mcp.allye and") then del(.mcp.servers.allye) elif $keep | contains("keep mcp.servers.allye and") then del(.mcp.allye) else . end);
+  # The connection stays where it stands; without one, both versions read the key of version 1.
+  def connect($repair): if new("allye") != null then (if $repair and ([connection] | length) > 0 then .mcp.servers.allye = {"type": "remote", "url": "https://mcp.allye.app/mcp"} else . end)
+    elif old("allye") == null or ($repair and ([connection] | length) > 0) then .mcp.allye = {"type": "remote", "url": "https://mcp.allye.app/mcp", "enabled": true} else . end;
+  def drop_legacy: (if old("allye-mcp") == null then . else del(.mcp["allye-mcp"]) end) | (if new("allye-mcp") == null then . else del(.mcp.servers["allye-mcp"]) end);
+  # One entry, at the place of the first one, in its form and with its options.
+  def pinned($pin): . as $p | ($p | map(isa) | index(true)) as $i
+    | (([$p[] | select(isa and has_options)] | .[0]) // ([$p[] | select(isa and type != "string")] | .[0]) // $pin) as $a
+    | ($a | if type == "array" then .[0] = $pin elif type == "object" then .package = $pin else $pin end) as $new
+    | if $i == null then $p + [$pin] else [$p | to_entries[] | select((.value | isa | not) or .key == $i) | if .key == $i then $new else .value end] end;
+  def pin($v): if ((.plugin // []) | type) != "array" or ((.plugins // []) | type) != "array" then error("plugin is not an array") else . end
+    | (if ours("plugins") == [] then "plugin" else "plugins" end) as $k
+    | .[$k] = ((.[$k] // []) | pinned("allye-opencode@" + $v));
+'
 B=""
 SEED=""
+KEEP=""
 if [ -f "$CFG" ]; then
   jq -e . "$CFG" >/dev/null || { echo "opencode.json is not valid JSON; left unchanged" >&2; exit 1; }
+  TWO=$(jq -r "$DEFS two" "$CFG") || { echo "opencode.json has an unexpected shape; left unchanged" >&2; exit 1; }
+  if [ -n "$TWO" ]; then
+    KEEP="${ALLYE_KEEP:-}"
+    if ! jq -e --arg keep "$KEEP" "$DEFS"' [two] | index($keep) != null' "$CFG" >/dev/null; then
+      echo "Nothing was changed, for Allye stands under an old and a new key. Each line is one way out:" >&2
+      printf '%s\n' "$TWO" >&2
+      echo "Show them to the user and ask which entry stays. Only after the answer, set ALLYE_KEEP to that line, word for word, and run this block again." >&2
+      exit 1
+    fi
+  fi
   # What would be lost, without any value of the file: only the user may agree to it.
-  LOST=$(jq -r --arg v "$VERSION" '
+  LOST=$(jq -r --arg v "$VERSION" --arg keep "$KEEP" "$DEFS"'
     def nums: split(".") | map(tonumber);
-    def entry(k): if (.mcp | type) == "object" then .mcp[k] else null end;
-    [ (entry("allye") | select(. != null) | if type != "object" then "the entry allye is no object" else
-        (if .url != "https://mcp.allye.app/mcp" then "the entry allye has another address" else empty end),
-        (if has("enabled") and .enabled != true then "the entry allye is switched off" else empty end),
-        ((keys - ["type", "url", "enabled"]) | select(length > 0) | "the entry allye has other fields: " + (map(if IN("headers", "oauth", "timeout", "command", "environment") then . else "one more" end) | unique | join(", "))) end),
-      (entry("allye-mcp") | select(. != null) | if (type == "object" and ((keys - ["type", "url", "enabled", "oauth"]) == []) and ((.url // "") | tostring | test("^https://([a-z0-9-]+\\.)*(allye|devshire)\\.app(/[^?#]*)?$"))) then empty else "the entry allye-mcp has another address or other fields and would be removed" end),
-      ([.plugin[]? | if type == "array" then .[0] else . end | select(type == "string" and startswith("allye-opencode")) | select(. != "allye-opencode")
-        | (capture("^allye-opencode@(?<n>[0-9]+\\.[0-9]+\\.[0-9]+)$").n // "other")] as $p
-        | ($p | map(select(. != "other" and nums > ($v | nums))) | first // empty | "the plugin is newer: " + .),
-          (if ($p | index("other")) then "an allye-opencode entry from another source or without a plain version" else empty end)),
-      (if ([.plugin[]? | select(type == "array" and (.[0] | type == "string" and startswith("allye-opencode")) and length > 1)] | length) > 1 then "the options of a second allye-opencode entry" else empty end)
+    settle($keep) | [ connection, replaced,
+      ([(ours("plugin") + ours("plugins"))[] | pkg | select(test("^allye-opencode@[0-9]+\\.[0-9]+\\.[0-9]+$")) | ltrimstr("allye-opencode@") | select(nums > ($v | nums))] | .[0] // empty | "the plugin is newer: " + .)
     ] | join("; ")' "$CFG") || { echo "opencode.json has an unexpected shape; left unchanged" >&2; exit 1; }
   if [ -n "$LOST" ] && [ "${ALLYE_REPLACE:-}" != "$LOST" ]; then
     echo "Nothing was changed, for this would be lost: $LOST" >&2
@@ -112,24 +195,9 @@ else
   SEED=$(mktemp); SRC="$SEED"
   echo '{"$schema": "https://opencode.ai/config.json"}' > "$SRC"
 fi
-LEGACY=$(jq -r 'try ((.mcp // {}) | has("allye-mcp")) catch false' "$SRC")
+LEGACY=$(jq -r "$DEFS"' (old("allye-mcp") != null) or (new("allye-mcp") != null)' "$SRC")
 TMP=$(mktemp "$(dirname "$CFG")/.opencode.json.XXXXXX")
-jq --arg v "$VERSION" '
-  def isa: if type == "string" then (. == "allye-opencode" or startswith("allye-opencode@"))
-           elif type == "array" then (.[0] | type == "string" and (. == "allye-opencode" or startswith("allye-opencode@")))
-           else false end;
-  .mcp = (.mcp // {})
-  | del(.mcp["allye-mcp"])
-  | .mcp.allye = { "type": "remote", "url": "https://mcp.allye.app/mcp", "enabled": true }
-  | .plugin = ((.plugin // []) as $p
-      | if ($p | type) != "array" then error("plugin is not an array") else . end
-      | ("allye-opencode@" + $v) as $pin
-      | ($p | map(isa) | index(true)) as $i
-      | (([$p[] | select(type == "array" and isa)] | first // null) as $a
-          | if $a == null then $pin else ($a | .[0] = $pin) end) as $new
-      | if $i == null then $p + [$pin]
-        else [ $p | to_entries[] | select((.value | isa | not) or .key == $i) | if .key == $i then $new else .value end ] end)
-' "$SRC" > "$TMP" || { rm -f "$TMP" "$SEED"; [ -z "$B" ] || rm -f "$B"; echo "Could not transform the config; left unchanged" >&2; exit 1; }
+jq --arg v "$VERSION" --arg keep "$KEEP" "$DEFS"' settle($keep) | drop_legacy | connect(true) | pin($v)' "$SRC" > "$TMP" || { rm -f "$TMP" "$SEED"; [ -z "$B" ] || rm -f "$B"; echo "Could not transform the config; left unchanged" >&2; exit 1; }
 rm -f "$SEED"
 if [ -n "$B" ]; then
   cmp -s "$CFG" "$B" || { rm -f "$TMP"; echo "opencode.json changed while this ran; left unchanged. Backup kept at $B. Close OpenCode and rerun" >&2; exit 1; }
@@ -138,9 +206,17 @@ fi
 mv "$TMP" "$CFG" || { rm -f "$TMP"; echo "could not write the config${B:+; backup kept at $B}" >&2; exit 1; }
 [ -z "$B" ] || echo "Backup: $B"
 if [ "$LEGACY" = true ]; then opencode mcp logout allye-mcp || echo "Could not log out the legacy allye-mcp; tell the user" >&2; fi
+if [ "$OCMAJOR" -lt 2 ]; then
+  UNREAD=$(jq -r "$DEFS"' [(if ours("plugins") == [] then empty else "plugins" end), (if new("allye") == null then empty else "mcp.servers.allye" end)] | join(" and ")' "$CFG")
+  [ -z "$UNREAD" ] || echo "Allye stands under $UNREAD, which only OpenCode 2 reads: this OpenCode $OCV does not load it. Tell the user." >&2
+fi
+OLDIDS=$(jq -r '. as $c | [("agent", "agents") as $k | $c[$k] | select(type == "object") | keys[] | select(test("^bridge-[a-z]+$")) | select(IN("bridge-pathfinder", "bridge-engineer", "bridge-inspector", "bridge-shield", "bridge-archivist", "bridge-scout") | not) | "\($k).\(.)"] | join(", ")' "$CFG")
+[ -z "$OLDIDS" ] || echo "Settings for agents that this release does not have: $OLDIDS. Tell the user; \"Renamed agents\" in update-opencode.md says what to do."
 ```
 
 Report the backup path to the user when one was created.
+
+Then name to the user each agent that the block listed as gone, and what "Renamed agents" says for their version of OpenCode.
 
 The `allye` entry intentionally has no headers or fixed OAuth client metadata.
 
@@ -167,7 +243,7 @@ Tell the user:
 
 ## Models per role
 
-OpenCode takes a model per agent only from its own config (`agent.bridge-<crew agent>.model`, for example `agent.bridge-engineer.model` for the Engineer, who builds the code; the agents are `bridge-pathfinder`, `bridge-engineer`, `bridge-inspector`, `bridge-shield`, `bridge-archivist` and `bridge-scout`, and entries under the ids of older releases still count: [Renamed agents](update-opencode.md#renamed-agents)). The plugin sets none: without it, a subagent uses the current model, and Bridge shows the recommendation for you to set there. The list of models comes from `opencode models`; without a list, the current model is kept. To name a choice to Bridge, say so in the conversation ("use X for Shield", the role that checks security), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.opencode` applies only in OpenCode:
+OpenCode takes a model per agent only from its own config: `agent.bridge-<crew agent>.model` in OpenCode 1, `agents.bridge-<crew agent>.model` in OpenCode 2, for example `agent.bridge-engineer.model` or `agents.bridge-engineer.model` for the Engineer, who builds the code. OpenCode 2 also reads the old key; with both for one agent, only the entry under `agents` counts. The agents are `bridge-pathfinder`, `bridge-engineer`, `bridge-inspector`, `bridge-shield`, `bridge-archivist` and `bridge-scout`. Entries under the ids of older releases still count in OpenCode 1 only: [Renamed agents](update-opencode.md#renamed-agents). The plugin sets none: without it, a subagent uses the current model, and Bridge shows the recommendation for you to set there. The list of models comes from `opencode models`; without a list, the current model is kept. To name a choice to Bridge, say so in the conversation ("use X for Shield", the role that checks security), or write it in `${XDG_CONFIG_HOME:-~/.config}/allye/bridge.json`. A choice under `harnesses.opencode` applies only in OpenCode:
 
 ```json
 {"version": 1, "models": {"harnesses": {"opencode": {"roles": {"shield": "<provider>/<id>"}}}}}
@@ -179,7 +255,7 @@ Words such as `current` and `strong`, one choice for all roles and saving from t
 
 ## Organization skills
 
-`./install.sh install opencode <skill>` (see the [README](../README.md#your-organizations-skills)) installs into `${XDG_CONFIG_HOME:-~/.config}/opencode/allye-skills`. An empty or relative `XDG_CONFIG_HOME` counts as unset. OpenCode does not discover this directory natively: the `allye-opencode` plugin adds it to `skills.paths` when it is a real directory (not a symlink) owned by you and not group- or world-writable. The installer refuses to install into a symlinked or group/world-writable one (fix with `chmod go-w <dir>`); it does not check ownership, so the plugin additionally ignores a directory that is not owned by you. When the install creates the directory, the installer prints a notice: restart OpenCode to load it.
+`./install.sh install opencode <skill>` (see the [README](../README.md#your-organizations-skills)) installs into `${XDG_CONFIG_HOME:-~/.config}/opencode/allye-skills`. An empty or relative `XDG_CONFIG_HOME` counts as unset. OpenCode does not discover this directory natively: the `allye-opencode` plugin loads it (in OpenCode 1 through `skills.paths`, in OpenCode 2 skill by skill, with the same checks for each skill's folder and its `SKILL.md`) when it is a real directory (not a symlink) owned by you and not group- or world-writable. The installer refuses to install into a symlinked or group/world-writable one (fix with `chmod go-w <dir>`); it does not check ownership, so the plugin additionally ignores a directory that is not owned by you. When the install creates the directory, the installer prints a notice: restart OpenCode to load it.
 
 - Edited copies: `./install.sh install opencode <skill> --reinstall` replaces your edited copy and keeps it at `~/.allye/backups/opencode/<skill>.allye.backup.<UTC ts>`. A copy of the same release on the same target is already installed (a no-op); older-release copies are updated, and copies recorded for another target (after a hostname or skills-path change) are reinstalled when unchanged, while an edited one needs `--reinstall`. Foreign or unmanaged folders are never touched.
 - Leftovers: if the installer reports a `.allye-backup.<skill>.*` entry in the skills directory, an earlier run kept your edited folder there. Move it into `~/.allye/backups/opencode/` or delete it, then rerun.

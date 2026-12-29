@@ -37,6 +37,30 @@ test("frontmatter: plain, quoted, several lines, Windows line ends; no name or n
   for (const text of ["", "# a", "---\nname: a\n", "---\ndescription: a\n---\nb", "---\nname:\n---\nb"]) assert.throws(() => parseSkill("a", "/a", text), /frontmatter/, JSON.stringify(text))
 })
 
+test("a skill that the model may not start by itself stays so, and one whose setting cannot be read is no skill", (t) => {
+  const parse = (lines: string) => parseSkill("a", "/a", `---\nname: a\n${lines}\n---\nb`)
+  const off = ["disable-model-invocation: true", "disable-model-invocation: 'Yes' # by hand", '"disable-model-invocation" : on', "metadata:\n  opencode/autoinvoke: false", 'metadata: { "opencode/autoinvoke": "off", x: 1 }', "disable-model-invocation: false\nmetadata:\n  x: 1\n  opencode/autoinvoke: 0"]
+  for (const lines of off) assert.equal(parse(lines).autoinvoke, false, lines)
+  assert.equal(parse("disable-model-invocation: true\nmetadata:\n  opencode/autoinvoke: true").autoinvoke, true, "OpenCode's own key wins")
+  for (const lines of ["license: x", "disable-model-invocation: false", "# disable-model-invocation: true", "description: |\n  disable-model-invocation: true"]) assert.ok(!("autoinvoke" in parse(lines)), lines)
+  const h = home(t)
+  h.add("good")
+  for (const [i, value] of ["maybe", "", "\n  true", "[true]", "&x true", "true\ndisable-model-invocation: false"].entries()) h.add(`bad-${i}`, `---\nname: bad-${i}\ndisable-model-invocation: ${value}\n---\nb`)
+  h.add("bad-metadata", "---\nname: bad-metadata\nmetadata:\n  opencode/autoinvoke: maybe\n---\nb")
+  assert.deepEqual(h.ids(), ["good"])
+})
+
+test("an organization folder that cannot be listed gives no skill", { skip: process.getuid!() === 0 }, (t) => {
+  const h = home(t)
+  h.add("good")
+  chmodSync(h.dir, 0o300)
+  try {
+    assert.deepEqual(h.ids(), [])
+  } finally {
+    chmodSync(h.dir, 0o755) // else it could not be deleted
+  }
+})
+
 test("a skill that fails a check is left out and the rest loads", (t) => {
   const h = home(t)
   h.add("good")

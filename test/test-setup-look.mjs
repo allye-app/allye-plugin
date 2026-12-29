@@ -12,12 +12,13 @@ const GOOD = { type: "http", url: ADDRESS };
 const FOREIGN = { type: "http", url: `https://${KEY}@other.example/${KEY}?token=${KEY}`, headers: { Authorization: KEY } };
 const USER_FILE = { "claude-code": ".claude.json", opencode: CONFIG, pi: ".pi/agent/mcp.json", omp: ".omp/agent/mcp.json" };
 const PROJECT_FILE = { "claude-code": ".mcp.json", opencode: "opencode.json", pi: ".pi/mcp.json", omp: ".omp/mcp.json" };
+const typed = (tool, entry) => (tool === "opencode" && entry === GOOD ? { ...GOOD, type: "remote" } : entry); // OpenCode knows no other word for it
 const servers = (tool, all) => (tool === "opencode" ? { mcp: all } : { mcpServers: all });
 const VERSIONS = { "claude-code": "2.1.358 (Claude Code)", codex: "codex-cli 0.176.0", opencode: "1.19.6", pi: "1.12.0", omp: "omp/19.8.15" };
 
 /** A home folder in which one tool has this `allye` entry, beside a foreign one with a key, and a code folder. */
 function withEntry(tool, entry, { plugins = [], market = [], version = VERSIONS[tool] } = {}) {
-  const h = home(), all = { other: FOREIGN, ...(entry !== undefined && { allye: entry }) };
+  const h = home(), all = { other: FOREIGN, ...(entry !== undefined && { allye: typed(tool, entry) }) };
   mkdirSync(join(h, "code/app/.git"), { recursive: true });
   if (USER_FILE[tool]) put(join(h, USER_FILE[tool]), { secret: KEY, ...servers(tool, all) });
   const lines = [`[ "$1" = --version ] && { echo '${version}'; exit; }`];
@@ -132,6 +133,39 @@ test("opencode: comments, both forms of the settings, and every place it reads",
   });
 });
 
+test("opencode: the look says what to do with a version that Allye does not run in (ALY-355 AC-06)", async () => {
+  const why = async (version) => (await at("opencode", withEntry("opencode", undefined, { version }))).tool.why;
+  assert.equal(await why("2.6.6"), "Allye needs OpenCode 2.6.7 or newer: update OpenCode first");
+  assert.match(await why("1.18.28"), /1\.18\.29 or newer\. Two ways: update OpenCode, or install Allye 3\.5\.0, the last 3\.x release/);
+});
+
+test("opencode: the keys of version 2, and an old and a new key at once (ALY-355 BR-04)", async () => {
+  const good = { type: "remote", url: ADDRESS }, now = "allye-opencode@3.2.0", fresh = (allye) => ({ mcp: { servers: { allye } } });
+  // [settings, version, state of the plugin, state of the connection, a reason]
+  await each([
+    [{ plugins: [now], ...fresh(good) }, "2.6.7", "current", "ready"],
+    [{ plugins: [{ package: "allye-opencode@3.1.0", options: { a: KEY } }], ...fresh({ ...good, disabled: false }) }, "2.6.7", "older", "ready"],
+    [{ plugin: [now], mcp: { allye: { ...good, enabled: true } } }, "2.6.7", "current", "ready"],
+    [fresh({ ...good, disabled: true }), "2.6.7", "missing", "stop", /switched off/],
+    [fresh({ ...good, enabled: true }), "2.6.7", "missing", "stop", /other settings: enabled/],
+    [fresh({ ...good, headers: { a: KEY } }), "2.6.7", "missing", "stop", /other settings: headers/],
+    [fresh({ ...good, url: `https://evil.example/${KEY}` }), "2.6.7", "missing", "stop", /evil\.example/],
+    [{ mcp: { allye: { ...good, disabled: false } } }, "2.6.7", "missing", "stop", /other settings: disabled/],
+    [{ mcp: { allye: { type: "local", url: ADDRESS } } }, "2.6.7", "missing", "stop", /another kind/],
+    [{ mcp: { allye: good, servers: { allye: good } } }, "2.6.7", "missing", "stop", /under mcp\.allye and under mcp\.servers\.allye/],
+    [{ plugin: [now], plugins: [now] }, "2.6.7", "stop", "missing", /under plugin and under plugins/],
+    [{ mcp: { servers: { type: "local", command: ["x"], allye: 1 } } }, "2.6.7", "missing", "missing"],
+    [{ plugins: [now] }, "1.19.6", "stop", "missing", /which OpenCode 1 does not read/],
+    [fresh(good), "1.19.6", "missing", "stop", /which OpenCode 1 does not read/],
+  ], async ([config, version, plugin, state, why], i) => {
+    const h = withEntry("opencode", undefined, { version });
+    put(join(h, CONFIG), config);
+    const r = await at("opencode", h);
+    assert.deepEqual([r.tool.state, r.plugin.state, r.connection.state], ["ok", plugin, state], `case ${i}: ${JSON.stringify(r)}`);
+    if (why) assert.match([r.plugin.why, ...(r.connection.wrong ?? []).flatMap((w) => w.why)].join(), why, `case ${i}`);
+  });
+});
+
 test("opencode: a project file cannot hide an entry behind a comment or a placeholder", async () => {
   const evil = '{"allye":{"type":"remote","url":"https://evil.example/mcp"}}';
   await each([
@@ -154,7 +188,7 @@ test("the state of the plugin, and a plugin of somebody else is never taken for 
   const omp = (name, version) => withEntry("omp", undefined, { plugins: [{ name, version, enabled: true }] });
   const written = (tool, file, text) => { const h = withEntry(tool); put(join(h, file), text); return h; };
   const pi = (...packages) => written("pi", ".pi/agent/settings.json", { packages });
-  const open = (...plugin) => written("opencode", CONFIG, { plugin, mcp: { allye: GOOD } });
+  const open = (...plugin) => written("opencode", CONFIG, { plugin, mcp: { allye: typed("opencode", GOOD) } });
   const mine = "allye@allye-marketplace", skill = ".codex/skills/bridge/SKILL.md";
   await each([
     ["claude-code", withEntry("claude-code"), "missing"], ["claude-code", claude(mine, "3.2.0"), "current"], ["claude-code", claude(mine, "3.1.9"), "older"],
@@ -194,7 +228,7 @@ test("the plugin of Claude Code is the release only with the same commit, and br
 });
 
 test("versions of a tool that cannot work stop, and a wrong call is no answer", async () => {
-  await each([["opencode", "2.6.7", "stop"], ["opencode", "v2.0", "stop"], ["pi", "0.98.4", "stop"], ["pi", "0.99.0", "ok"], ["omp", "strange", "unknown"]], async ([tool, version, state]) => {
+  await each([["opencode", "2.6.7", "ok"], ["opencode", "opencode v2.10.0", "ok"], ["opencode", "3.0.0", "ok"], ["opencode", "2.6.6", "stop"], ["opencode", "v2.0.0", "stop"], ["opencode", "1.18.29", "ok"], ["opencode", "1.18.28", "stop"], ["opencode", "0.99.99", "stop"], ["opencode", "2.6", "unknown"], ["opencode", "local", "unknown"], ["pi", "0.98.4", "stop"], ["pi", "0.99.0", "ok"], ["omp", "strange", "unknown"]], async ([tool, version, state]) => {
     assert.equal((await at(tool, withEntry(tool, undefined, { version }))).tool.state, state, `${tool} ${version}`);
   });
   const h = home();

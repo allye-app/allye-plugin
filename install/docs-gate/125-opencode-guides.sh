@@ -5,7 +5,9 @@
 # allye MCP entry and one pinned allye-opencode plugin in place with options kept, rerun is
 # byte-identical, backups are private and named .allye.backup., a jsonc-only config is
 # refused, a failed backup changes nothing, a downgrade (or an uncomparable version) stops
-# before any write, and a differing MCP entry never prints secrets.
+# before any write, and a differing MCP entry never prints secrets. ALY-355: with an imitated
+# OpenCode 2 the old and the new keys converge in place, a refused or unreadable version changes
+# nothing, and Allye under both keys waits for the user's choice.
 # Offline. ALLYE_GATE_DOCS_ROOT (default: the repo) points at a copy of docs/ for the
 # mutation check. Runnable alone; exits 0 or 1.
 set -u
@@ -31,6 +33,7 @@ if [ "${3:-}" = dist.integrity ]; then echo "sha512-FAKE"; else echo "$ver"; fi
 SH
 cat >"$BIN/opencode" <<'SH'
 #!/bin/bash
+if [ "${1:-}" = --version ]; then echo "${FAKE_OPENCODE-1.19.6}"; exit 0; fi
 echo "opencode $*" >>"${FAKE_LOG:-/dev/null}"
 SH
 cat >"$BINCP/cp" <<SH
@@ -177,6 +180,34 @@ for G in install update; do
   [ "$RC" -ne 0 ] || fail "$G (e): failed backup accepted"
   [ "$before" = "$(sum "$C")" ] || fail "$G (e): failed backup changed the config"
   ls -A "$h/.config/opencode" | grep -q '^\.opencode\.json\.' && fail "$G (e): temp file left"
+
+  # (h) OpenCode 2: the new keys are updated in place, a rerun is byte-identical.
+  h=$(newhome); C="$h/.config/opencode/opencode.json"
+  echo '{"plugins":["foo",{"package":"allye-opencode@3.0.0","options":{"a":1}}],"mcp":{"servers":{"allye":{"type":"remote","url":"https://mcp.allye.app/mcp"},"x":{"type":"local","command":["x"]}}}}' >"$C"
+  og $G "$h" '4.0.0' FAKE_OPENCODE=2.6.7
+  [ "$RC" -eq 0 ] && jq -e '. == {"plugins":["foo",{"package":"allye-opencode@4.0.0","options":{"a":1}}],"mcp":{"servers":{"allye":{"type":"remote","url":"https://mcp.allye.app/mcp"},"x":{"type":"local","command":["x"]}}}}' "$C" >/dev/null || fail "$G (h): new keys not updated in place: $OUT $(jq -c . "$C")"
+  s1=$(sum "$C"); og $G "$h" '4.0.0' FAKE_OPENCODE=2.6.7
+  [ "$RC" -eq 0 ] && [ "$s1" = "$(sum "$C")" ] || fail "$G (h): rerun is not byte-identical (rc $RC)"
+
+  # (i) refused versions, as "<OpenCode> <Allye>": nothing changes. The full table: test/test-setup-tools.mjs.
+  for pair in '2.6.6 4.0.0' '1.18.28 4.0.0' '2.6.7 3.5.0' ' 4.0.0'; do
+    h=$(newhome); C="$h/.config/opencode/opencode.json"; echo "$MIXED" >"$C"; before=$(sum "$C")
+    og $G "$h" "${pair#* }" FAKE_OPENCODE="${pair%% *}"
+    [ "$RC" -ne 0 ] && [ "$before" = "$(sum "$C")" ] && [ ! -e "$h/.allye" ] || fail "$G (i): '$pair' not refused before any change: $OUT"
+    grep -qi 'nothing was changed' <<<"$OUT" || fail "$G (i): '$pair' not explained: $OUT"
+  done
+
+  # (j) Allye under an old and a new key: no change without a choice, one entry after it.
+  h=$(newhome); C="$h/.config/opencode/opencode.json"; echo '{"plugin":["allye-opencode@3.0.0"],"plugins":["allye-opencode@3.1.0","foo"]}' >"$C"; before=$(sum "$C")
+  og $G "$h" '4.0.0' FAKE_OPENCODE=2.6.7
+  [ "$RC" -ne 0 ] && [ "$before" = "$(sum "$C")" ] && [ ! -e "$h/.allye" ] || fail "$G (j): two places accepted: $OUT"
+  way=$(grep '^keep plugins and remove plugin ' <<<"$OUT") || fail "$G (j): no way out shown: $OUT"
+  og $G "$h" '4.0.0' FAKE_OPENCODE=2.6.7 ALLYE_KEEP="$way"
+  [ "$RC" -eq 0 ] && jq -e '.plugin == [] and .plugins == ["allye-opencode@4.0.0","foo"]' "$C" >/dev/null || fail "$G (j): the choice was not applied: $OUT $(jq -c . "$C")"
+  if [ "$G" = update ]; then
+    og_verify update "$h" '4.0.0'
+    [ "$RC" -eq 0 ] || fail "update Step 4: a pin under plugins not confirmed: $OUT"
+  fi
 done
 
 # Update-only: (f) downgrade, (g) secrets, verify step.

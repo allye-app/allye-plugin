@@ -74,10 +74,20 @@ test("the table says where strengths come from and that companies differ (BR-06)
 test("the harness texts name no role that is gone", () => {
   const gone = new RegExp(`\\b(${Object.keys(RETIRED).join("|")}|classic)\\b`, "i");
   // The one place: OpenCode settings under an old agent id still count (ALY-359).
-  const OLD_IDS = "An entry under an old id (agent.bridge- with architect, pilot, watcher, navigator or recon) counts for pathfinder, engineer, inspector, archivist or scout, in that order; a model under the new id wins. ";
+  const OLD_IDS = "In OpenCode 1 an entry under an old id (agent.bridge- with architect, pilot, watcher, navigator or recon) counts for pathfinder, engineer, inspector, archivist or scout, in that order; a model under the new id wins. In OpenCode 2 the model and limits under an old id do not count: tell the user to rename it. ";
   const { harnesses } = load("harnesses");
   assert.equal(harnesses.opencode.check.split(OLD_IDS).length, 2);
   for (const [name, h] of Object.entries(harnesses)) assert.doesNotMatch(JSON.stringify(h).replace(name === "opencode" ? OLD_IDS : "", ""), gone, name);
+});
+
+test("ALY-355 AC-08: OpenCode gets the tool and the settings key of the running version", () => {
+  const { opencode } = load("harnesses").harnesses;
+  assert.equal(opencode.effortAt, "the agent.bridge-* (OpenCode 1) or agents.bridge-* (OpenCode 2) entries of its settings");
+  assert.match(opencode.check, /^Before a dispatch read the effective model: agent\.bridge-\*\.model in OpenCode 1, agents\.bridge-\*\.model in OpenCode 2, which also reads the agent\.\* of version 1; with both for one id, only agents\.\* counts\. /);
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  assert.ok(read("skills/bridge/flow.md").includes(" OpenCode 1: `task`, 2: `subagent`. "));
+  const models = read("docs/bridge-models.md");
+  for (const part of ["| 1 | `agent.bridge-engineer.model` | `task` |", "| 2 | `agents.bridge-engineer.model` | `subagent` |"]) assert.ok(models.includes(part), part);
 });
 
 test("Claude Code: the check names everything that can redirect an alias (R-02)", () => {

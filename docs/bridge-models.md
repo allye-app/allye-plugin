@@ -72,6 +72,17 @@ Different choices per tool:
 
 When a tool cannot pass the model you chose, Bridge asks. When it cannot pass the effort, Bridge leaves it out and says so.
 
+## In OpenCode
+
+OpenCode takes the model of a helper only from its own settings, and the place depends on its version. For the Engineer:
+
+| OpenCode | Settings key | Tool that starts a helper |
+|---|---|---|
+| 1 | `agent.bridge-engineer.model` | `task` |
+| 2 | `agents.bridge-engineer.model` | `subagent` |
+
+OpenCode 2 also reads the key of version 1. With both for one helper, only the entry under `agents` counts. A helper id of an older release works in OpenCode 1 only: [Renamed agents](update-opencode.md#renamed-agents).
+
 ## For a project
 
 A committed `.allye/bridge.json` can only suggest models of your current company and route. It cannot weaken Pathfinder, Inspector or Shield, or ask for `xhigh` or `max` effort.
