@@ -1,3 +1,20 @@
+# [4.2.0](https://github.com/allye-app/allye-plugin/compare/v4.1.0...v4.2.0) (2026-12-29)
+
+
+### Bug Fixes
+
+* **opencode:** accept only plain brace groups as placeable search patterns (ALY-356) ([9f68f04](https://github.com/allye-app/allye-plugin/commit/9f68f040b80575d7d1bf5f33442121d13b19f905))
+* **opencode:** notice a forced end of the npm process, allow more time for preferences, record the real run (ALY-356) ([b961050](https://github.com/allye-app/allye-plugin/commit/b96105058bf8f21e36b2cb0b8e609d24061fd6d3))
+* **opencode:** treat unplaceable search patterns as high risk (ALY-356) ([cecaa5d](https://github.com/allye-app/allye-plugin/commit/cecaa5d3fb74474d02a7dba159f53f462a46b101))
+
+
+### Features
+
+* **opencode:** answer OpenCode permissions and questions from Allye: script way in and choice mapping (ALY-356) ([17072ac](https://github.com/allye-app/allye-plugin/commit/17072acfb221ed0696da5a285f5d47c38f3c1232))
+* **opencode:** report sessions to Live, load pinned preferences and add the pairing command (ALY-356) ([0291ee4](https://github.com/allye-app/allye-plugin/commit/0291ee41c3f3f33457544fa8c08970dfa48cfe40))
+* **opencode:** ship the hook scripts in the package and teach the reporter the OpenCode names (ALY-356) ([4c17c87](https://github.com/allye-app/allye-plugin/commit/4c17c872aab3bec574319b6cf3de8c6f39e5d777))
+* **opencode:** wait for answers from Allye and apply them in OpenCode (ALY-356) ([d9f5bfd](https://github.com/allye-app/allye-plugin/commit/d9f5bfd95c47a3591ba573b53ac9bac3f82009c3))
+
 # [4.1.0](https://github.com/allye-app/allye-plugin/compare/v4.0.0...v4.1.0) (2026-12-29)
 
 
