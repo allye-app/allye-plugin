@@ -222,6 +222,13 @@ og_verify update "$h" '2.5.0'
 [ "$RC" -eq 0 ] && grep -q 'OK: configured pin is allye-opencode@2.5.0' <<<"$OUT" || fail "update Step 4: did not confirm the pin: $OUT"
 og_verify update "$h" '2.6.0'
 [ "$RC" -ne 0 ] || fail "update Step 4: wrong pin accepted"
+grep -q "configured 'allye-opencode@2.5.0', expected allye-opencode@2.6.0" <<<"$OUT" || fail "update Step 4: a plain entry is not named: $OUT"
+# A mismatch shows no value: the address of another source can hold a key.
+for entries in '"plugin":["git+https://PINSECRET@example.test/allye-opencode","allye-opencode@2.6.0"]' '"plugins":[{"package":"allye-opencode@PINSECRET"},"allye-opencode@2.6.0\nPINSECRET"]'; do
+  echo "{$entries}" >"$C"
+  og_verify update "$h" '2.6.0'
+  [ "$RC" -ne 0 ] && grep -q 'another source' <<<"$OUT" && ! grep -q PINSECRET <<<"$OUT" || fail "update Step 4: another source accepted or shown: $OUT"
+done
 
 # sort -V unavailable: fail closed.
 h=$(newhome); C="$h/.config/opencode/opencode.json"; echo '{"plugin":["allye-opencode@2.0.0"]}' >"$C"; before=$(sum "$C")

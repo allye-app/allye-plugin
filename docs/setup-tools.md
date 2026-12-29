@@ -40,6 +40,7 @@ Read these files as plain text, never through a tool that sums up a page. Only a
 - The connection is there but signed out: Claude Code `/mcp`, Codex `codex mcp login allye`, OpenCode `opencode mcp auth allye`, Pi `/mcp login allye`, OMP `/mcp reauth allye`.
 - OpenCode asks to be closed before its settings change, but you run in it: do not close it. The block stops by itself if the file changed meanwhile.
 - **OpenCode:** 2.6.7 or newer, or 1.18.29 to 1.x. For another version `look` stops and nothing has changed. 2.0 to 2.6.6: the user updates OpenCode first, then pastes the sentence again. Older than 1.18.29: say both ways, update OpenCode, or install 3.5.0, the last 3.x release of Allye, with the install guide instead of this setup; an Allye that is installed already keeps working. `look` cannot read the version: ask the user for the version and use the same limits. The install guide must read it too and stops until `opencode --version` answers in the shell that you use.
+- **On OpenCode 2, an empty first answer of `opencode mcp list` or `opencode plugin list`** means: wait a few seconds and run it again. "Connected" from `opencode mcp auth allye` proves only the sign-in; `opencode mcp list` must show `allye` as connected. A plugin that OpenCode could not fetch is only missing from `opencode plugin list`, without a message. Bridge needs `node` on the PATH that OpenCode sees. These lists can show keys in the entries of others, such as a token in an address: the user runs them in their own terminal and says only what stands there about Allye.
 - **OpenCode with Allye under an old and a new key** (`plugin` and `plugins`, `mcp.allye` and `mcp.servers.allye`): `look` stops and names the places. The user says in the install guide, outside this setup, which entry stays, then pastes the sentence again.
 - **Pi older than 0.99**, or Codex with `CODEX_HOME` set to another folder: `look` stops. Say why; the user can change that and paste the sentence again.
 - **OpenCode with an `opencode.jsonc`:** the install guide cannot change such a file, so `look` stops until the user has added these lines by hand, then pastes the sentence again: `"allye": {"type": "remote", "url": "https://mcp.allye.app/mcp", "enabled": true}` inside `mcp`, and `"allye-opencode@<version>"` inside `plugin`. OpenCode 1 and 2 read both. An older Allye plugin there, also under `plugins`: the user changes only its version, where it stands.
@@ -229,7 +230,7 @@ Paste the same sentence. Read the real state, never only the record. Do Step 1, 
 
 - Release tags are trusted as published; no signature is checked. The Claude Code plugin is compared with the release only by version and commit.
 - Not verified in the documentation: whether Codex sees a new connection without a new conversation, and the commands of Pi and OMP that remove a connection.
-- OpenCode 2: read in its documentation and source (2.6.7), not observed in a real run.
+- OpenCode 2: the plugin, `/bridge`, the helpers and Step 3 of the install guide were seen working in 2.6.7. Not observed there: real Allye tools, and this guided setup itself. See [spikes/opencode-2.md](spikes/opencode-2.md).
 - Which tool was really run with this guide stands in [spikes/tool-setup.md](spikes/tool-setup.md).
 
 ## Testing an unreleased version

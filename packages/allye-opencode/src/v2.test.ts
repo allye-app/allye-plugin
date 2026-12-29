@@ -73,7 +73,13 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
       prompt: async (input: Any) => void prompts.push(input),
     },
     permission: { hook: register("permission") },
-    tool: { hook: register("tool"), list: async () => [...BUILT_IN, ...mcp].map((id) => ({ id, name: id })) },
+    tool: {
+      hook: register("tool"),
+      list: async () => {
+        if (failing === "tool.list") throw new Error("no list")
+        return [...BUILT_IN, ...mcp].map((id) => ({ id, name: id }))
+      },
+    },
     skill: {
       transform: (callback: Any) => register("skill")("transform", callback),
       list: async () => {
@@ -188,6 +194,12 @@ test("an organization skill replaces no registered skill, by id or name", async 
   assert.deepEqual(e.skills(own).map((s) => [s.id, s.id === "bridge" ? "" : s.content]), [["deploy", "own"], ["mine", "own"], ["bridge", ""]])
 })
 
+test("AC-01: a bridge skill that is registered already is replaced by the one of the package", async (t) => {
+  const e = editor(t, { earlier: { skills: [{ id: "bridge", name: "bridge", path: "/own/bridge/SKILL.md", content: "own" }] } })
+  await e.load()
+  assert.deepEqual(e.skills().map((skill) => [skill.id, skill.path]), [["bridge", join(root, "skills/bridge/SKILL.md")]])
+})
+
 test("AC-01: the start text is in each agent request once, also of a helper and when it runs twice", async (t) => {
   const e = editor(t)
   await e.load()
@@ -222,6 +234,12 @@ test("AC-02: execute goes when no Allye tool of the role sits behind it", async 
   const connected = editor(t)
   await connected.load()
   assert.deepEqual(Object.keys((await connected.run("session", "context", direct)).tools), ALLYE)
+})
+
+test("AC-02: execute goes when the list of tools cannot be read", async (t) => {
+  const e = editor(t, { general: EVERYTHING, failing: "tool.list" })
+  await e.load()
+  assert.deepEqual(await e.offered("bridge-scout"), READER.filter((tool) => !tool.startsWith("allye_")).sort())
 })
 
 test("AC-02: a call outside the role is refused, direct and in Code Mode, also with a name nobody knows", async (t) => {

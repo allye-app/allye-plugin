@@ -37,6 +37,35 @@ test("frontmatter: plain, quoted, several lines, Windows line ends; no name or n
   for (const text of ["", "# a", "---\nname: a\n", "---\ndescription: a\n---\nb", "---\nname:\n---\nb"]) assert.throws(() => parseSkill("a", "/a", text), /frontmatter/, JSON.stringify(text))
 })
 
+test("frontmatter: quoted keys, spaces before the colon and comments are read as YAML does", () => {
+  const read = (lines: string) => {
+    const { name, description } = parseSkill("a", "/a", `---\n${lines}\n---\nb`)
+    return [name, description]
+  }
+  const cases: Record<string, (string | undefined)[]> = {
+    '"name": deploy': ["deploy", undefined],
+    "'name' : deploy": ["deploy", undefined],
+    "name : deploy": ["deploy", undefined],
+    "name: deploy # internal": ["deploy", undefined],
+    "name: a#b": ["a#b", undefined],
+    'name: d\ndescription: "a" # c': ["d", "a"],
+    "name: d\ndescription: 'a # b' # c": ["d", "a # b"],
+    'name: d\ndescription: "a\n  # b"': ["d", "a # b"],
+    "name: d\ndescription: > # c\n  text # stays": ["d", "text # stays"],
+    "name: d\ndescription: |- # c\n  one\n  two": ["d", "one\ntwo"],
+    "name: d\ndescription: # c\n  text": ["d", "text"],
+    "name: d\ndescription: # c": ["d", undefined],
+  }
+  for (const [lines, want] of Object.entries(cases)) assert.deepEqual(read(lines), want, lines)
+  for (const value of ['"a \\x41"', '"a', '"a" b', "'a' b"]) assert.throws(() => read(`name: d\ndescription: ${value}`), /description: the value cannot be read/, value)
+})
+
+test("a SKILL.md that starts with a byte order mark is read", (t) => {
+  const h = home(t)
+  h.add("deploy", "\uFEFF---\nname: deploy\n---\nb")
+  assert.deepEqual(h.read().map(({ name, content }) => [name, content]), [["deploy", "b"]])
+})
+
 test("a skill that the model may not start by itself stays so, and one whose setting cannot be read is no skill", (t) => {
   const parse = (lines: string) => parseSkill("a", "/a", `---\nname: a\n${lines}\n---\nb`)
   const off = ["disable-model-invocation: true", "disable-model-invocation: 'Yes' # by hand", '"disable-model-invocation" : on', "metadata:\n  opencode/autoinvoke: false", 'metadata: { "opencode/autoinvoke": "off", x: 1 }', "disable-model-invocation: false\nmetadata:\n  x: 1\n  opencode/autoinvoke: 0"]
@@ -75,6 +104,27 @@ test("a comment hides no limit, and a limit that stands where it cannot be read 
     h.add(id, `---\nname: ${id}\n${lines}\n---\nb`)
   }
   assert.deepEqual(h.ids(), ["good"])
+})
+
+test("disable-model-invocation that is not found as a key of its own makes the skill no skill", (t) => {
+  const h = home(t)
+  h.add("good")
+  const unreadable = {
+    merge: "<<: {disable-model-invocation: true}",
+    "merge-alias": 'base: &base\n  x: 1\n"<<" : *base',
+    "long-key": "? disable-model-invocation\n: true",
+    nested: "base: &base { disable-model-invocation: true }",
+    "after-block": "license: |\n  text\nbase:\n  disable-model-invocation: true",
+  }
+  for (const [id, lines] of Object.entries(unreadable)) {
+    const text = `---\nname: ${id}\n${lines}\n---\nb`
+    assert.throws(() => parseSkill(id, "/a", text), /disable-model-invocation: the value cannot be read/, id)
+    h.add(id, text)
+  }
+  assert.deepEqual(h.ids(), ["good"])
+  for (const block of ["description: > # c\n  one\n\n  disable-model-invocation: true", "metadata:\n  note: |-\n    <<: x\n    disable-model-invocation: true\n  x: 1"]) {
+    assert.ok(!("autoinvoke" in parseSkill("a", "/a", `---\nname: a\n${block}\n---\nb`)), block)
+  }
 })
 
 test("an organization folder that cannot be listed gives no skill", { skip: process.getuid!() === 0 }, (t) => {

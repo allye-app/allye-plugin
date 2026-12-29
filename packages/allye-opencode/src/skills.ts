@@ -9,29 +9,45 @@ export type SkillText = { id: string; name: string; description?: string; autoin
 const MAX_BYTES = 1024 * 1024
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
-/** One field of the frontmatter: plain, quoted, or a `>` or `|` block. No YAML library: the package has no dependency. */
+/** A `>` or `|` at the end of a line, before a comment. */
+const BLOCK = /(?:^|\s)([>|])[+-]?\d?[+-]?(?:\s+#.*)?$/
+
+/** One field of the frontmatter: plain, quoted, or a `>` or `|` block. No YAML library: the package has no dependency. Throws when a quoted text cannot be read. */
 function field(frontmatter: string, key: string): string | undefined {
   const lines = frontmatter.split("\n")
-  const at = lines.findIndex((line) => line.startsWith(`${key}:`))
+  const start = new RegExp(`^(["']?)${key}\\1[ \\t]*:`)
+  const at = lines.findIndex((line) => start.test(line))
   if (at < 0) return undefined
-  const value = lines[at].slice(key.length + 1).trim()
+  const value = lines[at].replace(start, "").trim()
   const more: string[] = []
   for (const line of lines.slice(at + 1)) {
     if (line.trim() && !/^\s/.test(line)) break
     more.push(line.trim())
   }
-  const block = value.match(/^([>|])[+-]?\d?[+-]?$/)
-  if (block) return more.join(block[1] === "|" ? "\n" : " ").trim() || undefined
-  const text = [value, ...more].join(" ").trim()
-  if (/^"(?:[^"\\]|\\.)*"$/.test(text)) {
-    try {
-      return JSON.parse(text)
-    } catch {
-      return undefined
-    }
+  const block = value.match(BLOCK)
+  if (block?.index === 0) return more.join(block[1] === "|" ? "\n" : " ").trim() || undefined
+  const parts = [value, ...more]
+  while (parts.length > 0 && /^(?:#|$)/.test(parts[0])) parts.shift()
+  const text = parts.join(" ").trim()
+  if (!/^["']/.test(text)) return text.replace(/\s#.*$/, "").trim() || undefined
+  const quoted = text.match(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?:\s+#.*)?$/)?.[1]
+  try {
+    if (quoted) return quoted.startsWith("'") ? quoted.slice(1, -1).replaceAll("''", "'") : JSON.parse(quoted)
+  } catch {
+    // JSON does not know every escape of YAML
   }
-  if (/^'(?:[^']|'')*'$/.test(text)) return text.slice(1, -1).replaceAll("''", "'")
-  return text || undefined
+  throw new Error(`${key}: the value cannot be read`)
+}
+
+/** The lines without the text of `>` and `|` blocks. */
+function withoutBlocks(lines: string[]): string[] {
+  let block = -1
+  return lines.filter((line) => {
+    const indent = line.search(/\S/)
+    if (block >= 0 && (indent < 0 || indent > block)) return false
+    block = BLOCK.test(line) ? indent : -1
+    return true
+  })
 }
 
 /** A yes or no as OpenCode reads it. Throws when the key is there and its value is not one plain word: nobody may guess a limit. */
@@ -44,7 +60,7 @@ function flag(text: string, key: string, before: string): boolean | undefined {
   throw new Error(`${key}: the value cannot be read`)
 }
 
-/** May the model start the skill by itself? The two keys of OpenCode 2.6.7 (packages/core/src/config/plugin/skill-file.ts). Throws when one stands where it is not found, such as behind an alias. */
+/** May the model start the skill by itself? The two keys of OpenCode 2.6.7 (packages/core/src/config/plugin/skill-file.ts). Throws when one stands where it is not found, such as behind an alias, or may come from a merge (`<<`). */
 function autoinvoke(text: string): boolean | undefined {
   // Without the comment lines: they may stand in any column and end no block. YAML also ends a line at a lone \r.
   const lines = text.split(/[\r\n]/).filter((line) => !/^\s*#/.test(line))
@@ -53,6 +69,10 @@ function autoinvoke(text: string): boolean | undefined {
   const disabled = flag(frontmatter, "disable-model-invocation", "^")
   const auto = flag(metadata, "opencode/autoinvoke", "(?:^[ \\t]+|[{,][ \\t]*)")
   if (auto === undefined && frontmatter.includes("opencode/autoinvoke")) throw new Error("opencode/autoinvoke: the value cannot be read")
+  const keys = withoutBlocks(lines)
+  if (keys.some((line) => /^(["']?)<<\1[ \t]*:/.test(line)) || (disabled === undefined && keys.some((line) => line.includes("disable-model-invocation")))) {
+    throw new Error("disable-model-invocation: the value cannot be read")
+  }
   return auto ?? (disabled ? false : undefined)
 }
 

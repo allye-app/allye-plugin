@@ -222,12 +222,14 @@ The `allye` entry intentionally has no headers or fixed OAuth client metadata.
 
 ## Step 4: Authenticate
 
-Restart OpenCode, then:
+Restart OpenCode. Then the user runs in their own terminal:
 
 ```bash
 opencode mcp auth allye
 opencode mcp list
 ```
+
+**On OpenCode 2, an empty first answer of `opencode mcp list` or `opencode plugin list`** means: wait a few seconds and run it again. "Connected" from `opencode mcp auth allye` proves only the sign-in; `opencode mcp list` must show `allye` as connected. A plugin that OpenCode could not fetch is only missing from `opencode plugin list`, without a message. Bridge needs `node` on the PATH that OpenCode sees. These lists can show keys in the entries of others, such as a token in an address: the user runs them in their own terminal and says only what stands there about Allye.
 
 OpenCode owns discovery, client registration, token storage and refresh.
 

@@ -6,7 +6,7 @@
  */
 import type { Plugin } from "@opencode/plugin"
 import { realpathSync } from "node:fs"
-import { dirname, join, resolve, sep } from "node:path"
+import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { crewPrompt, crewRoles, type Crew, type Role } from "./roles.ts"
 import type { SkillsPathsOptions } from "./skills-paths.ts"
 import { bridgeSkill, organizationSkills, type SkillText } from "./skills.ts"
@@ -35,7 +35,7 @@ function isEnvFile(resource: string): boolean {
 
 function isInside(resource: string, folders: readonly string[]): boolean {
   const path = resource.replace(/^local:/, "")
-  if (!path.startsWith(sep)) return false
+  if (!isAbsolute(path)) return false
   const full = resolve(path)
   return folders.some((folder) => full === folder || full.startsWith(folder + sep))
 }

@@ -45,7 +45,7 @@ Which OpenCode runs here decides what may be installed. The block reads it with 
 Safety rules the block implements:
 
 - **Allye's entries are updated where they stand.** OpenCode 1 reads `plugin` and `mcp.allye`. OpenCode 2 reads these too, and its own keys `plugins` and `mcp.servers.allye`. Without an Allye entry the block writes the old keys, for both versions read them; so an upgrade of OpenCode needs no step here. It converts no settings.
-- **Allye stands under an old and a new key:** the block changes nothing and prints one line for each way out, with both places and the names of the differing fields, never a value. Show the lines to the user and ask which entry stays. Only after the answer, set `ALLYE_KEEP` to that line, word for word, and run the block again. The other entry is removed. What is wrong with the entry that stays is asked on its own.
+- **Allye stands under an old and a new key:** the block changes nothing and prints one line for each way out, with both places and the names of the differing fields, never a value. Show the lines to the user and ask which entry stays. Only after the answer, set `ALLYE_KEEP` to that line, word for word, and run the block again. The other entry is removed. A wrong connection that stays is left as is and named in the `MCP entry` line; say so before the user chooses.
 - OpenCode 1 does not read settings that were converted to the new keys. When the user goes back from OpenCode 2 to 1, the plugin still loads from `plugin`, but not from `plugins`. The block says so when it finds Allye there.
 - At the end the block names each `bridge-*` agent in `agent` or `agents` that this release does not have, without its settings. It changes none of them: see [Renamed agents](update-opencode.md#renamed-agents).
 - It asks before something of the user is lost: the block names it, without values, and changes nothing. Only after a yes to exactly that, set `ALLYE_REPLACE` to the shown text and run the block again.
@@ -211,11 +211,11 @@ while [ "${X%/}" != "$X" ]; do X="${X%/}"; done
 [ -n "$X" ] || X="$HOME/.config"
 DIR="$X/opencode"
 CFG=$(readlink -f "$DIR/opencode.json") || { echo "could not resolve opencode.json" >&2; exit 1; }
-N=$(jq -r '[(.plugin, .plugins) | if type == "array" then .[] else empty end | (if type == "array" then .[0] elif type == "object" then .package else . end) | select(type == "string" and test("(^|[/:@])allye-(opencode|plugin)"))] | join(",")' "$CFG")
+N=$(jq -r '[(.plugin, .plugins) | if type == "array" then .[] else empty end | (if type == "array" then .[0] elif type == "object" then .package else . end) | select(type == "string" and test("(^|[/:@])allye-(opencode|plugin)")) | if test("\\Aallye-opencode(@[0-9]+\\.[0-9]+\\.[0-9]+)?\\z") then . else "another source" end] | join(",")' "$CFG")
 if [ "$N" = "allye-opencode@$VERSION" ]; then echo "OK: configured pin is $N"; else echo "Pin mismatch: configured '$N', expected allye-opencode@$VERSION" >&2; exit 1; fi
 ```
 
-It must print `OK: configured pin is allye-opencode@<VERSION>`: exactly one Allye plugin entry, equal to the `$VERSION` from Step 1. Earlier versions registered six Allye agents (Allye, Plan, Orchestrator, Build, Review, Deliver); they disappear after the update, replaced by the Bridge skill.
+It must print `OK: configured pin is allye-opencode@<VERSION>`: exactly one Allye plugin entry, equal to the `$VERSION` from Step 1. On a mismatch it calls an entry with another address or without a plain version "another source" and shows nothing of it. Earlier versions registered six Allye agents (Allye, Plan, Orchestrator, Build, Review, Deliver); they disappear after the update, replaced by the Bridge skill.
 
 Bridge has six subagents: `bridge-pathfinder`, `bridge-engineer`, `bridge-inspector`, `bridge-shield`, `bridge-archivist` and `bridge-scout`. Five of them had another id before: see [Renamed agents](#renamed-agents), and never offer to remove an entry under one of those five old ids before its settings stand under the new id.
 
@@ -224,6 +224,8 @@ Earlier releases removed six other subagents. The user's own entries for the rem
 ## Step 5: Confirm
 
 > Allye plugin updated to version **{version}** (pinned as `allye-opencode@{version}`; previous config saved at {backup path}). Restart OpenCode to load it.
+
+**On OpenCode 2, an empty first answer of `opencode mcp list` or `opencode plugin list`** means: wait a few seconds and run it again. "Connected" from `opencode mcp auth allye` proves only the sign-in; `opencode mcp list` must show `allye` as connected. A plugin that OpenCode could not fetch is only missing from `opencode plugin list`, without a message. Bridge needs `node` on the PATH that OpenCode sees. These lists can show keys in the entries of others, such as a token in an address: the user runs them in their own terminal and says only what stands there about Allye.
 
 ## Renamed agents
 

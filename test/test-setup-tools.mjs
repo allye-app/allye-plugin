@@ -372,6 +372,13 @@ test("ALY-355 AC-08: the guides name the settings key of each version, and what 
   for (const t of ["**OpenCode 1: nothing to do.**", "**OpenCode 2: the user must rename them.**", "under `agent` or `agents`", "gets no tool"]) assert.ok(renamed.includes(t), t);
 });
 
+test("ALY-355: the three OpenCode guides say the same about the first lists, the sign-in, node and keys in lists", () => {
+  const texts = ["install-opencode", "update-opencode", "setup-tools"].map((f) => read(`docs/${f}.md`).split("\n").filter((l) => l.includes("**On OpenCode 2, an empty first answer")).map((l) => l.replace(/^- /, "")));
+  for (const lines of texts) assert.deepEqual(lines, [texts[0][0]]);
+  for (const t of ["`opencode mcp list` or `opencode plugin list`", "wait a few seconds and run it again", "proves only the sign-in", "`node` on the PATH that OpenCode sees", "the user runs them in their own terminal"]) assert.ok(texts[0][0].includes(t), t);
+  assert.ok(section(read("docs/update-opencode.md"), "Step 3").includes("A wrong connection that stays is left as is and named in the `MCP entry` line; say so before the user chooses."));
+});
+
 /** Steps 0, 2 and 3 of the Codex guide in a home folder, with this checkout as the release. */
 function codex(h) {
   const archive = join(h, "release.tar.gz");
