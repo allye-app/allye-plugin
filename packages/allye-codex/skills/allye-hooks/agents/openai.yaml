@@ -1,0 +1,5 @@
+interface:
+  display_name: "Allye hooks"
+  short_description: "Pair this Codex with Allye, or switch Live off and on"
+policy:
+  allow_implicit_invocation: false

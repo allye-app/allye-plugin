@@ -316,7 +316,7 @@ cmd_cancel() {
   safe_file "$pf" && { IFS= read -r text <"$pf"; } 2>/dev/null
   case "$text" in *"\"challenge\":\"$challenge\""*) text="" ;; *) fail "The pairing file is not the one of this challenge; nothing was deleted." ;; esac
   rm -f "$pf" || fail "Could not delete the pairing file."
-  printf 'Pairing cancelled: no credential was created, and an earlier one is unchanged.\n'
+  printf 'Pairing cancelled: no credential was stored here, and an earlier one is unchanged. If the finish step failed before, check Settings → Devices and revoke this device if it is there.\n'
 }
 
 # ─── unpair ─────────────────────────────────────────────────────────────────

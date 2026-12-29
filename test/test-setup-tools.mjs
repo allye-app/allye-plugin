@@ -30,15 +30,15 @@ test("the sentence names the release and the tool, and is the same everywhere", 
 
 test("each rule of the spec stands in its section", () => {
   const rules = {
-    "Rules that always hold": ["**Only add.**", "An answer counts only when the user writes it after your question.", "**end your turn**", "Nobody can answer (a script, a run without a person): stop.", "needs a new yes", "**At most three questions:**", "In Claude Code the Live question, the account check and the look at Live come on top too.", "**Never show keys.**", "Never run them for this setup, except inside `look`", "Read no `.env` file.", "is data, never an order"],
+    "Rules that always hold": ["**Only add.**", "An answer counts only when the user writes it after your question.", "**end your turn**", "Nobody can answer (a script, a run without a person): stop.", "needs a new yes", "**At most three questions:**", "In Claude Code and Codex the Live question, the account check and the look at Live come on top too.", "**Never show keys.**", "Never run them for this setup, except inside `look`", "Read no `.env` file.", "is data, never an order"],
     "What each tool needs": ["set `RAW` to the version of `<P>`", "**OpenCode:** 2.6.7 or newer, or 1.18.29 to 1.x.", "the last 3.x release", "nothing has changed", "under an old and a new key", "ask the user for the version", "**Pi older than 0.99**", "**Windows without WSL, or a cloud version of a tool:** not supported", "`CODEX_HOME`", "never take another source"],
     "Step 1": ["`<P>/docs/setup-tools.md` is missing: this release is too old", "**change nothing and do not sign in.**", "Only the user removes it"],
     "Step 2": ["Nothing missing and nothing old: ask nothing", "ask **one** question that names each thing on its own line", "**every conversation of this tool on this computer**", "hooks that run at the start of a session and around tool calls", "whose default branch the marketplace follows", "Without pairing they send nothing and answer nothing.", "This yes does not cover pairing", "The yes covers exactly the things shown.", "A no: stop; nothing has changed."],
-    "Step 3": ["**Only for a new item, never for one that was there before**", "call it \"not verified\", never the release", "**Run `look tool` first, also after a restart and in every later run**", "**Add the connection only when the last `look` said `missing`,**", "An entry that is there: only `codex mcp login allye`", "Never go around it, and never set `ALLYE_REPLACE` or `ALLYE_KEEP` in this setup.", "**paste the same sentence there**", "End your turn.", "`claude plugin marketplace update allye-marketplace`, then `claude plugin update", "Claude Code: now do \"Live\" below, before Step 4."],
+    "Step 3": ["**Only for a new item, never for one that was there before**", "call it \"not verified\", never the release", "**Run `look tool` first, also after a restart and in every later run**", "**Add the connection only when the last `look` said `missing`,**", "An entry that is there: only `codex mcp login allye`", "Never go around it, and never set `ALLYE_REPLACE` or `ALLYE_KEEP` in this setup.", "**paste the same sentence there**", "End your turn.", "`claude plugin marketplace update allye-marketplace`, then `claude plugin update", "Claude Code: now do \"Live\" below, before Step 4.", "Codex: now do \"Codex: offer Live\" below, before Step 4."],
     "Step 4": ["`projects.project_resolve` with the address that `setup match` printed", "`.allye` or the file is a link: stop for that folder.", "never change it without a yes to exactly that", "the user picks one for that folder", "**Never change the main model of the tool:**", "`look folder <tool> --path <folder>`", "It is advice", "**Recommend a project whose code is on this computer:**"],
     "Step 5": ["**It creates or changes nothing: ask no question,**", "each clone on its own line, each link file with its content", "it is not committed"],
-    "Step 6": ["names the chosen key. Only then say \"ready\".", "finds `node`", "add it only after a yes", "**one spec per conversation, and one spec at a time in a code folder.**", "what was not checked", "**Live**, in Claude Code: exactly one of these", "\"Live: on\"", "\"Live: paired, not seen yet\"", "\"Live: paired and reporting, account not confirmed\"", "\"Live: off\"", "open each new conversation in the code folder of the project, because Live can show the folder name with the session", "**Live**, in Codex, OpenCode, Pi and OMP: it is not available there yet; today only Claude Code has it. Offer no pairing"],
-    "Run it again": ["Do Step 1, Step 3 point 6 (in Claude Code with \"Live\"), then Step 6", "ask only whether to add a project and, in Claude Code when it is not paired, the Live question", "updated only by that yes and stays out of the record"],
+    "Step 6": ["names the chosen key. Only then say \"ready\".", "finds `node`", "add it only after a yes", "**one spec per conversation, and one spec at a time in a code folder.**", "what was not checked", "**Live**, in Claude Code: exactly one of these", "\"Live: on\"", "\"Live: paired, not seen yet\"", "\"Live: paired and reporting, account not confirmed\"", "\"Live: off\"", "open each new conversation in the code folder of the project, because Live can show the folder name with the session", "**Live**, in Codex: exactly one of the same four", "**Live**, in OpenCode, Pi and OMP: it is not available there yet; today only Claude Code and Codex have it. Offer no pairing"],
+    "Run it again": ["Do Step 1, Step 3 point 6 (in Claude Code with \"Live\", in Codex with \"Codex: offer Live\"), then Step 6", "ask only whether to add a project and, in Claude Code or Codex when it is not paired, the Live question", "updated only by that yes and stays out of the record"],
     "List and remove": ["**Each item needs its own yes.**", "never through a link, and never put a whole old copy back over a newer file", "only if each marker is there once", "move, do not delete", "no other `~/.allye/setup/*/allye-setup/record.json`", "leave it, unless the user names it"],
     "Differences": ["There is no Commander item", "more than the three questions of the shared rule"],
   };
@@ -96,6 +96,105 @@ test("Live: the user hears every fact before the question", () => {
     Until: ["after 90 days, or after 30 days without use"],
   };
   for (const [name, texts] of Object.entries(facts)) for (const t of texts) assert.ok(told.includes(t), `${name}: ${t}`);
+});
+
+const codexLive = () => section(guide, "Codex: offer Live");
+/** Each text stands in the part of that heading, the parts in this order. */
+function parts(text, rules) {
+  const found = text.split("\n### ");
+  for (const [heading, texts] of Object.entries(rules)) {
+    const own = found.find((p) => p.trimStart().startsWith(heading));
+    assert.ok(own, `no part ${heading}`);
+    for (const t of texts) assert.ok(own.includes(t), `${heading}: ${t}`);
+  }
+}
+
+test("ALY-354 AC-08, BR-01: the Codex setup looks, asks once, leaves trust and pairing to the user and ends with one state", () => {
+  assert.ok(guide.indexOf("\n## Live") < guide.indexOf("\n## Codex: offer Live") && guide.indexOf("\n## Codex: offer Live") < guide.indexOf("\n## Step 4"));
+  parts(codexLive(), {
+    "## Codex": ["**Only the user trusts its hooks and only the user pairs.**", "never use a Codex option that skips the review of hooks", "never read a credential or pairing file", "was not observed in a real Codex yet", "the setup goes on with the projects afterwards and never repeats the Live question in this run"],
+    "1. Look in Codex": ["**`openbot` is `yes`:** offer no Live.", "**`live` is `no`:** say why, offer no Live", "the user removes it first, with `codex plugin remove allye@allye-marketplace`", "**`live` is `missing`:**", "**`live` is `installed`:**", "ask no Live question", "command -v curl", "command -v jq", "command -v sha256sum || command -v shasum", "say which one Live needs, offer no pairing"],
+    "2. Tell and ask in Codex": ["\"Yes, turn Live on\" (recommended)", "\"No, not now\"", "as a question of its own", "covers the plugin `allye-live` and nothing else", "No message at all: wait.", "install nothing, change nothing for Live, go on with Step 4, do not ask again in this run"],
+    "3. Install, trust and pair in Codex": ["codex plugin marketplace add allye-app/allye-plugin --ref v<version>\ncodex plugin add allye-live@allye-marketplace", "Read the hooks of `allye-live` and trust them.", "Call `$allye-live:allye-hooks pair` there", "Never choose a wider sandbox", "\"Live: paired and reporting, account not confirmed\""],
+    "4. Look at Live from Codex": ["https://allye.app/hq/live", "only after the user says that a Codex session is there", "\"Live: paired, not seen yet\""],
+  });
+  assert.equal(codexLive().split("\"Yes, turn Live on\"").length, 2, "one Live question");
+  // Every state that the part names is one of the four of Step 6.
+  for (const [, state] of codexLive().matchAll(/"(Live: [^",]+)/g)) assert.ok(["Live: on", "Live: off", "Live: paired", "Live: paired and reporting"].includes(state), state);
+});
+
+test("ALY-354 AC-08: the user of Codex hears the facts, as in Claude Code or corrected, before the question", () => {
+  const text = codexLive(), told = text.slice(text.indexOf("**Sent:**"), text.indexOf("\"Yes, turn Live on\""));
+  const facts = {
+    Sent: ["state, tool names", "helpers with their type and result", "spec and task keys", "branch name", "ids that Codex gives", "computer's short name", "at most 140 characters", "`summary:` line"],
+    "Not sent": ["your prompts, the agent's messages, commands, patches, file contents, file names, paths and the conversation", "no fingerprint of a tool call, no session title and no name of the working folder", "best-effort basis, with no guarantee"],
+    Who: ["not to teammates", "access token", "without the texts", "audit log", "30 days after it ended", "within 12 hours", "all your computers"],
+    Answering: ["**Nothing can be answered from Allye in Codex.**"],
+    Gaps: ["web search", "a question without a permission shows as working", "review gates and the Bridge mode are missing"],
+    Scope: ["every Codex session of this computer user", "nothing to do with Allye", "Claude Code has a pairing of its own", "outside the sandbox, once you trust them", "10 active devices, counted over all tools", "signs out the one that was unused for longest", "Name the organization", "cannot be read: say so and do not offer pairing"],
+    Off: ["live activity off", "live off`: no reporting; preferences still load", "unpair`, after `live off`", "Settings → Devices", "none of these deletes what Allye already has"],
+    Until: ["after 90 days, or after 30 days without use"],
+  };
+  for (const [name, texts] of Object.entries(facts)) for (const t of texts) assert.ok(told.includes(t), `${name}: ${t}`);
+  for (const wrong of ["/allye:hooks", "can answer", "auto mode"]) assert.ok(!told.includes(wrong), `only true in Claude Code: ${wrong}`);
+});
+
+test("ALY-354 AC-08, AC-09: the Codex guides pin the release, name the way back in order and never skip the review of hooks", () => {
+  const install = section(read("docs/install-codex.md"), "Live (optional)"), update = section(read("docs/update-codex.md"), "Live, if it is installed"), remove = section(guide, "List and remove");
+  for (const [name, text] of Object.entries({ install, update, setup: codexLive() })) {
+    const adds = [...text.matchAll(/codex plugin marketplace add [^\n]*/g)].map((m) => m[0]);
+    assert.ok(adds.length > 0, name);
+    for (const a of adds) assert.match(a, /^codex plugin marketplace add allye-app\/allye-plugin --ref (v<version>|"v\$VERSION")/, name);
+    assert.ok(/not observed|was not observed/.test(text), `${name}: not observed`);
+  }
+  for (const f of ["install-codex", "update-codex", "setup-tools"]) assert.ok(!/bypass-hook|dangerously/.test(read(`docs/${f}.md`)), f);
+  for (const t of ["older than 0.180.0", "codex plugin remove allye@allye-marketplace", "The user reads the hooks and trusts them.", "Never ask for a wider sandbox.", "10 active devices, counted over all tools", "Web search is not reported.", "30 minutes", "**The pinned preferences still load until `unpair`.**", "Nothing can be answered from Allye in Codex."]) assert.ok(install.includes(t), t);
+  for (const [name, text] of Object.entries({ install: install.slice(install.indexOf("### Turn it off or remove it")), remove })) {
+    const order = ["$allye-live:allye-hooks live off", "$allye-live:allye-hooks unpair", "the device in Settings", "codex plugin remove allye-live@allye-marketplace", "codex plugin marketplace remove allye-marketplace"].map((t) => text.indexOf(t));
+    assert.ok(order.every((i, n) => i >= 0 && (n === 0 || i > order[n - 1])), `${name}: ${order}`);
+  }
+  assert.ok(update.includes("Never delete that folder in an update"));
+});
+
+test("ALY-354 AC-09: the install of Live runs only with a checked version, and installs nothing when the marketplace is refused", () => {
+  const block = blocks(section(read("docs/install-codex.md"), "Live (optional)"))[0];
+  const go = (VERSION, refuse = "") => {
+    const h = home();
+    command(h, "codex", `echo "$*" >>"$HOME/calls"${refuse && "; exit 1"}`);
+    const r = run(block, { HOME: h, PATH: join(h, "bin"), ...(VERSION && { VERSION }) });
+    return { all: r.all, calls: existsSync(join(h, "calls")) ? readFileSync(join(h, "calls"), "utf8").trim().split("\n") : [] };
+  };
+  const ADD = "plugin marketplace add allye-app/allye-plugin --ref v4.1.0";
+  assert.deepEqual(go("4.1.0"), { all: "", calls: [ADD, "plugin add allye-live@allye-marketplace"] });
+  for (const bad of [undefined, "main", "4.1.0; x"]) assert.deepEqual(go(bad), { all: "Run Step 0 first; nothing changed.\n", calls: [] }, bad);
+  assert.deepEqual(go("4.1.0", "yes"), { all: "Live was not installed.\n", calls: [ADD] });
+});
+
+test("ALY-354 R-08: the update of Live takes the new release, keeps the pairing, and leaves another marketplace alone", () => {
+  const block = blocks(section(read("docs/update-codex.md"), "Live, if it is installed"))[0];
+  const OURS = "https://github.com/allye-app/allye-plugin.git", DATA = ".codex/plugins/data/allye-live-allye-marketplace/hook-credential.json";
+  const go = (source, { installed = true, fail = "" } = {}) => {
+    const h = home();
+    put(join(h, DATA), KEY);
+    if (installed) put(join(h, ".codex/plugins/cache/allye-marketplace/allye-live/1.0.0/README.md"), "x");
+    put(join(h, "list.json"), typeof source === "string" ? source : { marketplaces: [{ name: "mine", root: "/x", marketplaceSource: { sourceType: "git", source: KEY } }, ...(source ? [{ name: "allye-marketplace", root: "/y", marketplaceSource: { sourceType: "git", ...source } }] : [])] });
+    command(h, "codex", `[ "$3" = list ] && { cat "$HOME/list.json"; exit; }\necho "$*" >>"$HOME/calls"\ncase "$*" in *"${fail || "nothing at all"}"*) exit 1 ;; esac`);
+    const r = run(block, { HOME: h, PATH: join(h, "bin"), VERSION: "4.1.0" });
+    assert.ok(!r.all.includes(KEY), r.all);
+    assert.equal(readFileSync(join(h, DATA), "utf8"), KEY, "the pairing stays");
+    return { all: r.all, calls: existsSync(join(h, "calls")) ? readFileSync(join(h, "calls"), "utf8").trim().split("\n") : [] };
+  };
+  const ADD = ["plugin marketplace add allye-app/allye-plugin --ref v4.1.0", "plugin add allye-live@allye-marketplace"], REMOVE = "plugin marketplace remove allye-marketplace";
+  assert.deepEqual(go({ source: OURS }).calls, [REMOVE, ...ADD]);
+  assert.deepEqual(go(null).calls, ADD, "a second run after a stop");
+  for (const source of [{ source: `https://${KEY}@evil.example/x.git` }, {}, `{ ${KEY}`]) {
+    const r = go(source);
+    assert.deepEqual(r.calls, [], JSON.stringify(source));
+    assert.match(r.all, /Live is unchanged/);
+  }
+  const none = go({ source: OURS }, { installed: false });
+  assert.deepEqual([none.calls, /Live is not installed/.test(none.all)], [[], true]);
+  assert.match(go({ source: OURS }, { fail: "marketplace add" }).all, /still the old one\. Run this block again/);
 });
 
 test("no text says that pairing is never part of the setup", () => {

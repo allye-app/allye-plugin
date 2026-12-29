@@ -881,6 +881,8 @@ pair_kind codex; PF1="$PF"; CH1="$CH"; CODE1="$CODE"; VERIFIER=$("$JQ_BIN" -r .v
 run_script cancel "$DATA" "$CH1"
 check "cancel: exit 0, only this pairing file is gone, the credential is unchanged, no network" "0 no yes yes 0" \
   "$RC $([ -e "$PF1" ] && echo yes || echo no) $([ -f "$PF" ] && echo yes || echo no) $([ "$CRED_BEFORE" = "$(cat "$DATA/hook-credential.json")" ] && echo yes || echo no) $(grep -c '^curl' "$SB/log/calls.log" || true)"
+check "cancel: says only what it knows here, and where to look after a failed finish" "yes yes no" \
+  "$(contains 'no credential was stored here' "$OUT") $(contains 'check Settings → Devices' "$OUT") $(contains 'was created' "$OUT")"
 absent "cancel: the verifier is in no output, argv or environment" "$VERIFIER" $(LOGS)
 EX_BEFORE=$(exchange_count); run_script finish "$DATA" "$CH1" "$CODE1"
 check "after cancel the code cannot be exchanged" "yes $EX_BEFORE" "$([ "$RC" -ne 0 ] && echo yes || echo no) $(exchange_count)"
