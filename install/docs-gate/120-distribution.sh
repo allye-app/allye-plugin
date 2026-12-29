@@ -48,12 +48,41 @@ has_line "$PREP" 'cpSync(join(root, "skills", "bridge"), join(skillsOut, "bridge
 has_line "$PREP" 'cpSync(join(root, "crew"), join(pkg, "crew"), { recursive: true })'
 has_line "$PREP" 'for (const dir of ["templates", "install"]) rmSync(join(pkg, dir), { recursive: true, force: true })'
 pkgfiles=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).files.join("\n"))' "$ROOT/packages/allye-opencode/package.json")
-for f in templates install crew; do
+for f in templates install crew hooks; do
   grep -Fxq "$f" <<<"$pkgfiles" || fail "packages/allye-opencode/package.json: files lacks $f"
 done
 has_line packages/allye-opencode/.gitignore 'templates/'
 has_line packages/allye-opencode/.gitignore 'install/'
 has_line packages/allye-opencode/.gitignore 'crew/'
+
+# 2b. ALY-356.1 (AC-09): the hook scripts in the packed allye-opencode are a closed list, byte for byte the ones of hooks/. The real
+# prepare.ts runs in a copy of the sources (node reads its types), over a target with an old copy and a stray file; then the files that npm
+# would publish are compared. A script may lose its executable bit on the way (CI artifacts), so it is always started as `bash <path>`.
+HOOKS=(allye-hooks.sh lib/credential.sh live-answer.sh live-report.sh session-preferences.sh)
+OC="$TMP/repo-opencode"
+mkdir -p "$OC/packages" "$OC/install" "$OC/templates"
+cp -R "$ROOT/bootstrap" "$ROOT/skills" "$ROOT/agents" "$ROOT/crew" "$ROOT/hooks" "$OC/"
+cp -R "$ROOT/templates/git-docs" "$OC/templates/"
+cp "$ROOT"/install/*.mjs "$OC/install/"
+mkdir -p "$OC/packages/allye-opencode"
+(cd "$ROOT/packages/allye-opencode" && cp -R package.json .gitignore README.md LICENSE src scripts "$OC/packages/allye-opencode/")
+mkdir -p "$OC/packages/allye-opencode/hooks/lib"
+echo old >"$OC/packages/allye-opencode/hooks/live-report.sh"
+echo stray >"$OC/packages/allye-opencode/hooks/lib/stray.sh"
+if out=$(node --experimental-strip-types --no-warnings "$OC/packages/allye-opencode/scripts/prepare.ts" 2>&1); then
+  if packed=$(cd "$OC/packages/allye-opencode" && npm pack --dry-run --json --offline --ignore-scripts 2>/dev/null); then
+    got=$(node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const f of p[0].files)if(f.path.startsWith("hooks/"))console.log(f.path.slice(6))' <<<"$packed" | LC_ALL=C sort)
+    [ "$got" = "$(printf '%s\n' "${HOOKS[@]}")" ] || fail "allye-opencode package: hooks/ holds: ${got//$'\n'/ }"
+  else
+    fail "npm pack --dry-run failed for allye-opencode"
+  fi
+  for f in "${HOOKS[@]}"; do
+    cmp -s "$ROOT/hooks/$f" "$OC/packages/allye-opencode/hooks/$f" || fail "allye-opencode package: hooks/$f is not the one of hooks/"
+  done
+else
+  fail "prepare.ts failed: $out"
+fi
+has_line packages/allye-opencode/.gitignore 'hooks/'
 
 # 3. Codex install guide: copies both to <plugin> = ~/.codex (two levels above
 # ~/.codex/skills/bridge), only over Allye's own copies, and says what happens without

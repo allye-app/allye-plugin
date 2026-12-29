@@ -19,6 +19,7 @@ const read = (p) => readFileSync(join(root, p), "utf8"), json = (p) => JSON.pars
 // was released never changes. The failing test prints the hash.
 const VERSIONS = {
   "1.0.0": "d0667b2da98bf5a473de109324a0e6895df9e1e8aefb991b33f2f49aba8de848",
+  "1.1.0": "eb177cb224bc00aa443db0e06378a7e6dfd7a2c71bbd84e3ffc1c58dd0fcf6e5",
 };
 
 const temps = [];

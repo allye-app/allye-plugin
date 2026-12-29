@@ -1,6 +1,7 @@
 // Static checks of the CI workflows (release hardening) and the LICENSE packaging.
-import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -147,6 +148,37 @@ for (const [n, t] of mutations) {
   if (checkRelease(t).length === 0) { failed++; console.error(`FAIL self-check ${n}: mutated sample passed`); }
   else console.log(`ok self-check ${n}`);
 }
+
+// ALY-356.1 (AC-09, S-10): the step "Stage the package files", run as it stands in the workflow over a small imitated checkout. The staged
+// hook scripts are exactly this closed list, byte for byte the ones of hooks/; anything else stops the release.
+const PACKAGED_HOOKS = ['allye-hooks.sh', 'lib/credential.sh', 'live-answer.sh', 'live-report.sh', 'session-preferences.sh'];
+const stageStep = /- name: Stage the package files\n {8}run: \|\n((?: {10}.*\n|\n)+)/.exec(release)?.[1].replace(/^ {10}/gm, '');
+function stage(damage = () => {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'allye stage '));
+  try {
+    const pkg = join(dir, 'packages/allye-opencode');
+    const put = (p, text) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); };
+    for (const f of opencodeFiles) if (f !== 'hooks') put(join(pkg, f, ...(/\./.test(f) || f === 'LICENSE' ? [] : ['x'])), f);
+    put(join(pkg, 'package.json'), '{}');
+    for (const f of PACKAGED_HOOKS) for (const base of [dir, pkg]) put(join(base, 'hooks', f), `# ${f}\n`);
+    put(join(dir, 'hooks/test-live-report.sh'), 'a test, never shipped');
+    damage({ dir, pkg, put });
+    const r = spawnSync('bash', ['-c', stageStep], { cwd: dir, encoding: 'utf8' });
+    const out = join(dir, 'out/allye-opencode/hooks');
+    const files = r.status || !existsSync(out) ? [] : readdirSync(out, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => join(e.parentPath, e.name).slice(out.length + 1)).sort();
+    return { ok: r.status === 0, files, err: r.stderr };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const staged = stage();
+report('stage step: the hook scripts and nothing else', staged.ok && staged.files.join() === PACKAGED_HOOKS.join() ? [] : [`${staged.files} ${staged.err}`]);
+for (const [n, damage] of [
+  ['a changed script', ({ pkg }) => appendFileSync(join(pkg, 'hooks/live-report.sh'), '# changed\n')],
+  ['a changed credential helper', ({ pkg }) => appendFileSync(join(pkg, 'hooks/lib/credential.sh'), '# changed\n')],
+  ['a missing script', ({ pkg }) => rmSync(join(pkg, 'hooks/live-answer.sh'))],
+  ['an extra script', ({ pkg, put }) => put(join(pkg, 'hooks/test-live-report.sh'), 'x')],
+  ['an extra hidden file in lib', ({ pkg, put }) => put(join(pkg, 'hooks/lib/.extra'), 'x')],
+  ['a script moved to another name', ({ pkg }) => renameSync(join(pkg, 'hooks/live-answer.sh'), join(pkg, 'hooks/answer.sh'))],
+]) report(`stage step refuses ${n}`, stage(damage).ok ? ['the step passed'] : []);
 
 // Release tooling is locked in release/package-lock.json and watched by Dependabot.
 function checkReleaseTooling(pkg, lock, dependabot) {

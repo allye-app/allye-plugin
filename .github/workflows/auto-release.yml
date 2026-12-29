@@ -71,9 +71,16 @@ jobs:
       - name: Stage the package files
         run: |
           set -euo pipefail
+          rm -rf out/allye-opencode
           mkdir -p out/allye-opencode
           cd packages/allye-opencode
-          cp -R dist skills templates install crew README.md LICENSE package.json ../../out/allye-opencode/
+          cp -R dist skills templates install crew hooks README.md LICENSE package.json ../../out/allye-opencode/
+          cd ../..
+          # The hook scripts are exactly these, byte for byte the ones of hooks/.
+          scripts="allye-hooks.sh lib/credential.sh live-answer.sh live-report.sh session-preferences.sh"
+          for f in $scripts; do cmp "hooks/$f" "out/allye-opencode/hooks/$f"; done
+          found=$(cd out/allye-opencode/hooks && find . ! -type d | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ')
+          if [ "$found" != "$scripts " ]; then echo "Unexpected files in hooks/: $found" >&2; exit 1; fi
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -23,6 +23,7 @@
     "templates",
     "install",
     "crew",
+    "hooks",
     "README.md",
     "LICENSE"
   ],

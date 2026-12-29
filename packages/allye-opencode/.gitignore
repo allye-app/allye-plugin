@@ -4,5 +4,6 @@ skills/
 templates/
 install/
 crew/
+hooks/
 src/bootstrap.generated.ts
 src/agents.generated.ts
