@@ -7531,7 +7531,7 @@ cdx_case; cdx_pay codex-session PermissionRequest; run_hook
 check "codex: the reporter sends waiting and prints nothing" '{"code":"permission_prompt","state":"waiting_input","type":"state"}|0||' "$(cdx_sent)|$RC|$OUT|$ERR"; end_case
 # ans_kind_row JSON-KIND: the answer hook on a permission and a question with that kind in the credential. stdin is a pipe nobody writes to
 # or closes: a hook that read it would hang until the timeout (124).
-for bad in '"codex"' '"opencode"' '"pi"' '"claude-code\n"' '""' null 7; do
+for bad in '"codex"' '"pi"' '"claude-code\n"' '""' null 7; do
   new_case; mkcred; credkind "$bad"; mkfifo "$SB/never"; exec 8<>"$SB/never"
   env -i HOME="$SB/home" CLAUDE_PLUGIN_DATA="$DATA" CLAUDE_PROJECT_DIR="$SB" LIVE_KIND=claude-code PATH="$SHIMS:$REAL" SHIM_LOG="$SB/log" SHIM_REAL="$REAL" \
     timeout 10 "$BASH_BIN" "$SCRIPT_DIR/live-answer.sh" <"$SB/never" >"$SB/out" 2>"$SB/err" 8>&-; RC=$?; exec 8>&-
@@ -7669,6 +7669,127 @@ oc_pay PreToolUse '.tool_name = "mcp__other__tool" | .tool_use_id = "call_3" | .
 oc_pay PostToolUse '.tool_name = "Bash" | .tool_use_id = "call_4" | .tool_input = {command: "MARKER_INPUT"} | .tool_response = "MARKER_RESULT"'
 check "opencode: a foreign tool is mcp, a command end has no h" '[{"tool":"mcp","tu":"call_3","type":"tool"},{"ok":true,"tu":"call_4","type":"cmd_end"}]' "$(cdx_sent | "$JQ_BIN" -sc .)"
 check "opencode: nothing of the input or the result is on disk, in a log or in a request" "0" "$(cat "$DATA"/live/* "$SB/api/ingest-bodies.log" "$SB/log"/* 2>/dev/null | grep -c MARKER_ || true)"; end_case
+
+# ─── ALY-356.8: the way of OpenCode into hooks/live-answer.sh ───
+# oca_case: an OpenCode pairing against the answer stub; HOME is a folder beside the project. oca TOOL INPUT [BLOCK-FILTER [FILTER]]: a payload.
+#@always
+oca_case() { ans_case; credkind '"opencode"'; mkdir -p "$SB/proj/src"; : >"$SB/none"; REAL="$REALBIN_RP"; }
+oca() {
+  "$JQ_BIN" -nc --arg t "$1" --argjson i "$2" --arg f "$SB/proj" "{hook_event_name: \"PermissionRequest\", session_id: \"sess-0001\", tool_name: \$t, tool_input: \$i,
+    opencode: ({request: \"per_0001\", options: [\"allow_once\", \"deny\"], more: false, high: false, folder: \$f} | ${3:-.})} | ${4:-.}" >"$SB/stdin"
+}
+oca_q() { oca AskUserQuestion "$("$JQ_BIN" -c "{questions: (.tool_input.questions | ${1:-.})}" "$QFIX")" '.request = "frm_0001" | .options = []'; }
+oca_run() { : >"$SB/api/requests.log"; ans_run 3<"${1:-$SB/none}"; }
+oca_word() { printf '%b' "$1" >"$SB/word"; }
+OCA_YES='{"status":"answered","decision":{"behavior":"allow","option":"allow_once"}}'
+oca_decide() { printf '%s' "$1" >"$SB/api/wait-data"; smode wait rawdata; }
+oca_risk() { oca_run; qbody | "$JQ_BIN" -r .risk; }
+#@end
+
+echo "== opencode answer: one request, only the listed fields, the answer goes to the adapter and is acknowledged after its word (ALY-356.8 AC-21, BR-04, BR-07, D-12) =="
+oca_case; oca_decide "$OCA_YES"; oca_word 'applied\n'
+oca Bash '{"command":"curl https://MARKER.example/?token=MARKER -o /srv/MARKER"}' '.more = true' '.cwd = "/srv/MARKER" | .permission_suggestions = ["MARKER"]'; oca_run "$SB/word"
+check "a permission: the whole body, with the hash of the request id and the hashed session" \
+  "$("$JQ_BIN" -nSc --arg h "$(test_sha per_0001)" --arg s "$SH1" '{session_hash: $s, kind: "permission", hash: $h, risk: "high", tool: "Bash", phrase: "Run a command", options: [{id: "allow_once", label: "Yes"}, {id: "deny", label: "No"}], options_partial: true}')" "$(qbody | "$JQ_BIN" -Sc .)"
+check "one line with the chosen option, then the ack; exit 0, nothing marked anywhere" '0|{"option":"allow_once"}||1 0 0' "$RC|$OUT|$ERR|$(sacks) $(scancels) $(slog | grep -c MARKER || true)"
+for w in '' 'applied' 'applied \n' 'no\n'; do   # no word, a cut word, another word
+  oca_word "$w"; oca_run "$SB/word"; check "the word '$w' confirms nothing: no ack" '{"option":"allow_once"}|0' "$OUT|$(sacks)"
+done
+mkfifo "$SB/hang"; exec 8<>"$SB/hang"; oca_run "$SB/hang" 8>&-; exec 8>&-
+check "a word that never comes: the script ends by itself without an ack" "yes 0" "$([ $((RUN_T1 - RUN_T0)) -ge 4 ] && [ $((RUN_T1 - RUN_T0)) -le 20 ] && echo yes || echo no) $(sacks)"
+oca_decide '{"status":"answered","decision":{"behavior":"deny","option":"deny","message":"  use\u200b the\n staging \u001b[31mfile "}}'; oca_run
+check "the text of a No is cleaned" '{"option":"deny","text":"use the staging file"}' "$OUT"
+oca_decide '{"status":"answered","decision":{"behavior":"allow","option":"allow_always"}}'; oca WebSearch '{}' '.options = ["allow_once","allow_always","deny"]'; oca_run
+check "always, where it was offered" '{"option":"allow_always"}' "$OUT"
+end_case_ans
+
+echo "== opencode answer: a malformed, foreign or late answer settles nothing (ALY-356.8 AC-17, BR-09, S-06) =="
+oca_case; oca Bash '{"command":"echo hi"}'; oca_word 'applied\n'
+for d in '{"behavior":"allow"}' '{"behavior":"allow","option":"allow_always"}' '{"behavior":"deny","option":"allow_once"}' '{"behavior":"allow","option":"allow_once","message":"x"}' \
+         '{"behavior":"allow","option":"allow_once","patterns":["*"]}' '{"behavior":"allow","option":["allow_once"]}' '{"answers":[{"q":0,"picks":[0]}]}' null; do
+  oca_decide "{\"status\":\"answered\",\"decision\":$d}"; oca_run "$SB/word"; check "refused: $d" '{"ended":"malformed"}|0' "$OUT|$(sacks)"
+done
+for row in 'terminal|{"ended":"terminal","reason":"cmd_end"}' 'no_audience|{"ended":"expired","reason":"no_audience"}' '500|{"ended":"failed"}'; do
+  smode wait "${row%%|*}"; oca_run; check "the end is told by its reason: ${row%%|*}" "${row#*|}" "$OUT"
+done
+smode wait hold; RUN_ENV+=("LIVE_ANSWER_BUDGET_S=3"); oca_run; check "no answer in time: said, and the request is cancelled" '{"ended":"timeout"}|1' "$OUT|$(scancels)"; end_case_ans
+for off in off disabled activity-off detailed-off unpair newpair; do
+  oca_case; oca Bash '{"command":"echo hi"}'; oca_word 'applied\n'; oca_decide "$OCA_YES"; smode wait "slow rawdata"
+  ans_bg 3<"$SB/word"; swait_hits 1
+  case "$off" in
+    unpair) rm -f "$CRED" ;;
+    newpair) "$JQ_BIN" '.token = "alyh_" + ("Z" * 43)' "$CRED" >"$CRED.new"; chmod 600 "$CRED.new"; mv "$CRED.new" "$CRED" ;;
+    *) : >"$DATA/live/$off" ;;
+  esac
+  ans_bg_end; check "$off while it waits: the answer is dropped, no ack" '{"ended":"switched_off"}|0' "$OUT|$(sacks)"; end_case_ans
+done
+
+echo "== opencode answer: when nothing may be opened, nothing is (ALY-356.8 AC-16, S-06) =="
+oca_none() { oca_run; check "$1: no request, and the adapter is told" '{"ended":"not_opened"}|0' "$OUT|$(slog | wc -l | tr -d ' ')"; }
+oca_case; mkdir -p -m 700 "$DATA/live"
+for off in off disabled activity-off detailed-off; do
+  : >"$DATA/live/$off"; oca Read '{}'; oca_none "$off"; oca_q; oca_none "$off, a question"; rm -f "$DATA/live/$off"
+done
+oca Bash '{}' . 'del(.opencode)'; oca_none "without the block"
+oca Bash '{}' '.save = ["*"]'; oca_none "a block with another key"
+oca Bash '{}' '.options = ["allow_once","allow_always","deny"]'; oca_none "always for a shell command"
+oca mcp__allye__tasks '{}' '.options = ["allow_once","allow_always","deny"]'; oca_none "always for an MCP tool"
+oca Bash '{}' '.options = []'; oca_none "a permission without options"
+oca Bash '{}' '.request = "ses_1"'; oca_none "an id that is no permission"
+oca artifact_publish '{}'; oca_none "an unknown tool"
+oca_q '[.[0], .[0], .[0], .[0], .[0]]'; oca_none "five questions (refused, not cut)"
+oca_q '[.[0] | .options = [range(5) | {label: "Option \(.)"}]]'; oca_none "five options"
+oca_q '[.[0] | .options = [{label: "Use it"}, {label: "Use `x` it"}]]'; oca_none "two options with the same cleaned label"
+smode open-created false
+for k in permission question; do
+  if [ "$k" = question ]; then oca_q; else oca Bash '{}'; fi
+  oca_run; check "a $k that another run opened: not joined, not cancelled" '{"ended":"not_opened"}|1 0 0' "$OUT|$(sopen) $(swaits) $(scancels)"
+done; end_case_ans
+ans_case; : >"$SB/none"; oca Bash '{"command":"echo hi"}'; oca_run
+check "claude-code: a payload with the block of OpenCode opens nothing" "||0" "$OUT|$ERR|$(slog | wc -l | tr -d ' ')"; end_case_ans
+
+echo "== opencode answer: questions by number (ALY-356.8 AC-21, BR-09) =="
+oca_case; oca_q '[.[0] | .multiSelect = false | .options = [{label: "Red", description: "d"}, {label: "Blue"}]] + [.[0] | .multiSelect = true | .options = [{label: "Red"}, {label: "Blue"}]]'
+oca_word 'applied\n'; qdec '{"answers":[{"q":1,"picks":[1,0],"other":"my\u200b own"},{"q":0,"picks":[1]}]}'; oca_run "$SB/word"
+check "a question: sent as for Claude Code, with the hash of the form id" "question AskUserQuestion $(test_sha frm_0001) 2" "$(qbody | "$JQ_BIN" -r '"\(.kind) \(.tool) \(.hash) \(.questions | length)"')"
+check "the answers come out by number, cleaned, also for two equal questions, and are acknowledged" '{"answers":[{"q":0,"picks":[1]},{"q":1,"picks":[0,1],"other":"my own"}]}|1' "$OUT|$(sacks)"
+for d in '{"answers":[{"q":0,"picks":[1]}]}' '{"answers":[{"q":0,"picks":[2]},{"q":1,"picks":[0]}]}' '{"answers":[{"q":0,"picks":[0,1]},{"q":1,"picks":[0]}]}' '{"behavior":"allow","option":"allow_once"}'; do
+  qdec "$d"; oca_run "$SB/word"; check "refused: $d" '{"ended":"malformed"}|0' "$OUT|$(sacks)"
+done; end_case_ans
+
+echo "== opencode answer: the risk is high in every case that cannot be placed (ALY-356.8 AC-20, BR-10, D-12) =="
+oca_case; smode wait terminal; ln -s /etc "$SB/proj/out"; P="$SB/proj"
+for t in Read Edit; do oca "$t" "{\"file_path\":\"$P/src/a.ts\"}"; check "$t inside the project" normal "$(oca_risk)"; done
+oca Grep "{\"path\":\"$P\"}"; check "a search in the project" normal "$(oca_risk)"
+oca Glob "{\"path\":\"$P/src\",\"pattern\":\"*.ts\"}"; check "a file search in the project" normal "$(oca_risk)"
+for f in opencode.json src/OpenCode.jsonc package.json .env out/passwd ../x; do oca Edit "{\"file_path\":\"$P/$f\"}"; check "protected or outside: $f" high "$(oca_risk)"; done
+oca Read "{\"file_path\":\"$P/src/a.ts\"}" '.high = true'; check "the adapter wants it high" high "$(oca_risk)"
+oca Grep '{}'; check "a search whose folder is not known" high "$(oca_risk)"
+mkdir -p "$SB/home/work"
+for f in null '"/"' "\"$SB\"" "\"$SB/home\"" '"proj"' "\"$P/none\""; do   # the folder decides, never the environment or the cwd of the payload
+  oca Read "{\"file_path\":\"$P/src/a.ts\"}" ".folder = $f" ".cwd = \"$P\""; check "project folder ${f//$SB/SB}" high "$(oca_risk)"
+done
+oca Read "{\"file_path\":\"$SB/home/work/a.ts\"}" ".folder = \"$SB/home/work\""; check "a project inside the home folder" normal "$(oca_risk)"
+for t in Bash WebFetch WebSearch Skill Agent external_directory mcp__other__tool mcp__allye__tasks; do oca "$t" '{"action":"task_list"}'; check "$t" high "$(oca_risk)"; done
+check "a tool of a connection goes out as mcp, with the phrase of an Allye call" "mcp" "$(qbody | "$JQ_BIN" -r .tool)"
+for row in 'external_directory|{"path":"/srv/x"}|Use a folder outside the project' 'Bash|{}|Use a tool' 'mcp__other__tool|{}|Use a tool' 'mcp__allye__tasks|{"action":"task_start","task":"ALY-1.2"}|Start task ALY-1.2'; do
+  IFS='|' read -r t i want <<<"$row"; oca "$t" "$i"; oca_run; check "phrase of $t $i" "$want" "$(qbody | "$JQ_BIN" -r .phrase)"
+done; end_case_ans
+
+echo "== opencode answer: a stop leaves no request behind, and no program holds the confirmation (ALY-356.8 S-08, S-09) =="
+oca_case; oca Bash '{"command":"echo hi"}'; smode open slow; ans_bg 3<"$SB/none"; sopen_hits 1; kill -TERM -- "-$BGPID"; ans_bg_end
+check "stopped during a slow open, the whole group: the open ends, then the request is cancelled; nothing printed" "0||1 0 1" "$RC|$OUT|$(sopen) $(swaits) $(scancels)"
+smode open ok; smode wait hold; : >"$SB/api/requests.log"; mkfifo "$SB/hold"; exec 8<>"$SB/hold"; ans_bg 3<"$SB/hold" 8>&-; swait_hits 1
+if [ -d /proc/self ]; then
+  held=0; seen=0
+  for f in /proc/[0-9]*; do
+    { [ "$(cat "$f/comm")" = curl ] && tr '\0' '\n' <"$f/environ" | grep -qx "ANS_MARK=$MARK"; } 2>/dev/null || continue
+    seen=$((seen + 1)); ls -l "$f/fd" 2>/dev/null | grep -q "$SB/hold" && held=1
+  done
+  check "the curl of the wait runs and does not hold the pipe" "1 0" "$seen $held"
+fi
+kill -TERM "$BGPID"; ans_bg_end; exec 8>&-
+check "stopped while it waits: cancelled once, nothing printed" "0||1" "$RC|$OUT|$(scancels)"; end_case_ans
 
 echo "== opencode watcher: the process named opencode owns an OpenCode session only (ALY-356.2 S-11) =="
 if [ -d /proc/self ]; then
