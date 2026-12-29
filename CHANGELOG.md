@@ -1,3 +1,24 @@
+# [4.0.0](https://github.com/allye-app/allye-plugin/compare/v3.5.0...v4.0.0) (2026-12-29)
+
+
+### Bug Fixes
+
+* **opencode:** review findings, real run record and documentation (ALY-355) ([7f11a47](https://github.com/allye-app/allye-plugin/commit/7f11a47c6f7bdeb4468c4930953b064f38637aba))
+* **opencode:** skill path and /bridge command on OpenCode 2 (ALY-355) ([94c86ac](https://github.com/allye-app/allye-plugin/commit/94c86ac90dee629e6b108fe515d283ab17ea040c))
+
+
+### Features
+
+* **opencode:** install, update and set up Allye on OpenCode 2 (ALY-355) ([686bc89](https://github.com/allye-app/allye-plugin/commit/686bc897e348dd5e70ad73ea631e3ffc1e01e193))
+* **opencode:** the plugin works on OpenCode 2 (ALY-355) ([3c0d5a8](https://github.com/allye-app/allye-plugin/commit/3c0d5a835ac90d16656545bd5fa93b1819c54c86))
+
+
+### BREAKING CHANGES
+
+* **opencode:** OpenCode older than 1.18.29 needs the last 3.x release of Allye.
+
+Co-authored-by: OpenBot <335604065+openbotgit[bot]@users.noreply.github.com>
+
 # [3.5.0](https://github.com/allye-app/allye-plugin/compare/v3.4.1...v3.5.0) (2026-12-28)
 
 
