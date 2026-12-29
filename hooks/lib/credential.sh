@@ -39,14 +39,15 @@ sha_hex() {
   printf '%s' "${out%% *}"
 }
 
-# load_live_credential DIR: succeeds (0) only for a valid ALY-195 credential in DIR, setting LIVE_TOKEN
-# and LIVE_API; otherwise returns 1 silently. Checks, all copied from session-preferences.sh: absolute
-# directory argument, a real directory (no symlink) owned by the user with mode 0700, a credential file
+# load_live_credential DIR: succeeds (0) only for a valid ALY-195 credential in DIR, setting LIVE_TOKEN,
+# LIVE_API and LIVE_KIND (ALY-354.1, BR-05: claude-code, codex or opencode, taken only from the file; a file
+# without the field is claude-code, any other value counts as not paired); otherwise returns 1 silently.
+# Checks, all copied from session-preferences.sh: absolute directory argument, a real directory (no symlink) owned by the user with mode 0700, a credential file
 # that is a regular file (no symlink) owned by the user without group or other permissions, the shape
 # and token pattern of the credential, and a valid API origin. Nothing is ever printed or created.
 load_live_credential() {
   local dir="$1" cred body
-  LIVE_TOKEN=""; LIVE_API=""
+  LIVE_TOKEN=""; LIVE_API=""; LIVE_KIND=""
   valid_dir_arg "$dir" || return 1
   [ ! -L "$dir" ] || return 1
   [ -n "$(find "$dir" -prune -type d -user "$UID_NOW" -perm 0700 -print 2>/dev/null)" ] || return 1
@@ -60,9 +61,12 @@ load_live_credential() {
     and (.token | type == "string" and test("\\Aalyh_[A-Za-z0-9_-]{43}\\z"))
     and (.apiUrl | type == "string" and (test("[[:cntrl:]]") | not))
     and (.email | type == "string")
-    and (.tenantName | type == "string")' >/dev/null 2>&1 || return 1
+    and (.tenantName | type == "string")
+    and (if has("clientKind") then (.clientKind | . == "claude-code" or . == "codex" or . == "opencode") else true end)' >/dev/null 2>&1 || return 1
   LIVE_TOKEN=$(printf '%s' "$body" | jq -r '.token' 2>/dev/null) || { LIVE_TOKEN=""; return 1; }
-  LIVE_API=$(printf '%s' "$body" | jq -r '.apiUrl' 2>/dev/null) || { LIVE_TOKEN=""; LIVE_API=""; return 1; }
-  [[ "$LIVE_TOKEN" =~ ^alyh_[A-Za-z0-9_-]{43}$ ]] && valid_api_url "$LIVE_API" || { LIVE_TOKEN=""; LIVE_API=""; return 1; }
+  LIVE_API=$(printf '%s' "$body" | jq -r '(.clientKind // "claude-code"), .apiUrl' 2>/dev/null) || { LIVE_TOKEN=""; LIVE_API=""; return 1; }
+  LIVE_KIND="${LIVE_API%%$'\n'*}"; LIVE_API="${LIVE_API#*$'\n'}"
+  case "$LIVE_KIND" in claude-code|codex|opencode) ;; *) LIVE_TOKEN=""; LIVE_API=""; LIVE_KIND=""; return 1 ;; esac
+  [[ "$LIVE_TOKEN" =~ ^alyh_[A-Za-z0-9_-]{43}$ ]] && valid_api_url "$LIVE_API" || { LIVE_TOKEN=""; LIVE_API=""; LIVE_KIND=""; return 1; }
   return 0
 }

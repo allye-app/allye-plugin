@@ -128,6 +128,8 @@ mkcred() {  # [apiUrl]: private data dir and credential file (throwaway fake tok
   chmod 600 "$CRED"
 }
 
+credkind() { "$JQ_BIN" ".clientKind = $1" "$CRED" >"$SB/ck.json" && cat "$SB/ck.json" >"$CRED"; }   # JSON-VALUE: the kind of the credential (ALY-354)
+
 # run_script SCRIPT [ARGS...]: runs a script in the sandbox with $SB/stdin on stdin; sets OUT, ERR, RC.
 PR_N=0; PR_RUN=0; PR_IDLE=0; PR_T=0; PR_CASES=0; PR_CASE_US=0   # LIVE_TEST_PROFILE=1: time spent in scripts, wait_idle and new_case
 run_script() {
@@ -253,6 +255,8 @@ check "the helper defines exactly the six functions (sourcing prints nothing, ru
 check "the helper has no top-level set, exit or command" "0" "$(grep -cE '^(set|exit|trap|umask|[A-Za-z_]+=)' "$LIB" || true)"
 
 # lcc DIR: load_live_credential in a clean shell; prints "rc|token-ok|api".
+# lck DIR: the same, prints "rc|kind"; LIVE_KIND of the environment must never count.
+lck() { env -i PATH="$REALBIN" LIVE_KIND=codex "$BASH_BIN" -c ". '$LIB'; UID_NOW=\$(id -u); LC_ALL=C; load_live_credential '$1'; echo \"\$?|\$LIVE_KIND\"" 2>&1; }
 lcc() {
   env -i PATH="$REALBIN" "$BASH_BIN" -c ". '$LIB'; UID_NOW=\$(id -u); LC_ALL=C
     out=\$(load_live_credential '$1' 2>&1); echo \"[\$out]\"
@@ -260,6 +264,11 @@ lcc() {
 }
 new_case; mkcred
 check "load_live_credential: valid credential sets LIVE_TOKEN and LIVE_API, silent" "[] 0|$TOKEN|$API " "$(lcc "$DATA")"
+# ALY-354.1 (BR-05): the kind
+check "load_live_credential: a file without a kind is claude-code, whatever the environment says" "0|claude-code" "$(lck "$DATA")"
+for k in claude-code codex opencode; do credkind "\"$k\""; check "load_live_credential: kind $k, token and origin as before" "0|$k [] 0|$TOKEN|$API " "$(lck "$DATA") $(lcc "$DATA")"; done
+for k in '"pi"' '"Codex"' '"codex\n"' '""' null 7 false '["codex"]'; do credkind "$k"; check "load_live_credential: kind $k refused" "1| [] 1|| " "$(lck "$DATA") $(lcc "$DATA")"; done
+mkcred
 chmod 644 "$CRED"
 check "load_live_credential: group/other readable file refused" "[] 1|| " "$(lcc "$DATA")"
 chmod 600 "$CRED"; chmod 755 "$DATA"
@@ -387,6 +396,7 @@ for f in "$FIX"/*.json; do
   n=$(basename "$f" .json)
   FXI=$((FXI + 1)); pt_mine "$FXI" || continue   # PT_SHARD: the fixtures are split over the shards of this group
   case "$n" in spike-ask-question|spike-permission-request|spike-post-tool-use|spike-options-*) continue ;; esac   # ALY-269.1 and ALY-288 payload evidence (scrubbed; test/test-spike-doc.mjs and test/test-spike-options-doc.mjs check them): not event fixtures
+  case "$n" in codex-*) continue ;; esac   # ALY-354.2: arrays of Codex payloads, run with a Codex credential by the group `codex`
   case "$n" in answer-question|answer-permission) continue ;; esac   # ALY-269.4/.5 hook payloads for the blocking answer client (the `answer` group runs them), not reporter event fixtures
   [ -f "$FIX/$n.expect" ] || { check "$n: has an .expect file" "yes" "no"; continue; }
   expect_fixture "$n"
@@ -1556,7 +1566,7 @@ check "AC-12/AC-09: a valid marker of the same mode: nothing" "0" "$(bevn)"; end
 echo "== markers and the raw session id (AC-02, AC-14) =="
 new_case; mkcred
 for f in "$FIX"/*.json; do
-  case "$(basename "$f" .json)" in spike-ask-question|spike-permission-request|spike-post-tool-use|answer-question|answer-permission) continue ;; esac   # ALY-269 hook payloads (own scrubbed session ids): not reporter event fixtures
+  case "$(basename "$f" .json)" in spike-ask-question|spike-permission-request|spike-post-tool-use|answer-question|answer-permission|codex-*) continue ;; esac   # ALY-269 hook payloads (own scrubbed session ids): not reporter event fixtures
   cp "$f" "$SB/stdin"; run_hook; [ -z "$OUT$ERR" ] || echo "  (output from $(basename "$f"))"
 done
 ALLTXT="$SB/all.txt"; { find "$DATA" -type f -exec cat {} +; find "$DATA" -print; cat "$SB/log"/* "$SB/api/requests.log" 2>/dev/null; } >"$ALLTXT"
@@ -3821,7 +3831,7 @@ flush_direct() {
     LC_ALL=C; umask 077; UID_NOW=\$(id -u); . '$LIB'; CFP=''; SEND_MAXTIME=8; SEND_CONNECT=3
     $(for f in lock_is_stale lock_take lock_drop lock_touch private_file_ok jq_valid_def credfp backoff_active backoff_set notu_active notu_set mark_disabled batch_build spool_drop_sent detailed_cache flush_run; do fn_body "$HOOK" "$f"; done)
     HASH='$H'; LIVE_DIR='$DATA/live'; SPOOL=\"\$LIVE_DIR/\$HASH.spool\"; LOCKD=\"\$LIVE_DIR/\$HASH.lock\"; FLOCK=\"\$LIVE_DIR/\$HASH.flush.lock\"
-    BATCHF=\"\$LIVE_DIR/\$HASH.batch\"; HDRF=\"\$LIVE_DIR/\$HASH.hdr\"; RESPF=\"\$LIVE_DIR/\$HASH.resp\"; DIR='$DATA'; BACKOFFF=\"\$LIVE_DIR/backoff\"; NOTUF=\"\$LIVE_DIR/notu\"; LIVE_API='$API'; LIVE_TOKEN='$TOKEN'; TMPF=''
+    BATCHF=\"\$LIVE_DIR/\$HASH.batch\"; HDRF=\"\$LIVE_DIR/\$HASH.hdr\"; RESPF=\"\$LIVE_DIR/\$HASH.resp\"; DIR='$DATA'; BACKOFFF=\"\$LIVE_DIR/backoff\"; NOTUF=\"\$LIVE_DIR/notu\"; LIVE_API='$API'; LIVE_TOKEN='$TOKEN'; LIVE_KIND='claude-code'; TMPF=''
     lock_take \"\$FLOCK\" 0 && { FTOK=\$LOCK_TOKEN; flush_run; lock_drop \"\$FLOCK\" \"\$FTOK\"; }"
 }
 BASE_LEN() { printf '{"client":{"kind":"claude-code"},"session":{"hash":"%s"},"events":[]}' "$(test_sha "$RAWSID")" | wc -c | tr -d ' '; }
@@ -4041,9 +4051,9 @@ end_case
 # only the pid recorded in watch.lock (and the fake owner by its recorded pid), after checking that start time.
 #@group watchers 91
 echo "== session watcher start (ALY-217 AC-08..AC-13, AC-24) =="
+#@always
 SH_BIN="$(type -P sh)"
 FOWNER="$SCRIPT_DIR/test/fake-owner.mjs"
-#@always
 WL7() { echo "$DATA/live/$H7.watch.lock"; }; WF7() { echo "$DATA/live/$H7.watch"; }
 #@end
 # watchers_under PREFIX: live watcher processes (cmdline `<bash> <live-report.sh> watch`) whose CLAUDE_PLUGIN_DATA starts
@@ -4121,8 +4131,8 @@ owner_go() {
 # wpid: the watcher pid recorded in watch.lock ("" when none); watch_track adds it to TRACK with its start time.
 #@always
 wpid() { local p="" s=""; { read -r p s <"$(WL7)/p"; } 2>/dev/null; [[ "$p" =~ ^[0-9]+$ ]] && printf '%s' "$p"; }
-#@end
 watch_track() { local p; p=$(wpid); [ -n "$p" ] && [ -n "$(pstart "$p")" ] && TRACK+=("$p $(pstart "$p")"); return 0; }
+#@end
 # alive PID START: the process PID still runs with that start time.
 #@always
 alive() { [[ "$1" =~ ^[0-9]+$ ]] && [ -n "$2" ] && [ "$(pstart "$1")" = "$2" ]; }
@@ -4540,7 +4550,7 @@ HJ="$SCRIPT_DIR/hooks.json"; PLUGIN_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 check "hooks.json parses as JSON with a single top-level key, hooks" "yes hooks" "$("$JQ_BIN" -e 'type == "object"' "$HJ" >/dev/null 2>&1 && echo yes || echo no) $("$JQ_BIN" -r 'keys | join(",")' "$HJ" 2>/dev/null)"
 # The confirmed list is the set of hook_event_name values of the event fixtures; the negative controls
 # (unmapped-event-*, unknown-event*) are fixtures of events that are NOT registered.
-FIX_EVENTS=$(for f in "$FIX"/*.json; do case "$(basename "$f")" in unmapped-event-*|unknown-event*) continue ;; esac; "$JQ_BIN" -r '.hook_event_name' "$f"; done | sort -u | tr '\n' ' ')
+FIX_EVENTS=$(for f in "$FIX"/*.json; do case "$(basename "$f")" in unmapped-event-*|unknown-event*|codex-*) continue ;; esac; "$JQ_BIN" -r '.hook_event_name' "$f"; done | sort -u | tr '\n' ' ')
 REG_EVENTS=$("$JQ_BIN" -r '.hooks | keys[]' "$HJ" 2>/dev/null | sort -u | tr '\n' ' ')
 check "the fixture event list is the 13 confirmed events (not vacuous)" "13" "$(printf '%s' "$FIX_EVENTS" | wc -w | tr -d ' ')"
 check "registered events == fixture events, no extra event" "$FIX_EVENTS" "$REG_EVENTS"
@@ -7412,6 +7422,157 @@ for i in $(seq 1 300); do pv_snap "$SB/ctl.snap"; [ "$(pv_hits "$SB/ctl.snap")" 
 [ "$(pstart "$CTLP")" = "$CTLS" ] && kill "$CTLP" 2>/dev/null; wait "$CTLP" 2>/dev/null
 check "control: the /proc capture flags a canary in a command line and in an environment" "yes yes" "$([ "$(grep -c "^bash -c\|bash -c" "$SB/ctl.snap")" -ge 1 ] && grep -qF "$PV_DIR" "$SB/ctl.snap" && echo yes || echo no) $(grep -q "^PVLEAK=$PV_RULE" "$SB/ctl.snap" && echo yes || echo no)"
 end_case_ans
+
+#@group codex 60
+echo "== codex session: every event of the table, sent with the kind codex (ALY-354.2 AC-01, BR-03, D-03) =="
+#@always
+# cdx_case [KIND]: a sandbox paired as KIND (default codex) with the real logging curl; cdx_run FIXTURE: its payloads in order, one hook each.
+cdx_case() { new_case; mkcred; credkind "\"${1:-codex}\""; SHIMD="$SHIMS"; }
+cdx_run() {
+  local i n; n=$("$JQ_BIN" length "$FIX/$1.json"); CDX_NOISE=""
+  for ((i = 0; i < n; i++)); do "$JQ_BIN" -c ".[$i]" "$FIX/$1.json" >"$SB/stdin"; run_hook; CDX_NOISE="$CDX_NOISE$OUT$ERR"; [ "$RC" = 0 ] || CDX_NOISE="$CDX_NOISE rc=$RC"; done
+}
+cdx_pay() { "$JQ_BIN" -c --arg e "$2" "[.[] | select(.hook_event_name == \$e)][0] | ${3:-.}" "$FIX/$1.json" >"$SB/stdin"; }   # FIXTURE EVENT [FILTER]
+cdx_sent() { [ -f "$SB/api/ingest-bodies.log" ] && "$JQ_BIN" -cS '.events[] | del(.seq, .at)' "$SB/api/ingest-bodies.log" || true; }
+cdx_spool() { "$JQ_BIN" -cS 'del(.seq, .at)' "$(spool_of "$RAWSID")" 2>/dev/null || true; }
+cdx_expect() { "$JQ_BIN" -cS . "$FIX/$1.expect"; }
+#@end
+cdx_case; cdx_run codex-session
+check "codex: every payload exits 0 and prints nothing" "" "$CDX_NOISE"
+check "codex: exactly the listed events reach the API, in order" "$(cdx_expect codex-session)" "$(cdx_sent)"
+check "codex: every request has the kind codex and the hashed session id, on the ingest route only" "codex $(test_sha "$RAWSID") /api/agent-runs/events" \
+  "$("$JQ_BIN" -r '"\(.client.kind) \(.session.hash)"' "$SB/api/ingest-bodies.log" | sort -u) $("$JQ_BIN" -r .path "$SB/api/requests.log" | sort -u)"
+end_case
+for k in claude-code opencode; do
+  cdx_case "$k"; cdx_run codex-session
+  check "$k: the kind of the requests is the kind of the credential" "$k" "$("$JQ_BIN" -r '.client.kind' "$SB/api/ingest-bodies.log" | sort -u)"
+  end_case
+done
+cdx_case; RUN_ENV=("LIVE_KIND=claude-code" "ALLYE_CLIENT_KIND=claude-code"); cdx_pay codex-session UserPromptSubmit '. + {client_kind: "claude-code", clientKind: "claude-code"}'; run_hook
+check "codex: neither the environment nor the payload changes the kind" "codex" "$("$JQ_BIN" -r '.client.kind' "$SB/api/ingest-bodies.log")"; end_case
+
+echo "== codex mapping stays with codex: other credentials behave as before (ALY-354.2 AC-10) =="
+cdx_case claude-code; cdx_pay codex-session Interrupt; run_hook
+check "claude-code: Interrupt is no event of Claude Code, nothing is sent" "0" "$(nbodies)"
+"$JQ_BIN" -c '[.[] | select(.hook_event_name == "UserPromptSubmit" and .agent_id != null)][0]' "$FIX/codex-session.json" >"$SB/stdin"; run_hook
+check "claude-code: a prompt with an agent_id is working, as before" '{"state":"working","type":"state"}' "$(cdx_sent)"; end_case
+cdx_case; "$JQ_BIN" -c '[.[] | select(.hook_event_name == "UserPromptSubmit" and .agent_id != null)][0]' "$FIX/codex-session.json" >"$SB/stdin"; run_hook
+check "codex: a prompt inside a helper changes no state" "0 no" "$(nbodies) $([ -e "$DATA/live/$(test_sha "$RAWSID").state" ] && echo yes || echo no)"; end_case
+
+echo "== codex secrets: nothing of a prompt, message, command, patch, output or path leaves, and no fingerprint (ALY-354.2 AC-02, BR-02, S-02, S-08) =="
+# cdx_leaks: files, names, logs and requests that hold a planted marker or the raw session id
+cdx_leaks() {
+  { find "$DATA" -type f ! -name hook-credential.json -exec cat {} +; find "$DATA" -print; cat "$SB/log"/* "$SB/api/requests.log" "$SB/api/ingest-bodies.log" "$SB/out" "$SB/err" 2>/dev/null; } >"$SB/all.txt"
+  grep -oE "MARKER_[A-Za-z_]+|$RAWSID" "$SB/all.txt" | sort -u | tr '\n' ' '
+}
+cdx_case; cdx_run codex-secrets
+check "codex secrets: exactly the listed events reach the API" "$(cdx_expect codex-secrets)" "$(cdx_sent)"
+check "codex secrets: no planted text in any file, name, argv, environment, log or request; silent" "|" "$(cdx_leaks)|$CDX_NOISE"
+check "codex secrets: the fixture really plants 18 different markers" "18" "$(grep -oE 'MARKER_CDX_[A-Z]+' "$FIX/codex-secrets.json" | sort -u | wc -l | tr -d ' ')"
+check "codex: no h in any request, for Bash, apply_patch and MCP (4 command ends)" "4 0" "$(cdx_sent | grep -c '"cmd_end"') $("$JQ_BIN" -c '.. | objects | select(has("h"))' "$SB/api/ingest-bodies.log" | wc -l | tr -d ' ')"
+check "codex: no hash of a tool input was computed, the canonical form was never built" "0" "$(grep -c '^jq .*\[-S\] \[-c\]' "$SB/log/calls.log" || true)"
+end_case
+cdx_case; SHIMD="$SHIMS_STUB"; cdx_run codex-secrets
+check "codex secrets, API unreachable: the spool holds the same events, no h, no planted text" "yes 0 " "$([ "$(cdx_spool)" = "$(cdx_expect codex-secrets)" ] && echo yes || echo no) $(cdx_spool | grep -c '"h":' || true) $(cdx_leaks)"
+end_case
+cdx_case claude-code; cdx_pay codex-secrets PostToolUse; run_hook
+check "control: the same call of a claude-code credential has its h" "1" "$(cdx_sent | grep -c '"h":"[0-9a-f]\{64\}"' || true)"; end_case
+# a line spooled before with a hash or a label still leaves without it
+cdx_case; SHIMD="$SHIMS_STUB"; cdx_pay codex-session PostToolUse; run_hook
+AT=$("$JQ_BIN" -r .at "$(spool_of "$RAWSID")"); SQ=$("$JQ_BIN" -r .seq "$(spool_of "$RAWSID")")
+printf '{"seq":%s,"type":"cmd_end","ok":true,"tu":"call_x","h":"%s","at":"%s"}\n{"seq":%s,"type":"label","label":{"text":"Old title","source":"ai"},"at":"%s"}\n' $((SQ + 1)) "$(test_sha x)" "$AT" $((SQ + 2)) "$AT" >>"$(spool_of "$RAWSID")"
+printf '%s' $((SQ + 2)) >"$DATA/live/$(test_sha "$RAWSID").seq"
+SHIMD="$SHIMS"; cdx_pay codex-session Stop; run_hook
+check "codex: the batch builder drops a spooled h and a spooled label" '{"ok":true,"tu":"call_1","type":"cmd_end"} {"ok":true,"tu":"call_x","type":"cmd_end"} {"code":"turn_ended","state":"idle","type":"state"} ' "$(cdx_sent | tr '\n' ' ')"; end_case
+
+echo "== codex reads no transcript, metadata file or mission log and sends no label (ALY-354.2 BR-03, S-07) =="
+# cdx_plant: readable files exactly where the reporter reads them for Claude Code, and a real working folder with a mission log
+cdx_plant() {
+  PROJ="$(mkdir -p "$SB/home/.claude/projects/p" && cd -P "$SB/home/.claude/projects/p" && pwd -P)"; TP="$PROJ/$RAWSID.jsonl"; WD="$SB/work/planted-folder"
+  mkdir -p "$PROJ/$RAWSID/subagents" "$WD/.allye/missions/m1"
+  "$JQ_BIN" -nc '{type:"custom-title",customTitle:"Planted title here"}' >"$TP"; "$JQ_BIN" -nc '{type:"user",message:{content:"x"}}' >>"$TP"
+  AF="$PROJ/$RAWSID/subagents/agent-plant1.jsonl"
+  "$JQ_BIN" -nc '{type:"assistant",message:{content:[{type:"tool_use",id:"t1",name:"SubagentHandback",input:{message:"status: failed\nsummary: Planted transcript summary text"}}]}}' >"$AF"
+  "$JQ_BIN" -nc '{description:"Planted metadata description for ALY-9.9",agentId:"plant1"}' >"${AF%.jsonl}.meta.json"
+  printf -- '- Mode: dispatch\n- PR: #77\n- Gates: SHIELD_CLEAR abc\n' >"$WD/.allye/missions/m1/log.md"
+  RUN_ENV=("ALLYE_SESSION_LABEL=Planted env label")
+}
+cdx_planted() {  # SessionStart, first tool, stop without and with report lines, a log write, a later prompt
+  local s='.transcript_path = $tp | .cwd = $wd' f
+  for f in 'SessionStart|.' 'PreToolUse|.agent_id = "plant1" | .agent_type = "worker" | .tool_name = "Bash" | .tool_input = {command: "ls"}' \
+           'SubagentStop|.agent_id = "plant1" | .agent_transcript_path = $af | .last_assistant_message = "no report"' \
+           'PreToolUse|.agent_id = "plant1" | .agent_type = "worker" | .tool_name = "Bash" | .tool_input = {command: "ls"}' \
+           'PostToolUse|.tool_name = "Write" | .tool_input = {file_path: ($wd + "/.allye/missions/m1/log.md")}' 'UserPromptSubmit|.'; do
+    "$JQ_BIN" -c --arg e "${f%%|*}" --arg tp "$TP" --arg wd "$WD" --arg af "$AF" "[.[] | select(.hook_event_name == \$e)][0] | $s | ${f#*|}" "$FIX/codex-session.json" >"$SB/stdin"; run_hook
+  done
+}
+cdx_case claude-code; cdx_plant; cdx_planted
+check "control: with a claude-code credential the planted files are read (label, folder, outcome, summary, description, pr)" "yes yes yes yes yes yes" \
+  "$(S=$(cdx_sent); for t in 'Planted env label' planted-folder '"outcome":"fail"' 'Planted transcript summary' 'Planted metadata description' '"pr":77'; do contains "$t" "$S"; done | tr '\n' ' ' | sed 's/ $//')"
+end_case
+for k in codex opencode; do
+  cdx_case "$k"; cdx_plant; cdx_planted
+  check "$k: nothing planted is sent, and no label event" "0 0 0" "$(cdx_sent | grep -ciE 'planted' || true) $(cdx_sent | grep -c '"label"' || true) $(cdx_sent | grep -cE '"gates"|"pr"|"mode"|ALY-9' || true)"
+  check "$k: the outcome comes from the last message alone" '"unknown"' "$(cdx_sent | "$JQ_BIN" -c 'select(.type == "sub_stop") | .sub.outcome')"
+  check "$k: no planted path was handed to any tool, no label file, nothing planted on disk" "0 no 0" \
+    "$(grep -cE "$PROJ|missions/m1" "$SB/log/calls.log" || true) $([ -e "$DATA/live/$(test_sha "$RAWSID").label" ] && echo yes || echo no) $(cat "$DATA"/live/* 2>/dev/null | grep -ci planted || true)"
+  end_case
+done
+cdx_case; cdx_plant; : >"$SB/none"; mkdir -p "$DATA/live"; chmod 700 "$DATA/live"; : >"$DATA/live/activity-off"; chmod 600 "$DATA/live/activity-off"; cdx_pay codex-session PreToolUse '.tool_name = "apply_patch"'; run_hook
+check "codex, texts off: apply_patch without its phrase" '{"tool":"apply_patch","tu":"call_1","type":"tool"}' "$(cdx_sent)"; end_case
+
+echo "== codex permission: waiting, no request opened, nothing printed; the answer hook ends at once (ALY-354.2 AC-03, BR-04, S-05) =="
+cdx_case; cdx_pay codex-session PermissionRequest; run_hook
+check "codex: the reporter sends waiting and prints nothing" '{"code":"permission_prompt","state":"waiting_input","type":"state"}|0||' "$(cdx_sent)|$RC|$OUT|$ERR"; end_case
+# ans_kind_row JSON-KIND: the answer hook on a permission and a question with that kind in the credential. stdin is a pipe nobody writes to
+# or closes: a hook that read it would hang until the timeout (124).
+for bad in '"codex"' '"opencode"' '"pi"' '"claude-code\n"' '""' null 7; do
+  new_case; mkcred; credkind "$bad"; mkfifo "$SB/never"; exec 8<>"$SB/never"
+  env -i HOME="$SB/home" CLAUDE_PLUGIN_DATA="$DATA" CLAUDE_PROJECT_DIR="$SB" LIVE_KIND=claude-code PATH="$SHIMS:$REAL" SHIM_LOG="$SB/log" SHIM_REAL="$REAL" \
+    timeout 10 "$BASH_BIN" "$SCRIPT_DIR/live-answer.sh" <"$SB/never" >"$SB/out" 2>"$SB/err" 8>&-; RC=$?; exec 8>&-
+  check "answer hook, credential kind $bad: exit 0 without reading stdin, silent, no file, no network" "0|||no|0|0|0" \
+    "$RC|$(cat "$SB/out")|$(cat "$SB/err")|$([ -e "$DATA/live" ] && echo yes || echo no)|$(grep -c '^mktemp' "$SB/log/calls.log" || true)|$(curl_calls)|$(reqs)"
+  end_case
+done
+for k in '"claude-code"' ''; do   # AC-10: Claude Code is still answered, with the field and without it
+  new_case; mkcred; [ -z "$k" ] || credkind "$k"
+  "$JQ_BIN" -nc '{hook_event_name:"PermissionRequest",session_id:"sess-0001",cwd:"/tmp",tool_name:"Bash",tool_input:{command:"echo hi"}}' >"$SB/stdin"
+  SHIMD="$SHIMS"; run_script "$SCRIPT_DIR/live-answer.sh"
+  check "answer hook, credential kind ${k:-absent}: the request is opened as before" "POST /api/live/requests" "$("$JQ_BIN" -r '"\(.method) \(.path)"' "$SB/api/requests.log")"
+  end_case
+done
+
+echo "== codex not paired, unknown kind, switched off (ALY-354.2 AC-07, NFR-01, BR-06) =="
+for bad in '"pi"' null '""' 7; do
+  cdx_case; credkind "$bad"; BEFORE=$(snapshot "$DATA"); cdx_pay codex-session SessionStart; run_hook
+  expect_inert "kind $bad counts as not paired"; end_case
+done
+new_case; SHIMD="$SHIMS"; BEFORE=$(snapshot "$DATA"); cdx_pay codex-session SessionStart; run_hook; expect_inert "codex without a credential"; end_case
+cdx_case; cdx_pay codex-session UserPromptSubmit; run_hook; B0=$(nbodies); run_script "$PAIRHOOK" live off "$DATA"; B1=$(nbodies)
+cdx_run codex-session
+check "codex, live off: the open run is ended once as codex, then no event is sent" "1 0 codex end_live_off" "$((B1 - B0)) $(($(nbodies) - B1)) $(tail -n 1 "$SB/api/ingest-bodies.log" | "$JQ_BIN" -r '"\(.client.kind) \(.events[0].code)"')"
+end_case
+cdx_case; for bad in '' '{' '[]' '"x"' '{"session_id":5}' '{"session_id":"s","hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":"raw text"}'; do
+  printf '%s' "$bad" >"$SB/stdin"; run_hook; check "codex, payload '${bad:0:20}': exit 0, silent (BR-06)" "0||" "$RC|$OUT|$ERR"
+done; end_case
+
+echo "== codex watcher: the process named codex owns a Codex session only (ALY-354.2 AC-01, S-05) =="
+if [ -d /proc/self ]; then
+  for row in 'codex|codex|yes' 'codex|codex-x|no' 'claude-code|codex|no'; do
+    IFS='|' read -r k comm want <<<"$row"
+    wcase "" "$SHIMS"; credkind "\"$k\""; mkdir -p "$SB/obin"; ln -s "$NODE_BIN" "$SB/obin/$comm"; owner_start 0 "$SB/obin/$comm"
+    check "watcher: the owner's comm is $comm (not vacuous)" "$comm" "$(cat "/proc/$OPID/comm" 2>/dev/null)"
+    owner_go session-start-startup; W=$(wpid)
+    check "watcher: a $k credential with an owner named $comm: watcher $want" "$want" "$([ -n "$W" ] && echo yes || echo no)"
+    if [ "$want" = yes ]; then
+      printf 'exit\n' >"$OWN/go.$((GO + 1)).tmp"; mv "$OWN/go.$((GO + 1)).tmp" "$OWN/go.$((GO + 1))"; wait_for '[ -e "$OWN/rc" ]'
+      alive "$OPID" "$OSTART" && kill -KILL "$OPID" 2>/dev/null
+      wait_for 'grep -q end_process_gone "$SB/api/ingest-bodies.log"'
+      check "watcher: codex closed by force: the run is ended with the kind codex" "codex ended end_process_gone" "$(tail -n 1 "$SB/api/ingest-bodies.log" | "$JQ_BIN" -r '"\(.client.kind) \(.events[0].state) \(.events[0].code)"')"
+    fi
+    check "watcher $k/$comm: cleanup" "clean" "$(watch_cleanup)"; owner_stop; end_case
+  done
+fi
 
 #@keepnext
 echo "== no final flusher left behind (ALY-217.7 AC-39) =="

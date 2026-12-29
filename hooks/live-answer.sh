@@ -78,7 +78,7 @@ case "${LIVE_ANSWER_BUDGET_S:-}" in
 esac
 
 T=""; CPID=""; SPID=""; RID=""; PENDING=0; API=""; DBGF=""; CFP=""; HC=""; CRC=0
-LIVE_TOKEN=""; LIVE_API=""
+LIVE_TOKEN=""; LIVE_API=""; LIVE_KIND=""
 
 private_file_ok() {  # absent, or a regular file (no symlink) of the user with mode 0600
   { [ ! -e "$1" ] && [ ! -L "$1" ]; } && return 0
@@ -922,6 +922,7 @@ main() {
   have_sha || return 0
   UID_NOW=$(id -u 2>/dev/null) || return 0
   load_live_credential "$DIR" || return 0
+  [ "${LIVE_KIND:-}" = claude-code ] || return 0   # ALY-354 (BR-04): only Claude Code is answered; before stdin, any file and the network
   API="$LIVE_API"
   case "$API" in http://*) PROTO=(--proto '=http') ;; *) PROTO=(--proto '=https') ;; esac
 

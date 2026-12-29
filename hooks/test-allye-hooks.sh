@@ -203,7 +203,7 @@ CRED="$DATA/hook-credential.json"
 TOKEN=$(cat "$SB/api/last-token")
 check "credential file is mode 0600" "yes" "$(has_mode "$CRED" 0600)"
 check "data directory is mode 0700" "yes" "$(has_mode "$DATA" 0700)"
-check "credential holds exactly the BR-02 fields" "absoluteExpiresAt,apiUrl,deviceName,email,pairedAt,tenantName,token" "$("$JQ_BIN" -r 'keys | join(",")' "$CRED")"
+check "credential holds exactly the BR-02 fields" "absoluteExpiresAt,apiUrl,clientKind,deviceName,email,pairedAt,tenantName,token" "$("$JQ_BIN" -r 'keys | join(",")' "$CRED")"
 check "credential stores the token" "$TOKEN" "$("$JQ_BIN" -r '.token' "$CRED")"
 check "credential stores the API URL used" "$API" "$("$JQ_BIN" -r '.apiUrl' "$CRED")"
 check "credential stores pairedAt as a timestamp" "yes" "$("$JQ_BIN" -r '.pairedAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")' "$CRED" | sed 's/true/yes/')"
@@ -807,6 +807,119 @@ for f in lock_is_stale lock_take lock_drop proc_start pidlock_rec pidlock_stale;
   check "$f: body identical to live-report.sh" "$(fnb "$LIVE" "$f")" "$(fnb "$HOOK" "$f")"
   check "$f: defined in allye-hooks.sh" "yes" "$([ -n "$(fnb "$HOOK" "$f")" ] && echo yes || echo no)"
 done
+
+#@group s12 1
+echo "== client kind (ALY-354.1 AC-05, AC-06, AC-10, BR-05, D-01) =="
+# pair_kind KIND: begin with a kind + the stand-in for the MCP tool; sets CH, DEV, CODE, PF.
+pair_kind() {
+  run_script begin "$DATA" "$1"
+  CH=$(printf '%s\n' "$OUT" | sed -n 's/^challenge: //p'); DEV=$(printf '%s\n' "$OUT" | sed -n 's/^deviceName: //p')
+  CODE=$("$CURL_BIN" -s -X POST -H 'Content-Type: application/json' -d "{\"challenge\":\"$CH\",\"deviceName\":\"$DEV\",\"clientKind\":\"$1\"}" "$API/api/hook-pairings" | "$JQ_BIN" -r '.data.pairingCode')
+  PF="$DATA/pairing-${CH:0:16}.json"
+}
+edit_json() { "$JQ_BIN" "$2" "$1" >"$SB/edited" && cat "$SB/edited" >"$1"; }   # FILE FILTER: in place, the mode stays
+for k in codex opencode claude-code; do
+  new_case; pair_kind "$k"
+  check "begin $k: exit 0, prints the kind once, in four lines" "0 clientKind: $k 4" "$RC $(printf '%s\n' "$OUT" | grep '^clientKind') $(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
+  check "begin $k: the pairing file holds the kind, mode 0600" "$k yes" "$("$JQ_BIN" -r '.clientKind' "$PF") $(has_mode "$PF" 0600)"
+  run_script finish "$DATA" "$CH" "$CODE"
+  check "finish $k: device, account and organization printed" "0 Paired $DEV as dev@example.test in Acme Org; pair again before 2026-04-01" "$RC $OUT"
+  check "finish $k: the credential holds the kind, mode 0600" "$k yes" "$("$JQ_BIN" -r '.clientKind' "$DATA/hook-credential.json") $(has_mode "$DATA/hook-credential.json" 0600)"
+  end_case
+done
+new_case; run_script begin "$DATA" codex
+check "begin codex: the next step names client_kind codex, confirmation and cancel, and forbids a call without the kind" "yes yes yes yes" \
+  "$(contains 'client_kind codex' "$OUT") $(contains 'never call it without client_kind' "$OUT") $(contains 'user has confirmed the account and the organization' "$OUT") $(contains 'run cancel' "$OUT")"
+run_script begin "$DATA"
+check "begin without a kind stays claude-code, with the text of before" "clientKind: claude-code Next: call the Allye MCP tool hooks with action hooks_pair_start and these three values, then run finish with the challenge and the returned pairingCode." "$(printf '%s\n' "$OUT" | sed -n 3p) $(printf '%s\n' "$OUT" | sed -n 4p)"
+end_case
+new_case
+for bad in pi omp "" Codex "codex " $'codex\n' 'codex","x":"y'; do
+  run_script begin "$DATA" "$bad"
+  check "begin refuses the kind $(printf '%q' "$bad") and writes nothing" "yes no" "$([ "$RC" -ne 0 ] && echo yes || echo no) $([ -e "$DATA" ] && echo yes || echo no)"
+done
+run_script begin "$DATA" codex extra; check "begin with a third argument prints usage" "2" "$RC"
+RUN_ENV+=("ALLYE_CLIENT_KIND=codex" "LIVE_KIND=codex" "CLIENT_KIND=codex" "KIND=codex")
+run_script begin "$DATA"; check "the environment never sets the kind" "yes" "$(contains 'clientKind: claude-code' "$OUT")"
+end_case
+
+# finish: a present but unusable kind is refused before any request; an absent one (a file of before) is claude-code
+for bad in '"pi"' '"Codex"' '"codex\n"' '""' null 7 true '["codex"]' '{"a":1}'; do
+  new_case; pair_kind claude-code; run_script finish "$DATA" "$CH" "$CODE"; CRED_BEFORE=$(cat "$DATA/hook-credential.json")
+  pair_kind codex; edit_json "$PF" ".clientKind = $bad"; : >"$SB/log/calls.log"
+  run_script finish "$DATA" "$CH" "$CODE"
+  check "finish, pairing file kind $bad: refused, no curl, earlier credential unchanged" "yes 0 yes" "$([ "$RC" -ne 0 ] && echo yes || echo no) $(grep -c '^curl' "$SB/log/calls.log" || true) $([ "$CRED_BEFORE" = "$(cat "$DATA/hook-credential.json")" ] && echo yes || echo no)"
+  end_case
+done
+new_case; pair_kind claude-code; edit_json "$PF" 'del(.clientKind)'
+run_script finish "$DATA" "$CH" "$CODE"
+check "finish, a pairing file without a kind: claude-code" "0 claude-code" "$RC $("$JQ_BIN" -r '.clientKind' "$DATA/hook-credential.json")"
+end_case
+
+# a kind in the exchange answer is compared
+for row in 'codex|"codex"|0' 'codex|"claude-code"|1' 'codex|null|1' 'claude-code|"codex"|1' 'claude-code|"claude-code"|0'; do
+  IFS='|' read -r k answer want <<<"$row"
+  new_case; pair_kind "$k"; printf '%s' "$answer" >"$SB/api/exchange-kind"
+  run_script finish "$DATA" "$CH" "$CODE"
+  check "exchange answers the kind $answer to a $k pairing: exit $want, credential only on a match" "$want $([ "$want" = 0 ] && echo yes || echo no)" "$RC $([ -e "$DATA/hook-credential.json" ] && echo yes || echo no)"
+  end_case
+done
+
+# messages name the pairing command of the kind
+new_case; pair_kind codex; api_mode err 400 HOOK_PAIRING_INVALID; run_script finish "$DATA" "$CH" "$CODE"
+check "codex, invalid code: names the skill, not the command" "yes no" "$(contains 'the skill allye-hooks with pair' "$ERR") $(contains '/allye:hooks' "$ERR")"
+run_script finish "$DATA" "$CH" "$CODE"
+check "no pairing file, kind unknown: names both ways" "yes yes" "$(contains '/allye:hooks pair' "$ERR") $(contains 'the skill allye-hooks with pair' "$ERR")"
+pair_kind codex; edit_json "$PF" '.verifier = "x"'; run_script finish "$DATA" "$CH" "$CODE"
+check "codex, damaged pairing file: names the skill, not the command" "yes yes no" "$(contains 'damaged' "$ERR") $(contains 'the skill allye-hooks with pair' "$ERR") $(contains '/allye:hooks' "$ERR")"
+end_case
+
+echo "== cancel (ALY-354.1 AC-05) =="
+new_case; pair_kind codex; run_script finish "$DATA" "$CH" "$CODE"; CRED_BEFORE=$(cat "$DATA/hook-credential.json")
+pair_kind codex; PF1="$PF"; CH1="$CH"; CODE1="$CODE"; VERIFIER=$("$JQ_BIN" -r .verifier "$PF1"); pair_kind codex
+: >"$SB/log/calls.log"
+run_script cancel "$DATA" "$CH1"
+check "cancel: exit 0, only this pairing file is gone, the credential is unchanged, no network" "0 no yes yes 0" \
+  "$RC $([ -e "$PF1" ] && echo yes || echo no) $([ -f "$PF" ] && echo yes || echo no) $([ "$CRED_BEFORE" = "$(cat "$DATA/hook-credential.json")" ] && echo yes || echo no) $(grep -c '^curl' "$SB/log/calls.log" || true)"
+absent "cancel: the verifier is in no output, argv or environment" "$VERIFIER" $(LOGS)
+EX_BEFORE=$(exchange_count); run_script finish "$DATA" "$CH1" "$CODE1"
+check "after cancel the code cannot be exchanged" "yes $EX_BEFORE" "$([ "$RC" -ne 0 ] && echo yes || echo no) $(exchange_count)"
+run_script cancel "$DATA" "$CH1"; check "cancel twice: exit 0, nothing to cancel" "0 yes" "$RC $(contains 'Nothing to cancel' "$OUT")"
+# the file name holds only 16 hex: another challenge with the same start is not this pairing
+OTHER="${CH:0:16}$(printf '0%.0s' $(seq 1 48))"; run_script cancel "$DATA" "$OTHER"
+check "cancel with another challenge of the same first 16 hex deletes nothing" "yes yes" "$([ "$RC" -ne 0 ] && echo yes || echo no) $([ -f "$PF" ] && echo yes || echo no)"
+for bad in "" short "${CH:0:63}" "${CH}0" "../${CH:0:61}" "*" "${CH}"$'\n'; do
+  run_script cancel "$DATA" "$bad"; check "cancel refuses the challenge $(printf '%q' "$bad")" "yes yes" "$([ "$RC" -ne 0 ] && echo yes || echo no) $([ -f "$PF" ] && echo yes || echo no)"
+done
+mv "$PF" "$SB/kept"; ln -s "$SB/kept" "$PF"; run_script cancel "$DATA" "$CH"
+check "cancel does not follow a symlink" "yes yes" "$([ "$RC" -ne 0 ] && echo yes || echo no) $([ -f "$SB/kept" ] && echo yes || echo no)"
+run_script cancel "$DATA"; check "cancel without a challenge exits 2" "2" "$RC"
+run_script cancel "relative" "$CH"; check "cancel refuses a relative directory" "yes" "$([ "$RC" -ne 0 ] && echo yes || echo no)"
+run_script cancel "$SB/never" "$CH"; check "cancel creates no directory" "0 no" "$RC $([ -e "$SB/never" ] && echo yes || echo no)"
+end_case
+
+echo "== live with the kind of the credential (ALY-354.1 AC-06, AC-07, AC-10, BR-05) =="
+for row in 'codex|"codex"' 'opencode|"opencode"' 'claude-code|"claude-code"' 'claude-code|'; do
+  IFS='|' read -r k v <<<"$row"
+  new_case; mkcred; [ -z "$v" ] || edit_json "$DATA/hook-credential.json" ".clientKind = $v"
+  mkdir -m 700 "$DATA/live"; printf 'working' >"$(LV "$(sha_of S1).state")"; chmod 600 "$(LV "$(sha_of S1).state")"
+  run_script live off "$DATA"
+  check "live off, credential kind ${v:-absent}: the end is sent once as $k" "0 1 $k end_live_off" "$RC $(nbodies) $("$JQ_BIN" -r '"\(.client.kind) \(.events[0].code)"' "$SB/api/ingest-bodies.log")"
+  end_case
+done
+for bad in '"pi"' '"codex\n"' null 1; do
+  new_case; mkcred; edit_json "$DATA/hook-credential.json" ".clientKind = $bad"
+  mkdir -m 700 "$DATA/live"; printf 'working' >"$(LV "$(sha_of S1).state")"; chmod 600 "$(LV "$(sha_of S1).state")"
+  run_script live off "$DATA"
+  check "live off, credential kind $bad: not paired, nothing sent, no flag" "0 yes 0 no" "$RC $(contains 'not paired' "$OUT") $(curl_n) $([ -e "$(LV off)" ] && echo yes || echo no)"
+  end_case
+done
+# AC-06: two tools, two data folders; ending one leaves the other as it was
+new_case; D1="$DATA"; mkcred; DATA="$SB/codexdata"; mkcred; D2="$DATA"; edit_json "$D2/hook-credential.json" '.clientKind = "codex"'
+SUM1=$(cksum <"$D1/hook-credential.json"); run_script live off "$D2"; run_script unpair "$D2"
+check "Codex switched off and unpaired: its credential is gone, the one of Claude Code is unchanged and on" "no yes yes" \
+  "$([ -e "$D2/hook-credential.json" ] && echo yes || echo no) $([ "$SUM1" = "$(cksum <"$D1/hook-credential.json")" ] && echo yes || echo no) $(run_script live status "$D1"; contains 'Live reporting: on' "$OUT")"
+end_case
 
 #@group s11 1
 echo "== commands/hooks.md: live =="

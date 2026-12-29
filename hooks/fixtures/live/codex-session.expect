@@ -1,0 +1,20 @@
+{"type":"state","state":"started"}
+{"type":"state","state":"working"}
+{"type":"tool","tool":"allye:task_start","tu":"call_1","activity":"Start task ALY-354.2"}
+{"type":"bind","bind":{"source":"mcp","task":"ALY-354.2"}}
+{"type":"cmd_end","ok":true,"tu":"call_1"}
+{"type":"tool","tool":"Bash","tu":"call_2","activity":"Run tests"}
+{"type":"state","state":"waiting_input","code":"permission_prompt"}
+{"type":"state","state":"working"}
+{"type":"cmd_end","ok":true,"tu":"call_2"}
+{"type":"tool","tool":"apply_patch","tu":"call_3","activity":"Edit files"}
+{"type":"cmd_end","ok":true,"tu":"call_3"}
+{"type":"tool","tool":"spawn_agent","tu":"call_4"}
+{"type":"sub_start","sub":{"id":"019b6a10-7c3e-7d22-8f00-5a5a5a5a5a5a","type":"worker"}}
+{"type":"sub_tool","tool":"Bash","sub":{"id":"019b6a10-7c3e-7d22-8f00-5a5a5a5a5a5a","type":"worker"},"tu":"call_5","activity":"Check git status"}
+{"type":"cmd_end","ok":true,"sub":{"id":"019b6a10-7c3e-7d22-8f00-5a5a5a5a5a5a","type":"worker"},"tu":"call_5"}
+{"type":"sub_stop","sub":{"id":"019b6a10-7c3e-7d22-8f00-5a5a5a5a5a5a","type":"worker","outcome":"pass","task":"ALY-354.2","summary":"The reporter follows Codex sessions","attempt":0,"next":"reviewers","checks":{"ok":3,"run":3}}}
+{"type":"state","state":"idle","code":"turn_ended"}
+{"type":"state","state":"working"}
+{"type":"state","state":"idle","code":"turn_ended"}
+{"type":"state","state":"ended","code":"end_other"}

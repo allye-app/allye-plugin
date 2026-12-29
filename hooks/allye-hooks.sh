@@ -1,8 +1,10 @@
 #!/bin/bash
-# Pairs this Claude Code install with Allye so a SessionStart hook can fetch the user's pinned
-# preferences. Used by /allye:hooks (commands/hooks.md):
-#   allye-hooks.sh begin   <dataDir>                        verifier -> pairing file, prints the challenge
+# Pairs this install of Claude Code (or, ALY-354, of Codex) with Allye so a SessionStart hook can fetch the user's
+# pinned preferences. Used by /allye:hooks (commands/hooks.md) and by the skill allye-hooks of the Codex plugin:
+#   allye-hooks.sh begin   <dataDir> [<clientKind>]         verifier -> pairing file, prints the challenge; the kind is
+#                                                           claude-code (default), codex or opencode
 #   allye-hooks.sh finish  <dataDir> <challenge> <code>     exchanges code + verifier for the credential
+#   allye-hooks.sh cancel  <dataDir> <challenge>            deletes the pairing file of this challenge, nothing else
 #   allye-hooks.sh unpair  <dataDir>                        deletes the local credential and pairing files
 #   allye-hooks.sh live    off|on|status <dataDir>          Live reporter switch (ALY-203): off ends the open runs, sets
 #                                                           the flag and deletes the spools; on clears the flag; status
@@ -28,7 +30,7 @@ trap 'exit 130' INT TERM
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
-  printf '%s\n' "Usage: allye-hooks.sh begin <dataDir> | finish <dataDir> <challenge> <pairingCode> | unpair <dataDir> | live off|on|status <dataDir> | live activity off|on|status <dataDir>" >&2
+  printf '%s\n' "Usage: allye-hooks.sh begin <dataDir> [claude-code|codex|opencode] | finish <dataDir> <challenge> <pairingCode> | cancel <dataDir> <challenge> | unpair <dataDir> | live off|on|status <dataDir> | live activity off|on|status <dataDir>" >&2
   exit 2
 }
 
@@ -108,11 +110,39 @@ new_tmp() {  # $1 = directory, $2 = name stem; sets NEW_TMP (no subshell: the tr
 # Text from a file or the API made printable: control and format characters removed.
 CLEAN_FILTER='gsub("[\\p{C}\\p{Zl}\\p{Zp}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{202F}\\x{205F}\\x{3000}]"; "") | .[0:128]'
 
+# ─── client kind (ALY-354.1, BR-05, D-01) ───
+# The kind is an argument of begin, stays in the pairing file and is copied to the credential; it never comes from the environment.
+valid_kind() { case "$1" in claude-code|codex|opencode) return 0 ;; *) return 1 ;; esac; }
+# kind_of FILE: prints the kind of a pairing file; only an absent field (a file of an older version) is claude-code. Prints nothing
+# for a value outside the list or a file that is not one JSON object.
+kind_of() {
+  local k
+  k=$(jq -r 'objects | if has("clientKind") then (.clientKind | select(. == "claude-code" or . == "codex" or . == "opencode")) else "claude-code" end' "$1" 2>/dev/null) || k=""
+  valid_kind "$k" && printf '%s' "$k"
+}
+# start_again KIND, run_again KIND: how the user pairs again in the tool of that kind; without a known kind both ways are named.
+start_again() {
+  case "$1" in
+    claude-code) printf 'Start again with /allye:hooks pair.' ;;
+    codex) printf 'Start again: call the skill allye-hooks with pair.' ;;
+    opencode) printf 'Start the pairing of this tool again.' ;;
+    *) printf 'Start again with /allye:hooks pair. In Codex, call the skill allye-hooks with pair instead.' ;;
+  esac
+}
+run_again() {
+  case "$1" in
+    claude-code) printf 'run /allye:hooks pair again.' ;;
+    codex) printf 'call the skill allye-hooks with pair again.' ;;
+    *) printf 'pair this tool again.' ;;
+  esac
+}
+
 # ─── begin ──────────────────────────────────────────────────────────────────
 
 cmd_begin() {
-  [ "$#" -eq 1 ] || usage
-  local dir="$1" verifier challenge device pf tmp
+  [ "$#" -eq 1 ] || [ "$#" -eq 2 ] || usage
+  local dir="$1" kind="${2-claude-code}" verifier challenge device pf tmp
+  valid_kind "$kind" || fail "The client kind must be claude-code, codex or opencode; nothing was written."
   valid_api_url "${ALLYE_API_URL:-$DEFAULT_API_URL}" || fail "$API_URL_MSG"
   valid_dir_arg "$dir" || fail "The data directory must be an absolute path (got an empty, relative or unexpanded value)."
   have_sha || fail "Install coreutils (sha256sum) or perl (shasum) to pair."
@@ -127,15 +157,19 @@ cmd_begin() {
   pf="$dir/pairing-${challenge:0:16}.json"
   [ ! -e "$pf" ] || fail "A pairing with this challenge already exists; run begin again."
   new_tmp "$dir" pairing; tmp="$NEW_TMP"
-  # Hex and a sanitized device name only: printf builtin, so the verifier is never in argv.
-  printf '{"verifier":"%s","challenge":"%s","deviceName":"%s"}\n' "$verifier" "$challenge" "$device" >"$tmp" ||
+  # Hex, a sanitized device name and a word of a fixed list only: printf builtin, so the verifier is never in argv.
+  printf '{"verifier":"%s","challenge":"%s","deviceName":"%s","clientKind":"%s"}\n' "$verifier" "$challenge" "$device" "$kind" >"$tmp" ||
     fail "Could not write the pairing file."
   mv -f "$tmp" "$pf" || fail "Could not write the pairing file."
 
   printf 'challenge: %s\n' "$challenge"
   printf 'deviceName: %s\n' "$device"
-  printf 'clientKind: claude-code\n'
-  printf 'Next: call the Allye MCP tool hooks with action hooks_pair_start and these three values, then run finish with the challenge and the returned pairingCode.\n'
+  printf 'clientKind: %s\n' "$kind"
+  if [ "$kind" = claude-code ]; then
+    printf 'Next: call the Allye MCP tool hooks with action hooks_pair_start and these three values, then run finish with the challenge and the returned pairingCode.\n'
+  else
+    printf 'Next: call the Allye MCP tool hooks with action hooks_pair_start, this challenge, this deviceName and client_kind %s; stop if it refuses client_kind or answers with another kind, and never call it without client_kind. Once the user has confirmed the account and the organization, run finish with the challenge and the returned pairingCode; without a clear yes, run cancel with the challenge.\n' "$kind"
+  fi
 }
 
 # ─── finish ─────────────────────────────────────────────────────────────────
@@ -151,7 +185,7 @@ RETRY_MSG="Could not finish pairing; run the finish step again within 5 minutes,
 cmd_finish() {
   [ "$#" -eq 3 ] || usage
   local dir="$1" challenge="$2" code="$3" base pf body tmpcred
-  local device verifier status crc errcode dataline prev="" date
+  local device verifier status crc errcode dataline prev="" date kind
   [[ "$code" =~ ^alyp_[0-9a-f]{32}$ ]] || fail "The pairing code is malformed; nothing was sent."
   [[ "$challenge" =~ ^[0-9a-f]{64}$ ]] || fail "The challenge is malformed; nothing was sent."
   valid_dir_arg "$dir" || fail "The data directory must be an absolute path (got an empty, relative or unexpanded value)."
@@ -165,15 +199,17 @@ cmd_finish() {
 
   secure_dir "$dir" create
   pf="$dir/pairing-${challenge:0:16}.json"
-  if ! safe_file "$pf"; then fail "No pairing in progress for this challenge. Start again with /allye:hooks pair."; fi
+  if ! safe_file "$pf"; then fail "No pairing in progress for this challenge. $(start_again "")"; fi
+  kind=$(kind_of "$pf") || kind=""
+  [ -n "$kind" ] || fail "The pairing file is damaged. $(start_again "")"
   jq -e --arg c "$challenge" '
     type == "object" and (.challenge == $c)
     and (.verifier | type == "string" and test("\\A[0-9a-f]{64}\\z"))
     and (.deviceName | type == "string" and test("\\A[A-Za-z0-9 ._-]{1,64}\\z"))' "$pf" >/dev/null 2>&1 ||
-    fail "The pairing file is damaged. Start again with /allye:hooks pair."
+    fail "The pairing file is damaged. $(start_again "$kind")"
   verifier=$(jq -r '.verifier' "$pf")
   [ "$(printf '%s' "$verifier" | sha_hex)" = "$challenge" ] ||
-    fail "The pairing file does not match its challenge. Start again with /allye:hooks pair."
+    fail "The pairing file does not match its challenge. $(start_again "$kind")"
   verifier=""
   device=$(jq -r '.deviceName' "$pf")
 
@@ -206,8 +242,10 @@ cmd_finish() {
 
   case "$status" in
     201)
-      if jq -e '
+      # An answer that names a kind must name the kind of this pairing (an API that sends none is accepted).
+      if jq -e --arg kind "$kind" '
         (.data | type == "object")
+        and (if (.data | has("clientKind")) then .data.clientKind == $kind else true end)
         and (.data.token | type == "string" and test("\\Aalyh_[A-Za-z0-9_-]{43}\\z"))
         and (.data.email | type == "string" and length > 0 and length <= 320)
         and (.data.tenantName | type == "string" and length > 0 and length <= 200)
@@ -216,12 +254,13 @@ cmd_finish() {
         "$body" >/dev/null 2>&1; then
         new_tmp "$dir" credential quiet || bad_response "$pf" "$device"
         tmpcred="$NEW_TMP"
-        jq --arg apiUrl "$base" "{
+        jq --arg apiUrl "$base" --arg kind "$kind" "{
             token: .data.token,
             email: (.data.email | $CLEAN_FILTER),
             tenantName: (.data.tenantName | $CLEAN_FILTER),
             deviceName: .data.deviceName,
             apiUrl: \$apiUrl,
+            clientKind: \$kind,
             absoluteExpiresAt: .data.absoluteExpiresAt,
             pairedAt: (now | todate)}" "$body" >"$tmpcred" 2>/dev/null || bad_response "$pf" "$device"
         mv -f "$tmpcred" "$dir/$CRED_NAME" || bad_response "$pf" "$device"
@@ -240,7 +279,7 @@ cmd_finish() {
       ;;
     400)
       rm -f "$pf"
-      fail "The pairing code is invalid or expired; run /allye:hooks pair again."
+      fail "The pairing code is invalid or expired; $(run_again "$kind")"
       ;;
     401)
       errcode=$(jq -r '.error.message.code // empty' "$body" 2>/dev/null)
@@ -258,6 +297,26 @@ cmd_finish() {
       fail "$RETRY_MSG"
       ;;
   esac
+}
+
+# ─── cancel (ALY-354.1, AC-05) ──────────────────────────────────────────────
+
+# After a no: the verifier goes, so the code can never be exchanged. Only the pairing file of this whole challenge is deleted (the file
+# name holds just its first 16 characters); the credential and any other pairing stay. No network call.
+cmd_cancel() {
+  [ "$#" -eq 2 ] || usage
+  local dir="$1" challenge="$2" pf text=""
+  [[ "$challenge" =~ ^[0-9a-f]{64}$ ]] || fail "The challenge is malformed; nothing was deleted."
+  valid_dir_arg "$dir" || fail "The data directory must be an absolute path (got an empty, relative or unexpanded value)."
+  pf="$dir/pairing-${challenge:0:16}.json"
+  if ! secure_dir "$dir" nocreate || { [ ! -e "$pf" ] && [ ! -L "$pf" ]; }; then
+    printf 'Nothing to cancel: no pairing in progress for this challenge.\n'
+    return 0
+  fi
+  safe_file "$pf" && { IFS= read -r text <"$pf"; } 2>/dev/null
+  case "$text" in *"\"challenge\":\"$challenge\""*) text="" ;; *) fail "The pairing file is not the one of this challenge; nothing was deleted." ;; esac
+  rm -f "$pf" || fail "Could not delete the pairing file."
+  printf 'Pairing cancelled: no credential was created, and an earlier one is unchanged.\n'
 }
 
 # ─── unpair ─────────────────────────────────────────────────────────────────
@@ -406,7 +465,7 @@ cmd_live() {
   # shellcheck source=lib/credential.sh
   . "${src%/*}/lib/credential.sh" 2>/dev/null || fail "The reporter's credential helper is missing."
   if ! load_live_credential "$dir"; then
-    printf 'Live reporting is not available: this install is not paired with Allye (run /allye:hooks pair).\n'
+    printf 'Live reporting is not available: this install is not paired with Allye (run /allye:hooks pair; in Codex, call the skill allye-hooks with pair).\n'
     return 0
   fi
   live="${dir:?}/live"
@@ -487,8 +546,8 @@ cmd_live() {
           new=$((prev + 1)); [ "$new" -ge "$ms" ] || new="$ms"
           new_tmp "$live" seq; printf '%s' "$new" >"$NEW_TMP" && mv -f "$NEW_TMP" "$seqf"
           new_tmp "$live" offbody; body="$NEW_TMP"
-          jq -nc --arg h "$h" --argjson s "$new" --arg at "$at" \
-            '{client: {kind: "claude-code"}, session: {hash: $h}, events: [{seq: $s, at: $at, type: "state", state: "ended", code: "end_live_off"}]}' >"$body" || send=0
+          jq -nc --arg h "$h" --argjson s "$new" --arg at "$at" --arg kind "$LIVE_KIND" \
+            '{client: {kind: $kind}, session: {hash: $h}, events: [{seq: $s, at: $at, type: "state", state: "ended", code: "end_live_off"}]}' >"$body" || send=0
           # The state is set to ended before the request is made, and a failed end is not retried: Allye ends the
           # run by itself after a period of silence (the reporter is off, so nothing else will resend it).
           if [ "$send" = 1 ]; then
@@ -558,6 +617,7 @@ shift
 case "$sub" in
   begin) cmd_begin "$@" ;;
   finish) cmd_finish "$@" ;;
+  cancel) cmd_cancel "$@" ;;
   unpair) cmd_unpair "$@" ;;
   live) cmd_live "$@" ;;
   *) usage ;;
