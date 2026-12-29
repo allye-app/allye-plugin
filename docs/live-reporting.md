@@ -1,6 +1,6 @@
 # Live session reporting
 
-Part of the [Allye plugin](../README.md). Everything here is about Claude Code, except the part [Codex](#codex), which says what is different there.
+Part of the [Allye plugin](../README.md). Everything here is about Claude Code, except the parts [Codex](#codex) and [OpenCode](#opencode), which say what is different there.
 
 When this install is paired (see "Pinned preferences" in the [README](../README.md)), the plugin also tells Allye what your Claude Code sessions are doing, so a run shows up live next to its spec: the session state, which tool is in use, which subagents run and how they ended. It sends labels and keys, plus short agent-written texts, each at most 140 characters (60 for the session label) and cleaned on your machine (the dispatch description of a subagent, an activity phrase for each tool call, the `summary:` line of a crew report and the session label; see "Agent texts"), never your prompts, commands or files. It is sent by asynchronous hooks that never block or print anything (the one blocking hook, the answer hook of "Answering from Allye", is separate), and it does nothing when the install is not paired. It needs `curl`, `jq` and a SHA-256 tool (`sha256sum` or `shasum`).
 
@@ -91,13 +91,63 @@ The Codex plugin `allye-live` (`packages/allye-codex`, Codex 0.180.0 or newer) r
 
 **Less than in Claude Code.** No hash of a tool call, because nothing is answered from Allye; no session title and no folder name (no `label` event, also not from `ALLYE_SESSION_LABEL`); no `gates`, pull request number or Bridge mode. No transcript, metadata file or mission log is read. A file edit (`apply_patch`) is always the phrase "Edit files": the patch is not read, so no file name leaves. Shell calls carry no description in Codex, so their phrase comes only from the "Bash classifier". What never leaves is the same as in "What never leaves your machine", patches included.
 
-**No answers.** The plugin has no answer hook, and `hooks/live-answer.sh` ends at once for any credential that is not of the kind `claude-code`. While a hook waits, the Codex terminal would be blocked.
+**No answers.** The plugin has no answer hook, and `hooks/live-answer.sh` ends at once for a Codex credential. While a hook waits, the Codex terminal would be blocked.
 
 **Known gaps.** Web search is not reported. A question that Codex asks without a permission shows as working. The review gates and the Bridge mode are not read, because Codex edits files through patches. Codex ends a session that is idle for 30 minutes and open nowhere: it shows as ended, and a later message opens it again. In the IDE extension and in cloud tasks Codex runs no plugin hooks.
 
 **Closed by force.** The watcher of "Closed sessions" also takes a process named exactly `codex` as the owner, only for a Codex credential.
 
 **Commands.** The skill of the plugin takes the place of `/allye:hooks`: `$allye-live:allye-hooks pair`, `unpair`, `live off|on|status` and `live activity off|on|status`. The data folder is `~/.codex/plugins/data/allye-live-allye-marketplace` (under `CODEX_HOME`, if that is set). `live off` ends the open runs once and stops reporting; the pinned preferences still load until `unpair`. One tool switched off or unpaired changes nothing for the other. Install and remove: [install-codex.md](install-codex.md#live-optional).
+
+## OpenCode
+
+In OpenCode 2 (2.6.7 or newer) Live is part of the `allye-opencode` plugin; OpenCode 1 has none. An adapter in the plugin turns what happens in OpenCode into the payloads of the same reporter, `hooks/live-report.sh`, which the package ships as a copy. Only the user pairs, by typing `/allye-hooks pair`; without a pairing no script is started for a session and nothing is sent or loaded. What a real run showed and did not show has [its own page](spikes/live-opencode.md).
+
+| In OpenCode | Sends |
+|---|---|
+| first work of a session | `state` `started`; `bind` from `ALLYE_SPEC` / `ALLYE_TASK` or from the branch name |
+| a turn starts | `state` `working` |
+| `/bridge <mode> [KEY]` | a `bind` with the mode and the key |
+| a tool call starts, ends | `tool`, or `sub_tool` inside a helper, with the call id and an activity phrase; `bind` from an Allye call; `cmd_end` without a hash of the call |
+| a permission or a question opens | `state` `waiting_input` |
+| the last open one is closed | `state` `working` or `idle`, then what was held back |
+| a helper starts, ends | `sub_start`; `sub_stop` with the outcome and the lines of "Crew report lines" |
+| a turn succeeds or is interrupted | `state` `idle` |
+| a turn fails | `state` `error` |
+| a session is archived or deleted | `state` `ended` |
+| the session gets or changes its title | `label`, without a folder name |
+
+While a permission or question of a session or of its helpers is open, the run shows as waiting: "working", "idle", helper results and the main session's tool lines are held back and sent in order afterwards. Helper starts, helpers' tool lines, errors and the end of a session go at once. A session with a parent is a helper of that parent, not a run of its own.
+
+**What the adapter hands over** is a closed list: the event, the session id (hashed before it is sent), tool name and call id, the one field of a tool call that a phrase needs, the helper's type and its report lines, the session title and the folder (used on this computer only). Prompts, answers, reasoning, results, file contents and form texts are dropped before that. Only OpenCode's built-in tools keep their name; calls of the Allye connection count as Allye calls, and every other tool of a plugin or a connection is handed over without its name and input. The scripts start with a closed environment, so nothing of the user's `CLAUDE_*`, `CURL_*` or other settings is read. What never leaves is the same as in "What never leaves your machine". There is no transcript, metadata file or mission log to read, so no gates, pull request number or Bridge mode from the journal.
+
+**Pinned preferences** are read once for each new or compacted session, with its first request, and added to every request of that session, marked as data. That request waits at most 5 seconds; when the read takes longer, the session goes on without them until its next compaction. A helper gets none.
+
+**Commands.** `/allye-hooks pair`, `unpair`, `live off|on|status` and `live activity off|on|status`. The credential and the local files are in `~/.local/share/allye/opencode` (under `XDG_DATA_HOME`, if that is set). `live off` stops reporting and answering; the pinned preferences still load until `unpair`. OpenCode 2 keeps a background service, so closing the terminal ends no session. The watcher of "Closed sessions" takes a process named `opencode` or `opencode.exe` as the owner, only for an OpenCode credential.
+
+### Answering from Allye in OpenCode
+
+A permission or a question that is still open after 1 second is offered in Allye for 100 seconds. OpenCode's own screen stays usable, and the first answer counts. The plugin replies to the open request only with an answer that names an offered choice while OpenCode still has the same request open; on any doubt it does nothing and OpenCode goes on asking. `hooks/live-answer.sh` opens, waits, checks and cleans. It confirms to Allye that an answer was delivered only after OpenCode took it.
+
+**What leaves** for a request: the hash of the session at the top, the kind, a hash of OpenCode's own random id of the request (not of the call), the risk, a tool name, the activity phrase and the option ids with their fixed labels; for a question its cleaned header, question, option labels and descriptions. Never the command, path, address, diff, the message of a policy or the patterns that "always" would save. With texts off (`live activity off` or Detailed Live off) no request is opened.
+
+| In Allye | What it does | Offered |
+|---|---|---|
+| Yes | allows this one request | always |
+| Yes, always allow | OpenCode saves the rule for this project, for all its sessions and helpers, also after a restart, until you remove it; waiting requests that the rule allows are released too. A "deny" rule still wins | only when OpenCode offers it, for web search, one skill or one helper type |
+| No | refuses this request and every other one asked in the same step. Without a text the turn ends; with a text the agent reads it and goes on | always |
+
+"Always" is never offered for a shell command, for reading, editing or searching files, for a folder outside the project, for an MCP tool, for a request that a policy wants asked every time, or in a folder without an OpenCode project of its own. The plugin would also offer it for one website of the web reader, but **on OpenCode 2.6.7 it is not offered for websites**, because of the form in which that version saves them. When OpenCode offers more than Allye does, the request says so.
+
+**Questions.** The options of OpenCode's question tool, one or several, or an own text. Forms of other plugins or of MCP servers, more than 4 questions or 4 options each, and options that read the same after cleaning stay in OpenCode. So do actions the plugin does not know.
+
+**Risk** is high, except reading, searching or editing inside the project and outside protected paths, by the rules above; `opencode.json` and `opencode.jsonc` are protected too. **Every edit made with the patch tool is asked at high risk**, also inside the project, because the call names no single file. A high risk means that Allye asks for a recent sign-in before an allow.
+
+**The wait ends** when the request is answered or gone in OpenCode, after 100 seconds, or with `live off`, `live activity off` or `unpair`. None of these settles anything in OpenCode. A request that Allye ended because the run changed there is offered once more, never a third time. Allye's limits count for the person, across all tools.
+
+**Limits seen.** Opening a request has 2 seconds. On a slow connection it is missed: no control appears in Allye, no message is shown, further requests are not offered for a minute, and OpenCode goes on asking by itself. A state that could not be sent goes out only with the next event.
+
+**Not observed in a real OpenCode:** answering and loading the preferences with the time limits as built; "No", "Yes, always allow", a typed answer and several questions from Allye; two helpers asking at once; the notice of a forced end of an OpenCode installed with npm, which is only tested.
 
 ## Self-reported, informational
 

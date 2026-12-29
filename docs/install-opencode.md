@@ -247,7 +247,7 @@ Tell the user:
 
 Live shows the user in Allye what their OpenCode sessions are doing, lets them answer permissions and questions from Allye, and loads their pinned preferences in each new or compacted session. It is part of the `allye-opencode` plugin; Steps 1 to 5 work without it. Offer it only when the user asks for it or when the [guided setup](setup-tools.md) sends you here. **Nothing is sent before the user has paired.** Before the user decides, tell them all the facts of "2. Tell and ask in OpenCode" in the [guided setup](setup-tools.md).
 
-Pairing, the Live screen and answering were not observed in a real OpenCode yet, only tested with imitated programs.
+One short real run of OpenCode 2.6.7 showed pairing and the Live screen. Answering from Allye and loading the preferences worked there only with longer time limits than the plugin has; "No", "always" and typed answers from Allye were not observed.
 
 **Do not offer it** in these cases; say why:
 
