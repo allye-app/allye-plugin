@@ -395,6 +395,25 @@ test("AC-14, S-09: a stop reaches only the script, which gets time to cancel; on
   })
 })
 
+test("an answer script that never ends is killed with its group at the total limit", async (t) => {
+  const o = requests()
+  const s = setup(t, { answering: o.answering, limits: { answer: 1000, cancel: 500 } })
+  s.script("live-answer.sh", `trap '' TERM; sleep 60 & echo "$$ $!" >'${s.home}/pids.new'; mv '${s.home}/pids.new' '${s.home}/pids'; wait`)
+  const live = s.start()
+  o.listen(live)
+  o.ask("per_1")
+  await until(() => existsSync(join(s.home, "pids")))
+  const gone = (pid: string) => {
+    try {
+      return /^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"))
+    } catch {
+      return true
+    }
+  }
+  const pids = s.lines("pids")[0].split(" ")
+  await until(() => pids.every(gone), 4000)
+})
+
 test("AC-16, S-07: with any switch off no answer script starts", async (t) => {
   for (const flag of ["off", "disabled", "activity-off", "detailed-off", "none"]) {
     const o = requests()

@@ -55,6 +55,11 @@ test("AC-20, BR-10: the risk may be normal only when resource, call and base nam
     assert.deepEqual(search("glob", "*.ts", input), { name: "Glob", input: {}, high: true }, JSON.stringify(input))
   }
   assert.equal(search("glob", "*/../../x", { pattern: "*/../../x" })!.high, true)
+  for (const pattern of ["{..,src}/*.ts", "src/{a,../..}/x", "{/etc,src}/*", "{{a},/etc}/*", "{a,{b,c}}/x", "x..y/*", "{.,x}./a", "\\.\\./a"]) {
+    assert.equal(search("glob", pattern, { pattern })!.high, true, pattern)
+  }
+  assert.equal(search("glob", "*.{ts,js}", { pattern: "*.{ts,js}" })!.high, false)
+  assert.equal(search("glob", "src/{a,b}/*.{ts,js}", { pattern: "src/{a,b}/*.{ts,js}" })!.high, false)
 })
 
 test("AC-20, D-13: every other action is high, with a name that Allye knows and only what its phrase needs", () => {

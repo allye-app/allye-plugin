@@ -349,7 +349,7 @@ Paste the same sentence. Read the real state, never only the record. Do Step 1, 
 | OMP | `omp plugin uninstall allye-pi` | the user, with the command that `/mcp` offers |
 
 - Code folders, clones, link files and your choice of models stay, unless the user names them.
-- What stays there: folders that a tool keeps by itself, such as the plugin cache of Claude Code the data folder of `allye-live` in Codex or `~/.local/share/allye/opencode` (under `XDG_DATA_HOME`, if that is set), what "always" saved in OpenCode, and copies in `~/.allye/backups`. Say so.
+- What stays there: folders that a tool keeps by itself, such as the plugin cache of Claude Code, the data folder of `allye-live` in Codex or `~/.local/share/allye/opencode` (under `XDG_DATA_HOME`, if that is set), what "always" saved in OpenCode, and copies in `~/.allye/backups`. Say so.
 - The setup folder `<S>` goes last. Name the link files and clones before, for no record lists them later. Node.js: only as in "List and remove" of install-openbot.md, and only when no other `~/.allye/setup/*/allye-setup/record.json` and no OpenBot on this computer needs it. Bridge needs it in every tool.
 
 ## Differences to the shared steps

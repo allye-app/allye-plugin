@@ -84,6 +84,9 @@ const onMachine = (path: string) => /^[^/]+:/.test(path)
 const absolute = (path: unknown, base: string | undefined) =>
   typeof path === "string" && path !== "" && base !== undefined && isAbsolute(base) && !onMachine(path) && !path.startsWith("~") ? resolve(base, path) : undefined
 
+/** A glob that may leave its folder: "..", a backslash, or a brace group with ".", "/" or another group in it. */
+const UNPLACED = /\.\.|\\|\{[^}]*[./{]/
+
 /** What the script needs for the phrase and the risk. Without `known` the risk is high: the path could not be placed. */
 function inputOf(request: Permission, call: Call, base: string | undefined): { input: Input; known: boolean } {
   const given = fields(call.input)
@@ -101,7 +104,7 @@ function inputOf(request: Permission, call: Call, base: string | undefined): { i
       // The resource is the pattern; only the call says where.
       const path = absolute(given.path ?? ".", from)
       if (!path || only === undefined || given.pattern !== only) return { input: {}, known: false }
-      return request.action === "grep" ? { input: { path }, known: true } : { input: { path, pattern: only }, known: !only.split("/").includes("..") }
+      return request.action === "grep" ? { input: { path }, known: true } : { input: { path, pattern: only }, known: !UNPLACED.test(only) }
     }
   }
   return { input: reduced(call)?.input ?? {}, known: false }
