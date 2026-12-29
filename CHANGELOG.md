@@ -1,3 +1,11 @@
+# [4.1.0](https://github.com/allye-app/allye-plugin/compare/v4.0.0...v4.1.0) (2026-12-29)
+
+
+### Features
+
+* **codex:** add the Allye Live plugin for Codex, its setup and guides (ALY-354) ([d5c4eff](https://github.com/allye-app/allye-plugin/commit/d5c4eff8cf4e0baa8be3048d46c9b7ca23b0fbcc))
+* **hooks:** keep the client kind with the credential and report Codex sessions (ALY-354) ([d4febcb](https://github.com/allye-app/allye-plugin/commit/d4febcbbbbc3a22c22040ceb3c4adaf41c4dc7e8))
+
 # [4.0.0](https://github.com/allye-app/allye-plugin/compare/v3.5.0...v4.0.0) (2026-12-29)
 
 
