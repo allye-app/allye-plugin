@@ -38,11 +38,11 @@
     "opencode": {
       "way": "per-agent",
       "effort": "settings",
-      "effortAt": "the agent.bridge-* entries of its settings",
+      "effortAt": "the agent.bridge-* (OpenCode 1) or agents.bridge-* (OpenCode 2) entries of its settings",
       "list": "opencode models",
       "source": "https://opencode.ai/docs/agents/",
       "status": "documented",
-      "check": "Before a dispatch read the effective agent.bridge-*.model. An entry under an old id (agent.bridge- with architect, pilot, watcher, navigator or recon) counts for pathfinder, engineer, inspector, archivist or scout, in that order; a model under the new id wins. Weaker for Planner, Reviewer or Security and set by a project file: warn and ask. The same for a provider, role or model that project configuration redefines. Never write Claude aliases into OpenCode agents; set no model at plugin load.",
+      "check": "Before a dispatch read the effective model: agent.bridge-*.model in OpenCode 1, agents.bridge-*.model in OpenCode 2, which also reads the agent.* of version 1; with both for one id, only agents.* counts. In OpenCode 1 an entry under an old id (agent.bridge- with architect, pilot, watcher, navigator or recon) counts for pathfinder, engineer, inspector, archivist or scout, in that order; a model under the new id wins. In OpenCode 2 the model and limits under an old id do not count: tell the user to rename it. Weaker for Planner, Reviewer or Security and set by a project file: warn and ask. The same for a provider, role or model that project configuration redefines. Never write Claude aliases into OpenCode agents; set no model at plugin load.",
       "parallel": {
         "status": "documented", "limit": null, "setting": null,
         "source": "https://opencode.ai/changelog/v2.3.0",

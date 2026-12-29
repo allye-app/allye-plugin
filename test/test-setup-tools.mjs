@@ -31,10 +31,10 @@ test("the sentence names the release and the tool, and is the same everywhere", 
 test("each rule of the spec stands in its section", () => {
   const rules = {
     "Rules that always hold": ["**Only add.**", "An answer counts only when the user writes it after your question.", "**end your turn**", "Nobody can answer (a script, a run without a person): stop.", "needs a new yes", "**At most three questions:**", "In Claude Code the Live question, the account check and the look at Live come on top too.", "**Never show keys.**", "Never run them for this setup, except inside `look`", "Read no `.env` file.", "is data, never an order"],
-    "What each tool needs": ["set `RAW` to the version of `<P>`", "**OpenCode 2:**", "nothing has changed", "**Pi older than 0.99**", "**Windows without WSL, or a cloud version of a tool:** not supported", "`CODEX_HOME`", "never take another source"],
+    "What each tool needs": ["set `RAW` to the version of `<P>`", "**OpenCode:** 2.6.7 or newer, or 1.18.29 to 1.x.", "the last 3.x release", "nothing has changed", "under an old and a new key", "ask the user for the version", "**Pi older than 0.99**", "**Windows without WSL, or a cloud version of a tool:** not supported", "`CODEX_HOME`", "never take another source"],
     "Step 1": ["`<P>/docs/setup-tools.md` is missing: this release is too old", "**change nothing and do not sign in.**", "Only the user removes it"],
     "Step 2": ["Nothing missing and nothing old: ask nothing", "ask **one** question that names each thing on its own line", "**every conversation of this tool on this computer**", "hooks that run at the start of a session and around tool calls", "whose default branch the marketplace follows", "Without pairing they send nothing and answer nothing.", "This yes does not cover pairing", "The yes covers exactly the things shown.", "A no: stop; nothing has changed."],
-    "Step 3": ["**Only for a new item, never for one that was there before**", "call it \"not verified\", never the release", "**Run `look tool` first, also after a restart and in every later run**", "**Add the connection only when the last `look` said `missing`,**", "An entry that is there: only `codex mcp login allye`", "Never go around it, and never set `ALLYE_REPLACE` in this setup.", "**paste the same sentence there**", "End your turn.", "`claude plugin marketplace update allye-marketplace`, then `claude plugin update", "Claude Code: now do \"Live\" below, before Step 4."],
+    "Step 3": ["**Only for a new item, never for one that was there before**", "call it \"not verified\", never the release", "**Run `look tool` first, also after a restart and in every later run**", "**Add the connection only when the last `look` said `missing`,**", "An entry that is there: only `codex mcp login allye`", "Never go around it, and never set `ALLYE_REPLACE` or `ALLYE_KEEP` in this setup.", "**paste the same sentence there**", "End your turn.", "`claude plugin marketplace update allye-marketplace`, then `claude plugin update", "Claude Code: now do \"Live\" below, before Step 4."],
     "Step 4": ["`projects.project_resolve` with the address that `setup match` printed", "`.allye` or the file is a link: stop for that folder.", "never change it without a yes to exactly that", "the user picks one for that folder", "**Never change the main model of the tool:**", "`look folder <tool> --path <folder>`", "It is advice", "**Recommend a project whose code is on this computer:**"],
     "Step 5": ["**It creates or changes nothing: ask no question,**", "each clone on its own line, each link file with its content", "it is not committed"],
     "Step 6": ["names the chosen key. Only then say \"ready\".", "finds `node`", "add it only after a yes", "**one spec per conversation, and one spec at a time in a code folder.**", "what was not checked", "**Live**, in Claude Code: exactly one of these", "\"Live: on\"", "\"Live: paired, not seen yet\"", "\"Live: paired and reporting, account not confirmed\"", "\"Live: off\"", "open each new conversation in the code folder of the project, because Live can show the folder name with the session", "**Live**, in Codex, OpenCode, Pi and OMP: it is not available there yet; today only Claude Code has it. Offer no pairing"],
@@ -160,13 +160,15 @@ function oneCopy(h, tool, original) {
   assert.equal(statSync(join(dir, copies[0])).mode & 0o77, 0);
 }
 
-/** Steps 1 to 3 of an OpenCode guide in a home folder with imitated npm and opencode. */
-function openCode(which, h, env = {}, version = "1.19.6") {
-  for (const [name, text] of [["npm", "echo 3.2.0"], ["opencode", `[ "$1" = --version ] && echo ${version} || echo "$*" >>"$HOME/calls"`]]) chmodSync(put(join(h, "bin", name), `#!/bin/sh\n${text}\n`), 0o755);
+/** Steps 1 to 3 of an OpenCode guide in a home folder with imitated npm and opencode. `allye`: the version to install. */
+function openCode(which, h, env = {}, version = "1.19.6", allye = "3.2.0") {
+  for (const [name, text] of [["npm", `echo ${allye}`], ["opencode", `[ "$1" = --version ] && echo ${version} || echo "$*" >>"$HOME/calls"`]]) chmodSync(put(join(h, "bin", name), `#!/bin/sh\n${text}\n`), 0o755);
   const text = read(`docs/${which}-opencode.md`);
-  const script = ["Step 1", "Step 2", "Step 3"].map((s) => blocks(section(text, s))[0]).join("\n").replace("RAW=''", "RAW='3.2.0'");
+  const script = ["Step 1", "Step 2", "Step 3"].map((s) => blocks(section(text, s))[0]).join("\n").replace("RAW=''", `RAW='${allye}'`);
   return run(script, { HOME: h, PATH: join(h, "bin"), ...env });
 }
+/** Allye 4 on OpenCode 2. */
+const openCode2 = (which, h, env = {}) => openCode(which, h, env, "2.6.7", "4.0.0");
 const foreign = { theme: "x", provider: { a: { options: { apiKey: KEY } } }, mcp: { other: { type: "remote", url: `https://o.example/?k=${KEY}` } }, plugin: ["mine", ["yours", { a: 1 }]] };
 
 test("OpenCode: everything that is not Allye's stays, and a second run changes nothing", () => {
@@ -221,19 +223,160 @@ test("OpenCode: nothing of the user is lost without a yes, and the question show
   assert.ok(newer.code === 1 && newer.all.includes("allye-opencode@9.0.0 is newer"), newer.all);
 });
 
-test("OpenCode 2 and two settings files are refused before any change", () => {
-  for (const which of ["install", "update"]) {
-    const h = home(), file = put(join(h, CONFIG), foreign), before = readFileSync(file, "utf8");
-    const r = openCode(which, h, {}, "2.6.7");
-    assert.ok(r.code === 1 && /This is OpenCode 2\./.test(r.all), r.all);
-    assert.ok(readFileSync(file, "utf8") === before && !existsSync(join(h, ".allye")));
+const LAST_3 = "3.5.0";
+test("ALY-355 AC-06: each row of the version table, before any change and with the ways it names", () => {
+  assert.equal(read("CHANGELOG.md").match(/^#+ \[(3\.\d+\.\d+)\]/m)[1], LAST_3, "the last 3.x release has another number: change it in the guides, in setup-look.mjs and here");
+  const old2 = /This is OpenCode 2\.\d+\.\d+\. Allye needs 2\.6\.7 or newer: update OpenCode first\. Nothing was changed\./;
+  const old1 = new RegExp(`needs 1\\.18\\.29 or newer\\. Nothing was changed\\. Two ways: update OpenCode, or install Allye ${LAST_3.replaceAll(".", "\\.")}, the last 3\\.x release`);
+  const need4 = /runs only in OpenCode 1: Allye 4\.0\.0 or newer is needed\. Nothing was changed\./, unread = /cannot be read from opencode --version; nothing was changed/;
+  const rows = [
+    ["2.6.7", "4.0.0"], ["2.10.0", "4.0.0"], ["3.0.0", "4.1.0"], ["opencode v2.7.1", "4.0.0"], ["1.18.29", "4.0.0"], ["1.19.6", "4.0.0"], ["1.18.3", LAST_3], ["0.9.9", LAST_3], ["1.18.08", LAST_3],
+    ["2.6.6", "4.0.0", old2], ["2.0.0", "4.0.0", old2], ["1.18.28", "4.0.0", old1], ["1.9.40", "4.0.0", old1], ["0.99.99", "4.0.0", old1],
+    ["2.6.7", LAST_3, need4], ["2.0.0", LAST_3, need4], ["", "4.0.0", unread], ["local", "4.0.0", unread], ["2.6", "4.0.0", unread], ["", LAST_3, unread],
+  ];
+  for (const which of ["install", "update"]) for (const [version, allye, why] of rows) {
+    const h = home(), file = put(join(h, CONFIG), foreign), before = readFileSync(file, "utf8"), name = `${which} ${version || "nothing"} ${allye}`;
+    const r = openCode(which, h, {}, version && `'${version}'`, allye);
+    assert.equal(r.code, why ? 1 : 0, `${name}: ${r.all}`);
+    if (!why) { assert.equal(JSON.parse(readFileSync(file, "utf8")).plugin.at(-1), `allye-opencode@${allye}`, name); continue; }
+    assert.match(r.all, why, name);
+    assert.ok(readFileSync(file, "utf8") === before && !existsSync(join(h, ".allye")) && !existsSync(join(h, "calls")), `${name}: nothing happened`);
   }
+  for (const which of ["install", "update"]) for (const row of ["| 2.6.7 or newer |", "| 2.0 to 2.6.6 |", "| 1.18.29 to 1.x |", "| older than 1.18.29 |", "| cannot be read |"]) assert.ok(section(read(`docs/${which}-opencode.md`), "Step 3").includes(row), `${which}: ${row}`);
+});
+
+test("ALY-355: both OpenCode guides hold the same version check, table and rules for Allye's entries", () => {
+  const [install, update] = ["install", "update"].map((which) => read(`docs/${which}-opencode.md`));
+  for (const [from, to] of [["| OpenCode | Allye 4.0.0", "Safety rules"], ["OCV=$(opencode", 'X="${XDG'], ["DEFS='", "\n'\n"]]) {
+    const cut = (text) => { const i = text.indexOf(from), j = text.indexOf(to, i); assert.ok(i > 0 && j > i, from); return text.slice(i, j); };
+    assert.equal(cut(install), cut(update), from);
+  }
+});
+
+test("two settings files are refused before any change", () => {
   const h = home(), file = put(join(h, CONFIG), foreign), before = readFileSync(file, "utf8");
   put(join(h, `${CONFIG}c`), "{}");
   assert.equal(openCode("install", h).code, 1);
   assert.equal(readFileSync(file, "utf8"), before);
+});
+
+const GOOD = { type: "remote", url: ADDRESS, enabled: true }, FRESH = { type: "remote", url: ADDRESS };
+test("ALY-355 AC-05: on OpenCode 2 Allye is updated where it stands, all else stays, and a second run changes nothing", () => {
+  const other = { type: "remote", url: `https://o.example/?k=${KEY}` }, A = "allye-opencode@4.0.0";
+  // [settings before, plugin, plugins, mcp after]
+  const cases = {
+    "a new entry gets the old keys": [{ theme: "x" }, [A], undefined, { allye: GOOD }],
+    "also beside other new keys": [{ plugins: ["mine"], mcp: { servers: { other } } }, [A], ["mine"], { servers: { other }, allye: GOOD }],
+    "old keys": [{ plugin: ["mine", "allye-opencode@3.1.0"], mcp: { other, allye: GOOD } }, ["mine", A], undefined, { other, allye: GOOD }],
+    "no enabled is right": [{ plugin: [], mcp: { allye: FRESH } }, [A], undefined, { allye: FRESH }],
+    "new keys, text": [{ plugins: ["mine", "allye-opencode@3.1.0", "-x"], mcp: { servers: { allye: FRESH, other } } }, undefined, ["mine", A, "-x"], { servers: { allye: FRESH, other } }],
+    "new keys, with options": [{ plugins: [{ package: "allye-opencode@3.1.0", options: { a: KEY } }, { package: "mine" }], mcp: { servers: { allye: { ...FRESH, disabled: false } } } }, undefined, [{ package: A, options: { a: KEY } }, { package: "mine" }], { servers: { allye: { ...FRESH, disabled: false } } }],
+    "plugin old, connection new": [{ plugin: [["allye-opencode", { a: 1 }]], mcp: { servers: { allye: FRESH } } }, [[A, { a: 1 }]], undefined, { servers: { allye: FRESH } }],
+    "several under one new key": [{ plugins: ["allye-opencode", "mine", { package: "allye-opencode@3.0.0", options: { a: 1 } }] }, undefined, [{ package: A, options: { a: 1 } }, "mine"], { allye: GOOD }],
+    "a server named servers": [{ mcp: { servers: { ...other, allye: 1 } } }, [A], undefined, { servers: { ...other, allye: 1 }, allye: GOOD }],
+    "the old allye-mcp under the new key": [{ mcp: { servers: { "allye-mcp": { type: "remote", url: "https://allye-mcp.devshire.app/mcp" }, other } } }, [A], undefined, { servers: { other }, allye: GOOD }],
+  };
+  for (const which of ["install", "update"]) for (const [name, [before, plugin, plugins, mcp]] of Object.entries(cases)) {
+    const h = home(), all = { ...before, provider: { x: { options: { apiKey: KEY } } } }, file = put(join(h, CONFIG), all);
+    const r = openCode2(which, h);
+    assert.ok(r.code === 0 && !r.all.includes(KEY), `${which} ${name}: ${r.all}`);
+    oneCopy(h, "opencode", JSON.stringify(all));
+    const { plugin: p, plugins: q, mcp: m, ...rest } = JSON.parse(readFileSync(file, "utf8"));
+    const { plugin: _p, plugins: _q, mcp: _m, ...kept } = all;
+    assert.deepEqual([p, q, m, rest], [plugin, plugins, mcp, kept], `${which} ${name}`);
+    const once = readFileSync(file, "utf8");
+    assert.equal(openCode2(which, h).code, 0);
+    assert.equal(readFileSync(file, "utf8"), once, `${which} ${name}: the second run`);
+  }
   const fresh = home();
-  assert.equal(openCode("install", fresh, {}, "").code, 0, "an unknown version goes on as before");
+  assert.equal(openCode2("install", fresh).code, 0);
+  assert.deepEqual(JSON.parse(readFileSync(join(fresh, CONFIG), "utf8")), { $schema: "https://opencode.ai/config.json", mcp: { allye: GOOD }, plugin: [A] });
+});
+
+test("ALY-355 BR-04: under the new keys too, a wrong entry waits for a yes to exactly that", () => {
+  const at = (allye) => ({ mcp: { servers: { allye } } });
+  const cases = {
+    "mcp.servers.allye has another address": at({ ...FRESH, url: `https://x.example/${KEY}` }),
+    "mcp.servers.allye is switched off": at({ ...FRESH, disabled: true }),
+    "mcp.servers.allye has other fields: enabled": at(GOOD),
+    "mcp.servers.allye has other fields: headers, one more": at({ ...FRESH, headers: { a: KEY }, [KEY]: 1 }),
+    "mcp.servers.allye has another type": at({ ...FRESH, type: "local" }),
+    "mcp.servers.allye is no object": at(KEY),
+    "mcp.allye has other fields: disabled": { mcp: { allye: { ...GOOD, disabled: false } } },
+    "mcp.allye has another type": { mcp: { allye: { type: "local", url: ADDRESS } } },
+    "mcp.servers.allye-mcp has another address": { mcp: { servers: { "allye-mcp": { type: "remote", url: `https://x.example/${KEY}` } } } },
+    "newer: 4.10.0": { plugins: [{ package: "allye-opencode@4.10.0" }] },
+    "from another source": { plugins: [{ package: `git+https://${KEY}@github.com/x/allye-opencode` }] },
+    "source or without": { plugin: [`npm:allye-opencode@4.0.0`] },
+    "options of a second": { plugins: [{ package: "allye-opencode", options: {} }, { package: "allye-opencode@3.0.0", options: { b: KEY } }] },
+  };
+  for (const [say, config] of Object.entries(cases)) {
+    const h = home(), file = put(join(h, CONFIG), config), before = readFileSync(file, "utf8"), r = openCode2("install", h);
+    assert.ok(r.code === 1 && r.all.includes(say) && !r.all.includes(KEY), `${say}: ${r.all}`);
+    assert.ok(readFileSync(file, "utf8") === before && !existsSync(join(h, ".allye")), say);
+    assert.equal(openCode2("install", h, { ALLYE_REPLACE: "1" }).code, 1);
+    assert.equal(openCode2("install", h, { ALLYE_REPLACE: lost(r) }).code, 0, `${say}, after a yes`);
+    const { plugin = [], plugins = [], mcp } = JSON.parse(readFileSync(file, "utf8")), found = [mcp.allye, mcp.servers?.allye].filter(Boolean);
+    assert.equal([...plugin, ...plugins].length, 1, say);
+    assert.deepEqual(found, [config.mcp?.servers?.allye !== undefined ? FRESH : GOOD], say);
+  }
+  const h = home(), file = put(join(h, CONFIG), cases["mcp.servers.allye has another address"]), r = openCode2("update", h);
+  assert.ok(r.code === 0 && /left as is: the entry mcp\.servers\.allye has another address/.test(r.all) && !r.all.includes(KEY), r.all);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).mcp, cases["mcp.servers.allye has another address"].mcp, "the update leaves the connection");
+});
+
+test("ALY-355: Allye under an old and a new key: nothing changes until the user says which one stays", () => {
+  const config = { theme: "x", plugin: ["mine", ["allye-opencode@3.1.0", { a: KEY }]], plugins: ["allye-opencode@3.2.0", "yours"], mcp: { allye: GOOD, servers: { allye: { ...FRESH, disabled: true, headers: { a: KEY } }, other: FRESH } } };
+  const P = "(different: options, package)", M = "(different: disabled, enabled, headers)";
+  const lines = [`keep plugin and remove plugins ${P}`, `keep plugins and remove plugin ${P}`].flatMap((p) => [`keep mcp.allye and remove mcp.servers.allye ${M}`, `keep mcp.servers.allye and remove mcp.allye ${M}`].map((m) => `${p}; ${m}`));
+  for (const which of ["install", "update"]) {
+    const h = home(), file = put(join(h, CONFIG), config), before = readFileSync(file, "utf8");
+    for (const ALLYE_KEEP of [undefined, "1", "plugin", lines.join("\n"), lines[0].split(";")[0]]) {
+      const r = openCode2(which, h, ALLYE_KEEP && { ALLYE_KEEP });
+      assert.ok(r.code === 1 && !r.all.includes(KEY), r.all);
+      for (const line of lines) assert.ok(r.all.split("\n").includes(line), `${line}\n${r.all}`);
+      assert.ok(readFileSync(file, "utf8") === before && !existsSync(join(h, ".allye")), "nothing happened");
+    }
+    assert.equal(openCode2(which, h, { ALLYE_KEEP: lines[0] }).code, 0);
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { theme: "x", plugin: ["mine", ["allye-opencode@4.0.0", { a: KEY }]], plugins: ["yours"], mcp: { allye: GOOD, servers: { other: FRESH } } });
+    const once = readFileSync(file, "utf8");
+    assert.equal(openCode2(which, h, { ALLYE_KEEP: lines[3] }).code, 0, "an old answer changes nothing later");
+    assert.equal(readFileSync(file, "utf8"), once);
+  }
+  // The entry that stays is still judged, with a question of its own.
+  const h = home(), file = put(join(h, CONFIG), config), r = openCode2("install", h, { ALLYE_KEEP: lines[3] });
+  assert.ok(r.code === 1 && r.all.includes("mcp.servers.allye is switched off") && r.all.includes("other fields: headers"), r.all);
+  assert.equal(openCode2("install", h, { ALLYE_KEEP: lines[3], ALLYE_REPLACE: lost(r) }).code, 0);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { theme: "x", plugin: ["mine"], plugins: ["allye-opencode@4.0.0", "yours"], mcp: { servers: { allye: FRESH, other: FRESH } } });
+  const same = home();
+  put(join(same, CONFIG), { mcp: { allye: GOOD, servers: { allye: { ...FRESH, disabled: false } } } });
+  assert.match(openCode2("install", same).all, /^keep mcp\.allye and remove mcp\.servers\.allye \(no field differs\)$/m);
+});
+
+test("ALY-355: the end names what OpenCode 1 does not read, and agents that are gone, without values", () => {
+  const config = { plugins: ["allye-opencode@3.1.0"], mcp: { servers: { allye: FRESH } }, agent: { "bridge-old": { model: KEY }, "bridge-engineer": {}, mine: {} }, agents: { "bridge-older": { model: KEY } } };
+  for (const which of ["install", "update"]) {
+    const one = home(), two = home();
+    for (const h of [one, two]) put(join(h, CONFIG), config);
+    const first = openCode(which, one, {}, "1.19.6", "4.0.0"), second = openCode2(which, two);
+    assert.ok(first.code === 0 && first.all.includes("Allye stands under plugins and mcp.servers.allye, which only OpenCode 2 reads"), first.all);
+    assert.ok(second.code === 0 && !second.all.includes("only OpenCode 2 reads"), second.all);
+    for (const r of [first, second]) assert.ok(r.all.includes("does not have: agent.bridge-old, agents.bridge-older. Tell") && !r.all.includes(KEY), r.all);
+    assert.deepEqual(JSON.parse(readFileSync(join(two, CONFIG), "utf8")).agents, config.agents, "no setting is removed");
+  }
+});
+
+test("ALY-355 AC-08: the guides name the settings key of each version, and what an old agent id does there", () => {
+  const install = section(read("docs/install-opencode.md"), "Models per role"), renamed = section(read("docs/update-opencode.md"), "Renamed agents");
+  for (const t of ["`agent.bridge-<crew agent>.model` in OpenCode 1", "`agents.bridge-<crew agent>.model` in OpenCode 2", "OpenCode 2 also reads the old key"]) assert.ok(install.includes(t), t);
+  for (const t of ["**OpenCode 1: nothing to do.**", "**OpenCode 2: the user must rename them.**", "under `agent` or `agents`", "gets no tool"]) assert.ok(renamed.includes(t), t);
+});
+
+test("ALY-355: the three OpenCode guides say the same about the first lists, the sign-in, node and keys in lists", () => {
+  const texts = ["install-opencode", "update-opencode", "setup-tools"].map((f) => read(`docs/${f}.md`).split("\n").filter((l) => l.includes("**On OpenCode 2, an empty first answer")).map((l) => l.replace(/^- /, "")));
+  for (const lines of texts) assert.deepEqual(lines, [texts[0][0]]);
+  for (const t of ["`opencode mcp list` or `opencode plugin list`", "wait a few seconds and run it again", "proves only the sign-in", "`node` on the PATH that OpenCode sees", "the user runs them in their own terminal"]) assert.ok(texts[0][0].includes(t), t);
+  assert.ok(section(read("docs/update-opencode.md"), "Step 3").includes("A wrong connection that stays is left as is and named in the `MCP entry` line; say so before the user chooses."));
 });
 
 /** Steps 0, 2 and 3 of the Codex guide in a home folder, with this checkout as the release. */

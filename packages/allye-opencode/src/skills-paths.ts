@@ -32,15 +32,21 @@ export function mergeSkillsPaths(existing: readonly string[] | undefined, extra:
   return merged
 }
 
+/** Real (no link), owned by the current user, and not group- or world-writable: nobody else could have written it. */
+export const isOwn = (stat: Omit<StatLike, "isDirectory">, uid: number | null) =>
+  uid !== null && !stat.isSymbolicLink() && stat.uid === uid && (stat.mode & 0o022) === 0
+
+export const currentUid = () => process.getuid?.() ?? null
+
 /** Bundled skills dir always; the org skills dir only when it is a real directory (not a symlink), owned by the current user and not group- or world-writable. */
 export function skillsPaths(bundled: string, options: SkillsPathsOptions = {}): string[] {
   const env = options.env ?? process.env
-  const uid = options.uid === undefined ? (process.getuid?.() ?? null) : options.uid
+  const uid = options.uid === undefined ? currentUid() : options.uid
   const lstat = options.lstat ?? ((path: string) => lstatSync(path))
   const dir = allyeSkillsDir(env, options.home)
   try {
     const stat = lstat(dir)
-    if (uid !== null && stat.isDirectory() && !stat.isSymbolicLink() && stat.uid === uid && (stat.mode & 0o022) === 0) return [bundled, dir]
+    if (stat.isDirectory() && isOwn(stat, uid)) return [bundled, dir]
   } catch {
     // missing or unreadable: bundled only
   }

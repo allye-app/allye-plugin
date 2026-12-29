@@ -52,13 +52,16 @@ function runJson(...call) {
 // --- connections -----------------------------------------------------------------------
 
 // Fields that name no other server and no way to sign in. Any other field stops the setup; only known names are printed.
-const HARMLESS = ["type", "url", "enabled", "transport", "description", "timeout", "exposure", "toolExposure"]; // OpenCode: only the first three, for its install guide sets exactly these
-const KNOWN = ["headers", "http_headers", "env_http_headers", "http_headers_helper", "bearer_token_env_var", "headersHelper", "auth", "oauth", "command", "args", "env", "cwd", "disabled"];
+const HARMLESS = ["type", "url", "enabled", "transport", "description", "timeout", "exposure", "toolExposure"];
+// OpenCode: exactly what its install guide leaves as it is, under the key of version 1 and under the one of version 2.
+const OPENCODE = { "mcp.allye": ["type", "url", "enabled"], "mcp.servers.allye": ["type", "url", "disabled"] };
+const KNOWN = ["headers", "http_headers", "env_http_headers", "http_headers_helper", "bearer_token_env_var", "headersHelper", "auth", "oauth", "command", "args", "env", "cwd", "enabled", "disabled"];
 const REMOTE = [undefined, "http", "remote", "streamable_http", "streamable-http"];
 
-const UNREADABLE = Symbol("a settings file that cannot be read");
+const UNREADABLE = Symbol("a settings file that cannot be read"), TWICE = Symbol("an old and a new key in one file");
 /** Is this entry exactly the connection to Allye? The reasons hold no value of the entry but the host. */
-function judge(tool, c) {
+function judge(tool, c, key) {
+  if (c === TWICE) return ["allye stands under mcp.allye and under mcp.servers.allye, and only one may stay: the install guide asks which"];
   if (c === UNREADABLE) return ["the settings cannot be read, so it is not known whether they hold an allye"];
   if (!isObject(c)) return ["the entry allye cannot be read"];
   const why = [];
@@ -67,10 +70,11 @@ function judge(tool, c) {
     try { host = new URL(c.url).hostname || host; } catch { /* not an address */ }
     why.push(`another address, at ${/^[a-z0-9.-]{1,100}$/.test(host) || host === "no web address" ? host : "an unusual host"}`);
   }
-  if (!REMOTE.includes(c.type) || !REMOTE.includes(c.transport)) why.push("another kind of connection");
-  if (Object.hasOwn(c, "enabled") && c.enabled !== true) why.push("switched off");
+  if (!(key ? ["remote"] : REMOTE).includes(c.type) || !REMOTE.includes(c.transport)) why.push("another kind of connection");
+  if (Object.hasOwn(c, "enabled") && c.enabled !== true && key !== "mcp.servers.allye") why.push("switched off");
+  if (key === "mcp.servers.allye" && Object.hasOwn(c, "disabled") && c.disabled !== false) why.push("switched off");
   const signedIn = tool === "omp" && isObject(c.auth) && c.auth.type === "oauth" && Object.keys(c.auth).every((k) => ["type", "credentialId"].includes(k)); // what OMP itself writes after a sign-in
-  const extra = Object.keys(c).filter((k) => !(tool === "opencode" ? HARMLESS.slice(0, 3) : HARMLESS).includes(k) && !(k === "auth" && signedIn));
+  const extra = Object.keys(c).filter((k) => !(OPENCODE[key] ?? HARMLESS).includes(k) && !(k === "auth" && signedIn));
   if (extra.length) why.push(`other settings: ${[...new Set(extra.map((k) => (KNOWN.includes(k) ? k : "one more")))].join(", ")}`);
   return why;
 }
@@ -100,17 +104,21 @@ function codexSignIn() {
   return found || (!usual && /oauth|client_id|client_secret/i.test(text));
 }
 
-/** Every entry named allye that the tool would read here, as [where, entry]. */
+/** Every entry named allye that the tool would read here, as [where, entry], for OpenCode with its key. */
 function entries(tool, folder, withUser) {
   const found = [], dirs = above(folder);
   const add = (where, file, pick) => {
     const j = json(file, tool === "opencode");
     if (j === undefined) return;
     if (!isObject(j)) { found.push([where, UNREADABLE]); return; }
-    for (const c of pick(j)) if (c !== undefined) found.push([where, c]);
+    for (const [c, key] of pick(j)) if (c !== undefined) found.push([where, c, key]);
   };
-  const servers = (j) => [own(own(j, "mcpServers"), "allye")];
-  const openCode = (j) => { const m = own(j, "mcp"); return [own(m, "allye"), own(own(m, "servers"), "allye")]; };
+  const servers = (j) => [[own(own(j, "mcpServers"), "allye")]];
+  const openCode = (j) => {
+    // With a type of its own, `servers` is the name of a server.
+    const m = own(j, "mcp"), s = own(m, "servers"), one = own(m, "allye"), two = ["local", "remote"].includes(own(s, "type")) ? undefined : own(s, "allye");
+    return [[one, "mcp.allye"], [two, "mcp.servers.allye"], [one !== undefined && two !== undefined ? TWICE : undefined]];
+  };
   if (tool === "claude-code") {
     add("local settings of a folder", claudeFile(), (j) => dirs.flatMap((d) => servers(own(own(j, "projects"), d))));
     for (const d of dirs) add("project file .mcp.json", join(d, ".mcp.json"), servers);
@@ -147,8 +155,10 @@ function entries(tool, folder, withUser) {
   }
   return found;
 }
-function connection(tool, folder, withUser) {
-  const all = entries(tool, folder, withUser).map(([where, c]) => ({ where, why: judge(tool, c) })), wrong = all.filter((e) => e.why.length);
+/** `one`: OpenCode 1 runs here, which does not read the keys of version 2. */
+function connection(tool, folder, withUser, one) {
+  const unread = (key) => (one && key === "mcp.servers.allye" ? ["under mcp.servers, which OpenCode 1 does not read"] : []);
+  const all = entries(tool, folder, withUser).map(([where, c, key]) => ({ where, why: [...judge(tool, c, key), ...unread(key)] })), wrong = all.filter((e) => e.why.length);
   if (wrong.length) return { state: "stop", wrong };
   // Asked for the whole tool, an entry that only this folder brings is not enough: the next folder has none.
   return { state: all.some((e) => !withUser || !/^(project file|local settings)/.test(e.where)) ? "ready" : "missing", ...(all.length && { where: [...new Set(all.map((e) => e.where))] }) };
@@ -200,16 +210,22 @@ const PLUGIN = {
     if (theirs) return stop("~/.codex/skills/bridge is not Allye's");
     return { state: begin && print(skill) === print(release) ? "current" : "older" };
   },
-  opencode({ release }) {
-    const specs = [];
+  opencode({ release }, one) {
+    const specs = [], keys = new Set();
     for (const f of ["opencode.json", "opencode.jsonc"]) {
       const j = json(join(openCodeDir(), f), true);
       if (j === undefined) continue;
       if (!isObject(j)) return stop(`${f} cannot be read`);
-      for (const key of ["plugin", "plugins"]) specs.push(...list(own(j, key)).map((p) => (Array.isArray(p) ? p[0] : own(p, "package") ?? p)).filter((s) => typeof s === "string" && /(^|[/:@])allye-(opencode|plugin)/.test(s)));
+      for (const key of ["plugin", "plugins"]) {
+        const mine = list(own(j, key)).map((p) => (Array.isArray(p) ? p[0] : own(p, "package") ?? p)).filter((s) => typeof s === "string" && /(^|[/:@])allye-(opencode|plugin)/.test(s));
+        specs.push(...mine);
+        if (mine.length) keys.add(key);
+      }
     }
     if (!specs.length) return { state: "missing" };
+    if (keys.size > 1) return stop("an Allye plugin entry under plugin and under plugins, and only one may stay: the install guide asks which");
     if (specs.length > 1) return stop("more than one Allye plugin entry");
+    if (one && keys.has("plugins")) return stop("the Allye plugin stands under plugins, which OpenCode 1 does not read");
     return specs[0] === "allye-opencode" ? { state: "older" } : against(release, specs[0].match(/^allye-opencode@(.+)$/)?.[1]);
   },
   pi({ release }) {
@@ -235,13 +251,22 @@ const PLUGIN = {
 
 // --- the tool itself -----------------------------------------------------------------------
 
+/** The versions of OpenCode that Allye 4 runs in, as the table in docs/install-opencode.md. */
+function openCodeVersion(text) {
+  const v = text?.match(/(?:^|[^\d.])(\d{1,6})\.(\d{1,6})\.(\d{1,6})/);
+  if (!v) return { state: "unknown" };
+  const at = v.slice(1).map(Number).join("."), before = (x) => byVersion(at, x) < 0;
+  if (+v[1] >= 2 && before("2.6.7")) return { state: "stop", version: at, why: "Allye needs OpenCode 2.6.7 or newer: update OpenCode first" };
+  if (before("1.18.29")) return { state: "stop", version: at, why: "this Allye needs OpenCode 1.18.29 or newer. Two ways: update OpenCode, or install Allye 3.5.0, the last 3.x release, with the install guide. An Allye that is already installed keeps working" };
+  return { state: "ok", version: at };
+}
 const COMMAND = { "claude-code": "claude" };
 function version(tool) {
   const r = run(COMMAND[tool] ?? tool, "--version"), v = r.out?.match(/(?:^|[^\d.])(\d+)\.(\d+)(?:\.\d+)?/);
   if (r.missing) return tool === "claude-code" ? { state: "no-command" } : { state: "stop", why: `the command ${tool} is not found here` };
+  if (tool === "opencode") return openCodeVersion(r.out);
   if (!v) return { state: "unknown" };
   const [major, minor] = [+v[1], +v[2]], at = `${major}.${minor}`;
-  if (tool === "opencode" && major !== 1) return { state: "stop", version: at, why: "the Allye plugin runs only in OpenCode 1" };
   if (tool === "pi" && major === 0 && minor < 99) return { state: "stop", version: at, why: "this setup needs Pi 0.99 or newer" };
   return { state: "ok", version: at };
 }
@@ -254,7 +279,8 @@ function look(args) {
   const [name, rest] = toolName(args), o = options(rest, { release: V, commit: V });
   need(o, "release");
   if (!matches(RELEASE, o.release) || (o.commit !== undefined && !matches(SHA, o.commit))) throw usage("--release needs x.y.z and --commit a full commit id");
-  const found = { tool: version(name), plugin: PLUGIN[name](o), connection: connection(name, process.cwd(), true) };
+  const at = version(name), one = name === "opencode" && /^[01]\./.test(at.version ?? "");
+  const found = { tool: at, plugin: PLUGIN[name](o, one), connection: connection(name, process.cwd(), true, one) };
   const byHand = "there is an opencode.jsonc, which this setup cannot change: the user adds the lines by hand";
   if (name === "opencode" && stat(join(openCodeDir(), "opencode.jsonc"))) {
     if (["missing", "older"].includes(found.plugin.state)) found.plugin = stop(byHand);

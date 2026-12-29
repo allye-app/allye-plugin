@@ -125,11 +125,11 @@ To the user, use only the shown names, with the job the first time. `base-review
 - `- PR:` only once it is open. `—`: not issued. Another spec version clears gates; so does a change, unless `since` keeps the review.
 - States: `preparing`, `building`, `reviewing`, `awaiting-approval`, `publishing`, `waiting-ci`, `delivered`, `blocked`.
 - One line per event below `## Journal`, without reading the file: `printf '%s · %s\n' "$(date -u +%FT%TZ)" '<event> · <who> · <task> · <commit> · <result>' >> <log>`: every step, yes and outside action. No server text.
-- Keep `log.md` under 64 KB. Never secrets; never commit `<M>`.
+- Keep `log.md` under 64 KB. No secrets; never commit `<M>`.
 ## 9. Dispatch
 - **Count first.** A hand-off is one dispatch or resume. Before passing the lane's limit: pause, say why, ask to go on.
-- Claude Code: `Agent` `allye:<subagent id>`, parallel in one message; resume: `SendMessage`. OpenCode: `task`. Others: general subagent.
-- Description: the shown name, then for one task its key, for several or reviews the spec key, for planning none.
+- Claude Code: `Agent` `allye:<agent id>`, parallel in one message; resume `SendMessage`. OpenCode 1: `task`, 2: `subagent`. Else: general subagent.
+- Description: the shown name, then for one task its key, several or reviews the spec key, planning none.
 - A subagent died: keep its files, send the same packet to a new one.
 - **No subagents:** play each role, each review in a separate session; else label it "not independent", accepted by the user before the proposal.
 

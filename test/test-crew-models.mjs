@@ -893,7 +893,7 @@ test("OpenCode gets no Claude alias, and its package holds a resolver that runs"
     assert.deepEqual(Object.keys(a).sort(), ["body", "description", "name", "tools"], a.name);
     assert.doesNotMatch(a.body, /^(model|effort):/m, a.name);
   }
-  assert.doesNotMatch(readFileSync(join(root, "packages/allye-opencode/src/index.ts"), "utf8"), /\b(opus|sonnet|haiku|fable)\b|\bmodel:/i);
+  for (const file of ["index.ts", "v1.ts", "v2.ts", "roles.ts"]) assert.doesNotMatch(readFileSync(join(root, "packages/allye-opencode/src", file), "utf8"), /\b(opus|sonnet|haiku|fable)\b|\bmodel:/i);
   const r = spawnSync(process.execPath, [join(pkg, "install/crew-models.mjs"), "--harness", "opencode", "--current", "anthropic/claude-sonnet-5-6"], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
 });
