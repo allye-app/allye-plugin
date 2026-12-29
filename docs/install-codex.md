@@ -333,7 +333,7 @@ Tell the user:
 
 Live shows the user in Allye what their Codex sessions are doing, and loads their pinned preferences in each new, cleared or compacted session. It is a small Codex plugin of its own, `allye-live`; Steps 0 to 5 work without it. Offer it only when the user asks for it or when the [guided setup](setup-tools.md) sends you here. **Nothing is sent before the user has trusted its hooks and paired.** What is sent and what never is: [Live session reporting](live-reporting.md#codex).
 
-This part follows the source of Codex 0.180.0. **Pairing with Allye was not observed in a real run yet**: see [what was seen](spikes/live-codex.md).
+This part follows the source of Codex 0.180.0. **Pairing and the Live screen were seen in a real run in the terminal; the desktop app and macOS were not observed**: see [what was seen](spikes/live-codex.md).
 
 **Do not install it** in these cases; say why:
 
