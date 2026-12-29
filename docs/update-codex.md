@@ -22,7 +22,7 @@ Run the first block of Step 1 of [install-codex.md](install-codex.md); it shows 
 
 ## Live, if it is installed
 
-Skip this part when the plugin `allye-live` is not installed; the block says so. Codex keeps the marketplace on the release it was added with, so it is taken out and added again. **The pairing stays**: it is in the plugin's data folder, `~/.codex/plugins/data/allye-live-allye-marketplace`. Never delete that folder in an update, and never run `unpair` for it. That the pairing survives this step follows from the source of Codex 0.180.0 and was [not observed yet](spikes/live-codex.md).
+Skip this part when the plugin `allye-live` is not installed; the block says so. Codex keeps the marketplace on the release it was added with, so it is taken out and added again. **The pairing stays**: it is in the plugin's data folder, `~/.codex/plugins/data/allye-live-allye-marketplace`. Never delete that folder in an update, and never run `unpair` for it. That the pairing data survives this step was [seen with an imitated Allye](spikes/live-codex.md), and not observed after a real pairing.
 
 ```bash
 : "${VERSION:?run Step 1 first}"

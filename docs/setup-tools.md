@@ -167,7 +167,7 @@ Start here only after `Paired` and the yes to the account, or at point 2 when "1
 
 ## Codex: offer Live
 
-In Codex, Live is a small plugin of its own, `allye-live`. **Only the user trusts its hooks and only the user pairs.** Never do one of them for the user, never use a Codex option that skips the review of hooks, and never read a credential or pairing file. It was seen in Codex 0.180.0 in the terminal; the desktop app was not observed in a real Codex yet: say so if something looks different. Whatever happens here, the setup goes on with the projects afterwards and never repeats the Live question in this run. In a later run whose record already holds a project, "go on with Step 4" means: go on as "Run it again" says.
+In Codex, Live is a small plugin of its own, `allye-live`. **Only the user trusts its hooks and only the user pairs.** Never do one of them for the user, never use a Codex option that skips the review of hooks, and never read a credential or pairing file. It was seen in Codex 0.180.0 in the terminal on Linux; macOS was not observed, and the desktop app was not observed in a real Codex yet: say so if something looks different. Whatever happens here, the setup goes on with the projects afterwards and never repeats the Live question in this run. In a later run whose record already holds a project, "go on with Step 4" means: go on as "Run it again" says.
 
 ### 1. Look in Codex
 
