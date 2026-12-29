@@ -13,7 +13,7 @@ type Any = any
 const REAL = resolve(import.meta.dirname, "../../../../hooks")
 const CHALLENGE = "a".repeat(64)
 
-function setup(t: TestContext, { paired = false, script = "", hooks = "", env = {} as Record<string, string>, session = async (): Promise<Any> => ({}) } = {}) {
+function setup(t: TestContext, { paired = false, script = "", hooks = "", env = {} as Record<string, string>, session = async (): Promise<Any> => ({}), more = {} as Any } = {}) {
   const home = mkdtempSync(join(tmpdir(), "allye-command-"))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const data = join(home, "data", "allye", "opencode")
@@ -27,12 +27,12 @@ function setup(t: TestContext, { paired = false, script = "", hooks = "", env = 
     writeFileSync(join(hooksDir, "allye-hooks.sh"), `echo "$#|$*" >>'${home}/calls'\n${script}`)
   }
   const all = { PATH: process.env.PATH, HOME: home, XDG_DATA_HOME: join(home, "data"), ...env }
-  const live = runner({ hooksDir, directory: home, env: all, session })
+  const live = runner({ hooksDir, directory: home, env: all, session, ...more })
   t.after(() => live.dispose())
   const said: Any[] = []
   const command = allyeHooks({ live, session, say: async (input) => void said.push(input), env: all })
   return {
-    home, data, said,
+    home, data, said, live,
     type: async (text: string) => {
       await command.execute({ sessionID: "ses_main", prompt: { text }, delivery: "steer" })
       return said.at(-1).text as string
@@ -100,6 +100,23 @@ test("the user's words choose a known action and never reach the script", async 
   for (const text of ["live off", "live on", "live  status", "live activity off", "live activity on", "live activity status", "unpair"]) assert.match(await s.type(text), /^> ok$/m)
   assert.deepEqual(s.calls(), [`3|live off ${s.data}`, `3|live on ${s.data}`, `3|live status ${s.data}`, `4|live activity off ${s.data}`, `4|live activity on ${s.data}`, `4|live activity status ${s.data}`, `2|unpair ${s.data}`])
   assert.match(await s.type("unpair"), /Settings → Devices/)
+})
+
+test("AC-17: live off, live activity off and unpair end the open waits before the switch; the others leave them", async (t) => {
+  const { setTimeout: pause } = await import("node:timers/promises")
+  for (const [typed, ends] of [["live off", true], ["live activity off", true], ["unpair", true], ["live status", false], ["live on", false]] as const) {
+    const request = { id: "per_1", sessionID: "ses_main", action: "shell", resources: ["ls"], source: { type: "tool", messageID: "m", id: "c" } }
+    const answering = { servers: async () => [], permissions: async () => [request], forms: async () => [], reply: async () => {}, answer: async () => {} }
+    const s = setup(t, { paired: true, session: async () => ({ id: "ses_main" }), more: { answering } })
+    const hooks = join(s.home, "hooks")
+    writeFileSync(join(hooks, "live-report.sh"), "cat >/dev/null")
+    writeFileSync(join(hooks, "live-answer.sh"), `trap 'sleep 0.2; echo ended >>"${s.home}/calls"; exit 0' TERM; echo open >>'${s.home}/calls'; while :; do sleep 0.05; done`)
+    s.live.signal(() => ({ type: "asked", id: "ses_main", request: "per_1", form: false }))
+    for (const end = Date.now() + 8000; s.calls().length < 1; await pause(10)) assert.ok(Date.now() < end)
+    await s.type(typed)
+    const call = `${typed.split(" ").length + 1}|${typed} ${s.data}`
+    assert.deepEqual(s.calls(), ends ? ["open", "ended", call] : ["open", call], typed)
+  }
 })
 
 test("what a script prints is shown as a quotation, without control characters", async (t) => {

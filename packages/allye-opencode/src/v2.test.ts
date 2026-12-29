@@ -53,6 +53,14 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
   const registered: { kind: string; name: string; run: Any }[] = []
   const order: string[] = []
   const prompts: Any[] = []
+  /** What waits for the user, as OpenCode's lists give it: only what is still open. */
+  const requests = { permissions: [] as Any[], forms: [] as Any[], replies: [] as Any[] }
+  const settle = (list: Any[], id: string, sessionID: string) => {
+    const index = list.findIndex((one) => one.id === id && one.sessionID === sessionID)
+    if (index < 0) throw new Error(`not found: ${id}`)
+    list.splice(index, 1)
+  }
+  const emit = (type: string, data: Any) => streams.forEach((stream) => stream.give({ type, data }))
   const streams: { types: readonly string[]; give: (event: Any) => void }[] = []
   const register = (kind: string) => async (name: string, run: Any) => {
     if (failing === `${kind}.${name}`) throw new Error(`no ${name}`)
@@ -93,8 +101,27 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
         return { id: sessionID, ...sessions[sessionID] }
       },
       prompt: async (input: Any) => void prompts.push(input),
+      form: {
+        list: async ({ sessionID }: Any) => requests.forms.filter((one) => one.sessionID === sessionID),
+        reply: async ({ sessionID, formID, answer }: Any) => {
+          settle(requests.forms, formID, sessionID)
+          requests.replies.push({ formID, answer })
+          emit("form.replied", { id: formID, sessionID, answer })
+        },
+      },
     },
-    permission: { hook: register("permission") },
+    mcp: { list: async () => ({ location: {}, data: [{ name: "allye", status: { status: "connected" } }] }) },
+    permission: {
+      hook: register("permission"),
+      list: async ({ sessionID }: Any) => requests.permissions.filter((one) => one.sessionID === sessionID),
+      /** Its field is `decision`, not `reply` as in the event. */
+      reply: async ({ sessionID, requestID, decision, message }: Any) => {
+        if (!["once", "always", "reject"].includes(decision)) throw new Error("Invalid request")
+        settle(requests.permissions, requestID, sessionID)
+        requests.replies.push({ requestID, decision, message })
+        emit("permission.replied", { sessionID, requestID, reply: decision })
+      },
+    },
     tool: {
       hook: register("tool"),
       list: async () => {
@@ -165,7 +192,7 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
   let cleanup: Any
   t.after(() => cleanup?.())
   return {
-    ctx, home, order, prompts, registered, run, decide, streams, ...state,
+    ctx, home, order, prompts, requests, registered, run, decide, streams, ...state,
     /** `skills`: the folder of the skills in the package; the hook scripts lie beside it. */
     load: async (list = agents, skills = skillsDir) => {
       const env = { XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, HOME: home, PATH: process.env.PATH }
@@ -176,7 +203,7 @@ function editor(t: TestContext, { general = [] as Rule[], user = {} as Record<st
       registered.splice(0)
       cleanup?.()
     },
-    event: (type: string, data: Any) => streams.forEach((stream) => stream.give({ type, data })),
+    event: emit,
     effect: async (...input: Parameters<typeof decide>) => (await decide(...input)).effect,
     /** What the model of an agent is offered: a tool whose action is denied is not in the list; Code Mode hides MCP tools. */
     offered: async (agent: string, name = "context") => {
@@ -645,4 +672,57 @@ test("ALY-356 BR-01: loading runs no pairing; the user's command does, with one 
   assert.equal(e.prompts.length, 1)
   assert.deepEqual([e.prompts[0].sessionID, e.prompts[0].delivery], ["main", "steer"])
   assert.match(e.prompts[0].text, /hooks_pair_start/)
+})
+
+test("ALY-356 AC-12, AC-13: an answer from Allye reaches OpenCode's permission and form; a refused call opens nothing", async (t) => {
+  const e = live(t)
+  const [opened, words] = [join(e.home, "opened"), join(e.home, "words")]
+  writeFileSync(join(e.home, "package/hooks/live-answer.sh"), `IFS= read -r line || true; printf '%s\\n' "$line" >>'${opened}'
+case "$line" in *AskUserQuestion*) echo '{"answers":[{"q":0,"picks":[1]}]}' ;; *) echo '{"option":"allow_always"}' ;; esac
+IFS= read -r -t 5 word <&3; echo "$word" >>'${words}'`)
+  const project = { id: "prj_1", directory: e.home, canonical: e.home }
+  Object.assign(e.ctx.location, { project })
+  await e.load()
+  const call = { sessionID: "main", messageID: "msg", agent: "build", codemode: false }
+  const scout = { ...call, sessionID: "child", agent: "bridge-scout" }
+  const source = (id: string) => ({ type: "tool", messageID: "msg", id })
+  const ask = (request: Any) => {
+    e.requests.permissions.push(request)
+    e.event("permission.asked", request)
+  }
+  await e.run("tool", "execute.before", { ...call, id: "c1", tool: "skill", input: { id: "bridge" } })
+  ask({ id: "per_1", sessionID: "main", action: "skill", resources: ["bridge"], save: ["bridge"], source: source("c1") })
+  await e.run("tool", "execute.before", { ...call, id: "c2", tool: "question", input: {} })
+  // A helper may not ask questions: its call is refused, so a form that names it is nobody's.
+  await assert.rejects(e.run("tool", "execute.before", { ...scout, id: "c3", tool: "question", input: {} }), /is not a tool of/)
+  const field = { key: "q0", title: "Color", description: "Which color?", type: "string", custom: true, options: [{ value: "red", label: "Red" }, { value: "blue", label: "Blue" }] }
+  for (const [id, sessionID, callID] of [["frm_1", "main", "c2"], ["frm_2", "child", "c3"]]) {
+    const form = { id, sessionID, title: "Questions", metadata: { kind: "question", tool: { messageID: "msg", id: callID } }, fields: [field] }
+    e.requests.forms.push(form)
+    e.event("form.created", { form })
+  }
+  const lines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").trim().split("\n") : [])
+  for (const end = Date.now() + 8000; lines(words).length < 2; await pause(10)) assert.ok(Date.now() < end, "waited too long")
+  await pause(300)
+  assert.deepEqual(lines(words), ["applied", "applied"])
+  assert.deepEqual(e.requests.replies.sort((a, b) => Number("formID" in a) - Number("formID" in b)), [{ requestID: "per_1", decision: "always", message: undefined }, { formID: "frm_1", answer: { q0: "blue" } }])
+  const payloads = lines(opened).map((line) => JSON.parse(line))
+  assert.deepEqual([...new Set(payloads.map((one) => one.session_id))], ["main"])
+  assert.deepEqual(payloads.map((one) => one.opencode.request).sort(), ["frm_1", "per_1"])
+  assert.equal(payloads.find((one) => one.opencode.request === "per_1").opencode.folder, e.home)
+})
+
+test("ALY-356 NFR-01: an open request holds up neither the hooks nor another session", async (t) => {
+  const e = live(t)
+  writeFileSync(join(e.home, "package/hooks/live-answer.sh"), `echo x >>'${e.home}/opened'; exec sleep 30`)
+  await e.load()
+  const request = { id: "per_1", sessionID: "main", action: "shell", resources: ["ls"], source: { type: "tool", messageID: "msg", id: "c" } }
+  e.requests.permissions.push(request)
+  e.event("permission.asked", request)
+  for (const end = Date.now() + 8000; !existsSync(join(e.home, "opened")); await pause(10)) assert.ok(Date.now() < end)
+  const before = performance.now()
+  await e.run("tool", "execute.before", { sessionID: "child", messageID: "m", agent: "bridge-scout", id: "c2", tool: "read", codemode: false, input: { path: "a" } })
+  await e.run("tool", "execute.after", { sessionID: "child", messageID: "m", agent: "bridge-scout", id: "c2", tool: "read", codemode: false, input: {}, status: "completed" })
+  assert.ok(performance.now() - before < 100)
+  e.requests.permissions.splice(0)
 })

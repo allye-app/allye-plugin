@@ -1,7 +1,7 @@
 /**
  * Runs the packaged hook scripts for OpenCode: hooks/live-report.sh for each payload of events.ts, one after another per
- * session, and hooks/session-preferences.sh once per new or compacted session. OpenCode never waits for the reporter and
- * never sees an error of it. The credential file is only looked at from outside (does it exist, is it still the same one);
+ * session, hooks/session-preferences.sh once per new or compacted session, and hooks/live-answer.sh for each open request
+ * that waits.ts opens at Allye. OpenCode never waits for the reporter and never sees an error of it. The credential file is only looked at from outside (does it exist, is it still the same one);
  * its content is the scripts' business.
  */
 import { spawn, type ChildProcess } from "node:child_process"
@@ -9,7 +9,9 @@ import { lstatSync } from "node:fs"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { apply, empty, fromEvent, limit, remember, unknownSession, type Live, type Payload, type Signal } from "./events.ts"
+import type { Writable } from "node:stream"
+import { apply, empty, fromAfter, fromBefore, fromEvent, limit, remember, unknownSession, type Live, type Payload, type Signal } from "./events.ts"
+import { memory, waits, within, type Answering, type Memory, type Script } from "./waits.ts"
 
 type Env = Record<string, string | undefined>
 type SessionInfo = Parameters<typeof remember>[1]
@@ -20,6 +22,8 @@ export type RunnerOptions = {
   directory: string
   /** OpenCode's `session.get`. */
   session: (id: string) => Promise<SessionInfo & { parentID?: string }>
+  /** Without it, requests are only shown as waiting. */
+  answering?: Answering
   env?: Env
   home?: string
   /** Milliseconds; shorter in tests. */
@@ -27,9 +31,10 @@ export type RunnerOptions = {
 }
 /** What a script printed, and what it said on its error output. */
 export type Output = { ok: boolean; text: string; error: string }
+type ToolCall = { sessionID: string; messageID: string; id: string; tool: string; codemode?: boolean }
 export type Runner = ReturnType<typeof runner>
 
-const LIMITS = { report: 20_000, preferences: 5_000, session: 5_000, command: 60_000 }
+const LIMITS = { report: 20_000, preferences: 5_000, session: 5_000, command: 60_000, answer: 120_000, cancel: 5_000 }
 const MAX_QUEUE = 200
 const MAX_OUTPUT = 1_000_000
 const KEY = /^[A-Z][A-Z0-9]{1,9}-[0-9]+(\.[0-9]+)?$/
@@ -44,20 +49,14 @@ export function dataFolder(env: Env, home: string): string | undefined {
 }
 
 /** What must outlive a reload of the plugin after a settings change, or sessions would start twice and preferences be read again. */
-type Store = { credential?: string; live: Live; queues: Map<string, Payload[]>; preferences: Map<string, { credential?: string; text: Promise<string> }> }
+type Store = { credential?: string; live: Live; queues: Map<string, Payload[]>; preferences: Map<string, { credential?: string; text: Promise<string> }>; answers: Memory }
 const STORES = Symbol.for("allye-opencode.live.1")
 function storeOf(key: string): Store {
   const all = ((globalThis as Record<symbol, unknown>)[STORES] ??= new Map()) as Map<string, Store>
-  const store = all.get(key) ?? { live: empty(), queues: new Map(), preferences: new Map() }
+  const store = all.get(key) ?? { live: empty(), queues: new Map(), preferences: new Map(), answers: memory() }
   all.set(key, store)
   return store
 }
-
-const within = <T>(ms: number, work: Promise<T>) =>
-  new Promise<T | undefined>((resolve) => {
-    const timer = setTimeout(resolve, ms, undefined)
-    work.then(resolve, () => resolve(undefined)).finally(() => clearTimeout(timer))
-  })
 
 export function runner(options: RunnerOptions) {
   const env = options.env ?? process.env
@@ -95,6 +94,17 @@ export function runner(options: RunnerOptions) {
     return on
   }
 
+  /** The pairing, while Live and the texts are on: the switches that hooks/live-answer.sh reads too. Any entry counts. */
+  const answerable = () => {
+    try {
+      const now = credential()
+      const off = (name: string) => lstatSync(join(data!, "live", name), { throwIfNoEntry: false }) !== undefined
+      return now === undefined || ["off", "disabled", "activity-off", "detailed-off"].some(off) ? undefined : now
+    } catch {
+      return undefined
+    }
+  }
+
   /** The whole group: a script that hangs usually hangs in a program it started. */
   const kill = (child: ChildProcess) => {
     const send = (signal: NodeJS.Signals) => {
@@ -107,16 +117,21 @@ export function runner(options: RunnerOptions) {
     setTimeout(() => child.exitCode === null && child.signalCode === null && send("SIGKILL"), 1000).unref()
   }
 
-  /** `bash <path>`: the executable bit can get lost on the way to npm. The environment is closed: nothing else is inherited. */
+  /** The environment of every script is closed: nothing else is inherited. */
+  const closed = (more: Env = {}) => {
+    const given: Env = { PATH: env.PATH, HOME: home, CLAUDE_PLUGIN_DATA: data, ...more }
+    for (const name of ["ALLYE_SPEC", "ALLYE_TASK"]) if (KEY.test(env[name] ?? "")) given[name] = env[name]
+    return Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) as NodeJS.ProcessEnv
+  }
+
+  /** `bash <path>`: the executable bit can get lost on the way to npm. */
   const run = (script: string, args: readonly string[], { input = "", ms, output = false, more = {} }: { input?: string; ms: number; output?: boolean; more?: Env }) =>
     new Promise<Output | undefined>((resolve) => {
       if (!data || stop.signal.aborted) return resolve(undefined)
-      const given: Env = { PATH: env.PATH, HOME: home, CLAUDE_PLUGIN_DATA: data, ...more }
-      for (const name of ["ALLYE_SPEC", "ALLYE_TASK"]) if (KEY.test(env[name] ?? "")) given[name] = env[name]
       const child = spawn("bash", [join(options.hooksDir, script), ...args], {
         cwd: "/",
         detached: true,
-        env: Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) as NodeJS.ProcessEnv,
+        env: closed(more),
         stdio: ["pipe", output ? "pipe" : "ignore", output ? "pipe" : "ignore"],
       })
       children.add(child)
@@ -137,6 +152,47 @@ export function runner(options: RunnerOptions) {
       child.stdin!.on("error", () => {}) // it ended without reading
       child.stdin!.end(input)
     }).catch(() => undefined)
+
+  /** hooks/live-answer.sh for one request. It is not in `children`: it needs time to cancel its request (S-09). */
+  const answer = (payload: object): Script => {
+    const child = spawn("bash", [join(options.hooksDir, "live-answer.sh")], { cwd: "/", detached: true, env: closed(), stdio: ["pipe", "pipe", "ignore", "pipe"] })
+    const confirmation = child.stdio[3] as Writable
+    const killAll = () => {
+      try {
+        process.kill(-child.pid!, "SIGKILL")
+      } catch {} // gone already
+    }
+    const timer = setTimeout(killAll, limits.answer)
+    timer.unref()
+    const ended = new Promise<void>((resolve) => {
+      child.on("error", () => resolve())
+      child.on("exit", () => resolve())
+    })
+    void ended.then(() => clearTimeout(timer))
+    const line = new Promise<string | undefined>((resolve) => {
+      let text = ""
+      child.stdout!.setEncoding("utf8").on("data", (part: string) => {
+        text = (text + part).slice(0, MAX_OUTPUT)
+        if (text.includes("\n")) resolve(text.trimEnd())
+      })
+      child.on("error", () => resolve(undefined))
+      child.on("close", () => resolve(undefined))
+    })
+    for (const pipe of [child.stdin!, confirmation]) pipe.on("error", () => {}) // it ended without reading
+    child.stdin!.end(JSON.stringify(payload))
+    return {
+      line,
+      confirm: (applied) => void confirmation.end(applied ? "applied\n" : ""),
+      async stop() {
+        // Only the script itself: a program that it runs right now may hold the id of the request to cancel.
+        if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return
+        child.kill("SIGTERM")
+        const hard = setTimeout(killAll, limits.cancel)
+        await ended
+        clearTimeout(hard)
+      },
+    }
+  }
 
   const pump = async (id: string) => {
     const queue = store.queues.get(id)
@@ -168,6 +224,9 @@ export function runner(options: RunnerOptions) {
     }
     if (stop.signal.aborted || !reporting()) return
     for (const payload of apply(store.live, signal)) send(payload)
+    if (signal.type === "asked") follow()
+    // OpenCode drops the requests of a turn that was stopped, without a signal for them.
+    if (signal.type === "interrupted" || signal.type === "failed" || signal.type === "ended") answers?.look()
   }
   /** One after another, so that a session that must be read first does not let a later signal pass. */
   let last = Promise.resolve()
@@ -177,6 +236,26 @@ export function runner(options: RunnerOptions) {
       const next = make()
       if (next) last = last.then(() => handle(next)).catch(() => {})
     } catch {} // BR-06: never the caller's problem
+  }
+
+  const { answering } = options
+  const answers =
+    answering &&
+    waits(
+      {
+        ...answering,
+        start: answer,
+        credential: answerable,
+        async base(id) {
+          const folder = (await options.session(id)).location?.directory
+          return answering.folder !== undefined && folder === options.directory ? folder : undefined
+        },
+        gone: ({ session, request }) => signal(() => ({ type: "closed", id: session, request })),
+      },
+      store.answers,
+    )
+  const follow = () => {
+    for (const [top, run] of store.live.runs) for (const [request, { session, payload }] of run.open) answers?.asked({ request, session, top, form: payload.tool_name !== undefined })
   }
 
   const readPreferences = async (id: string) => {
@@ -191,11 +270,25 @@ export function runner(options: RunnerOptions) {
   }
 
   for (const id of store.queues.keys()) void pump(id)
+  if (reporting()) follow() // what was open when the plugin was loaded again
   return {
     data,
     script: join(options.hooksDir, "allye-hooks.sh"),
     paired: () => credential() !== undefined,
     signal,
+    /** `execute.before`, for a call that the role check let through, and `execute.after`. */
+    before: (event: ToolCall & { input: unknown }) =>
+      signal(() => {
+        answers?.before(event)
+        return fromBefore(event)
+      }),
+    after: (event: ToolCall & { status: string }) =>
+      signal(() => {
+        answers?.after(event)
+        return fromAfter(event)
+      }),
+    /** Ends the waits for answers, then does `work`: for a switch that forbids them. */
+    quiet: <T>(work: () => Promise<T>) => (answers ? answers.quiet(work) : work()),
     /** The user's pinned preferences for a request of this session, or "". Read once, until `compacted`. */
     async preferences(id: string): Promise<string> {
       const now = credential()
@@ -216,7 +309,10 @@ export function runner(options: RunnerOptions) {
         try {
           for await (const event of subscribe(stop.signal)) {
             if (event.type === "session.deleted" || event.type === "session.archived") store.preferences.delete((event.data as { sessionID: string }).sessionID)
-            signal(() => fromEvent(event))
+            const next = fromEvent(event)
+            // At once, not after what the queue still reads: no later answer may be applied.
+            if (next?.type === "closed") answers?.closed(next.request)
+            signal(() => next)
           }
         } catch {}
         await pause(1000, undefined, { signal: stop.signal, ref: false }).catch(() => {})
@@ -224,6 +320,7 @@ export function runner(options: RunnerOptions) {
     },
     dispose() {
       stop.abort()
+      answers?.dispose()
       for (const child of children) kill(child)
     },
   }

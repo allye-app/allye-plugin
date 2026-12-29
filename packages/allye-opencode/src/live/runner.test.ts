@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
+import type { Form, Permission } from "./answers.ts"
 import { fromBefore, fromEvent, type Signal } from "./events.ts"
 import { dataFolder, runner, safePath, type RunnerOptions } from "./runner.ts"
 
@@ -57,6 +58,7 @@ function setup(t: TestContext, { paired = true, env = {} as Record<string, strin
   return {
     home, hooksDir, data, log, script, credential, start,
     sent: (): Any[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []),
+    lines: (name: string) => (existsSync(join(home, name)) ? readFileSync(join(home, name), "utf8").trim().split("\n") : []),
     names: () => (existsSync(log) ? [...readFileSync(log, "utf8").matchAll(/"hook_event_name":"(\w+)"/g)].map((m) => m[1]) : []),
     flag: (name: string, on = true) => {
       mkdirSync(join(data, "live"), { recursive: true, mode: 0o700 })
@@ -300,6 +302,191 @@ test("the events are followed until the plugin is unloaded, also after the strea
   live.dispose()
   await done
   assert.deepEqual([streams, closed], [2, true])
+})
+
+// ─── Answers from Allye ───
+
+/** What OpenCode holds, and the signals it gives. */
+function requests() {
+  const [permissions, forms, replies] = [[] as Permission[], [] as Form[], [] as Any[]]
+  let give: (event: Any) => void = () => {}
+  const drop = (id: string) => void permissions.splice(permissions.findIndex((one) => one.id === id), 1)
+  return {
+    replies, drop,
+    answering: {
+      folder: "/work/app", project: "prj_1",
+      servers: async () => [],
+      permissions: async (id: string) => permissions.filter((one) => one.sessionID === id),
+      forms: async (id: string) => forms.filter((one) => one.sessionID === id),
+      reply: async (reply: Any) => {
+        replies.push(reply)
+        drop(reply.requestID)
+        give({ type: "permission.replied", data: reply })
+      },
+      answer: async (input: Any) => void replies.push(input),
+    },
+    listen: (live: ReturnType<typeof runner>) =>
+      void live.listen(async function* (signal) {
+        const events: Any[] = []
+        let wake = () => {}
+        give = (event) => (events.push(event), wake())
+        signal.addEventListener("abort", () => wake())
+        while (!signal.aborted) {
+          while (events.length) yield events.shift()
+          await new Promise<void>((resolve) => (wake = resolve))
+        }
+      }),
+    ask: (id: string, action = "read", resources = ["src/a.ts"]) => {
+      const request = { id, sessionID: "ses_main", action, resources, source: { type: "tool", messageID: "msg", id: `call_${id}` } }
+      permissions.push(request)
+      give({ type: "permission.asked", data: request })
+    },
+    replied: (id: string) => {
+      drop(id)
+      give({ type: "permission.replied", data: { sessionID: "ses_main", requestID: id, reply: "once" } })
+    },
+  }
+}
+const read = (id: string) => ({ sessionID: "ses_main", messageID: "msg", id: `call_${id}`, tool: "read", input: { path: "src/a.ts" } })
+
+test("AC-12, S-08: the answer script gets its payload on stdin and a closed environment, and the word only after OpenCode's yes", async (t) => {
+  const o = requests()
+  const s = setup(t, { answering: o.answering, env: { LIVE_ANSWER_DEBUG: "1", ALLYE_API_URL: "x", BASH_ENV: "/evil" } })
+  s.script("live-answer.sh", `env >'${s.home}/env'; echo "$#" >'${s.home}/args'; cat >'${s.home}/payload'; echo '{"option":"allow_once"}'; IFS= read -r -t 5 word <&3; echo "word $word" >'${s.home}/word.new'; mv '${s.home}/word.new' '${s.home}/word'`)
+  const live = s.start()
+  o.listen(live)
+  live.before(read("per_1"))
+  o.ask("per_1")
+  await until(() => existsSync(join(s.home, "word")))
+  assert.deepEqual(s.lines("word"), ["word applied"])
+  assert.deepEqual(o.replies, [{ sessionID: "ses_main", requestID: "per_1", reply: "once" }])
+  assert.deepEqual(JSON.parse(s.lines("payload")[0]), {
+    hook_event_name: "PermissionRequest", session_id: "ses_main", tool_name: "Read", tool_input: { file_path: "/work/app/src/a.ts" },
+    opencode: { request: "per_1", options: ["allow_once", "deny"], more: false, high: false, folder: "/work/app" },
+  })
+  assert.deepEqual(s.lines("env").map((line) => line.split("=")[0]).filter((name) => !["PWD", "SHLVL", "_", "OLDPWD"].includes(name)).sort(), ["CLAUDE_PLUGIN_DATA", "HOME", "PATH"])
+  assert.deepEqual(s.lines("args"), ["0"])
+})
+
+test("AC-14, S-09: a stop reaches only the script, which gets time to cancel; one that never ends is killed with its group", async (t) => {
+  const o = requests()
+  const s = setup(t, { answering: o.answering, limits: { cancel: 2500 } })
+  s.script("live-answer.sh", `trap 'stopped=1' TERM; echo x >>'${s.home}/started'; sleep 2.4 && [ "$stopped" = 1 ] && echo cancelled >>'${s.home}/end'`)
+  const live = s.start()
+  o.listen(live)
+  o.ask("per_1")
+  await until(() => s.lines("started").length === 1)
+  o.replied("per_1")
+  await until(() => s.lines("end").length === 1)
+
+  s.script("live-answer.sh", `trap '' TERM; sleep 60 & echo $! >'${s.home}/pid'; wait`)
+  o.ask("per_2")
+  await until(() => existsSync(join(s.home, "pid")))
+  const before = performance.now()
+  let ended = 0
+  await live.quiet(async () => void (ended = performance.now() - before))
+  assert.ok(ended >= 2000 && ended < 5000, String(ended))
+  await until(() => {
+    try {
+      return /^\d+ \(.*\) Z/.test(readFileSync(`/proc/${s.lines("pid")[0]}/stat`, "utf8"))
+    } catch {
+      return true
+    }
+  })
+})
+
+test("AC-16, S-07: with any switch off no answer script starts", async (t) => {
+  for (const flag of ["off", "disabled", "activity-off", "detailed-off", "none"]) {
+    const o = requests()
+    const s = setup(t, { answering: o.answering })
+    s.script("live-answer.sh", `echo x >>'${s.home}/started'`)
+    const live = s.start()
+    o.listen(live)
+    o.ask("per_1")
+    await until(() => s.names().includes("PermissionRequest"))
+    if (flag !== "none") s.flag(flag)
+    await pause(1300)
+    assert.equal(s.lines("started").length, flag === "none" ? 1 : 0, flag)
+  }
+})
+
+test("AC-14, BR-11: a request that is gone without a signal ends the wait, and the session goes on in Live", async (t) => {
+  const o = requests()
+  const s = setup(t, { answering: o.answering })
+  s.script("live-answer.sh", `trap 'echo cancelled >>"${s.home}/end"; exit 0' TERM; echo x >>'${s.home}/started'; while :; do sleep 0.05; done`)
+  const live = s.start()
+  o.listen(live)
+  live.signal(execution("started"))
+  o.ask("per_1")
+  await until(() => s.lines("started").length === 1)
+  o.drop("per_1")
+  await until(() => s.names().length === 4, 3000)
+  assert.deepEqual(s.names(), ["SessionStart", "UserPromptSubmit", "PermissionRequest", "UserPromptSubmit"])
+  await until(() => s.lines("end").length === 1, 900)
+
+  o.ask("per_2")
+  await until(() => s.lines("started").length === 2)
+  o.drop("per_2")
+  live.signal(execution("interrupted"))
+  await until(() => s.lines("end").length === 2, 900) // at once, not with the next look
+})
+
+test("a reload of the plugin ends the wait, and opens what OpenCode still holds once more", async (t) => {
+  const o = requests()
+  const s = setup(t, { answering: o.answering })
+  s.script("live-answer.sh", `trap 'sleep 0.3; echo end >>"${s.home}/order"; exit 0' TERM; echo start >>'${s.home}/order'; while :; do sleep 0.05; done`)
+  for (const count of [1, 3, 4]) {
+    const live = s.start()
+    o.listen(live)
+    if (count === 1) o.ask("per_1")
+    await until(() => s.lines("order").length === count)
+    if (count < 4) await pause(100)
+    else await pause(1500)
+    live.dispose()
+    if (count === 3) await until(() => s.lines("order").length === 4)
+  }
+  assert.deepEqual(s.lines("order"), ["start", "end", "start", "end"])
+})
+
+test("with the real answer script: opened, applied in OpenCode, then delivered; settled in OpenCode, it is cancelled", async (t) => {
+  const calls: Any[] = []
+  const server = createServer((request, response) => {
+    let body = ""
+    request.on("data", (part) => (body += part)).on("end", async () => {
+      const path = `${request.method} ${request.url}`
+      if (request.url!.startsWith("/api/live/requests")) calls.push({ path, body: body && JSON.parse(body), applied: o.replies.length })
+      const count = calls.filter((one) => one.path === "POST /api/live/requests").length
+      if (path === "POST /api/live/requests" && count === 2) await pause(1000) // a slow open
+      const data =
+        path === "POST /api/live/requests" ? { id: `req_${count}`, answerable: true, created: true, expiresAt: new Date(Date.now() + 100_000).toISOString() }
+        : path.endsWith("/wait") ? { status: "answered", decision: { behavior: "deny", option: "deny", message: "Use\u0007 the other one" } }
+        : {}
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ success: true, data }))
+    })
+  })
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready))
+  t.after(() => void server.close())
+  const o = requests()
+  const s = setup(t, { hooksDir: resolve(import.meta.dirname, "../../../../hooks"), answering: o.answering })
+  s.credential(JSON.stringify({ token: `alyh_${"a".repeat(43)}`, email: "me@example.com", tenantName: "Org", deviceName: "box", apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, clientKind: "opencode" }))
+  const live = s.start()
+  o.listen(live)
+  o.ask("per_1", "shell", ["curl MARKER"])
+  await until(() => calls.length === 3)
+  assert.deepEqual(calls.map((one) => [one.path, one.applied]), [["POST /api/live/requests", 0], ["GET /api/live/requests/req_1/wait", 0], ["POST /api/live/requests/req_1/ack", 1]])
+  assert.deepEqual(o.replies, [{ sessionID: "ses_main", requestID: "per_1", reply: "reject", message: "Use the other one" }])
+  assert.deepEqual([calls[0].body.risk, calls[0].body.tool, calls[0].body.options.map((one: Any) => one.id)], ["high", "Bash", ["allow_once", "deny"]])
+  assert.doesNotMatch(JSON.stringify(calls), /MARKER|ses_main|per_1|\/work/)
+
+  o.ask("per_2")
+  await until(() => calls.length === 4)
+  o.replied("per_2")
+  const before = performance.now()
+  await until(() => calls.length === 5)
+  assert.equal(calls[4].path, "POST /api/live/requests/req_2/cancel")
+  assert.ok(performance.now() - before < 3000)
+  await pause(300)
+  assert.deepEqual([calls.length, o.replies.length], [5, 1])
 })
 
 test("with the real scripts: a session with a helper reaches Allye as `opencode`, without any of the planted texts", async (t) => {
