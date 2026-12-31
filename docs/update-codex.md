@@ -67,7 +67,7 @@ allye_move
 unset -f allye_move
 ```
 
-From then on the block above updates Live.
+What stands above about a new version and the review of its hooks holds here too. From then on the block above updates Live.
 
 ## Step 5: Confirm
 

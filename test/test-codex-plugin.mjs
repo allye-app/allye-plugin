@@ -20,6 +20,7 @@ const read = (p) => readFileSync(join(root, p), "utf8"), json = (p) => JSON.pars
 const VERSIONS = {
   "1.0.0": "d0667b2da98bf5a473de109324a0e6895df9e1e8aefb991b33f2f49aba8de848",
   "1.1.0": "7640c2cf844467de091cfc1daefd5990c2adb06bb3f557652a708fdcbdcd1815",
+  "1.1.1": "f06658063d4332fede7bb9269d443ac6af04d5bda024d7834375972f49e42cdb",
 };
 
 const temps = [];
