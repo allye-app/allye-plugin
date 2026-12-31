@@ -42,7 +42,7 @@ Which OpenCode runs here decides what may be installed. The block reads it with 
 | 2.6.7 or newer | the full plugin |
 | 2.0 to 2.6.6 | refused: update OpenCode to 2.6.7 or newer first |
 | 1.18.29 to 1.x | the full plugin |
-| older than 1.18.29 | refused: update OpenCode first. An Allye that is already installed keeps working |
+| older than 1.18.29 | refused: update OpenCode first. An Allye that is already installed keeps working, except an entry under the old package name without a version or above 4.2.0: it is not safe to keep, see "Once: from the old package name" |
 | cannot be read | refused: say so to the user |
 
 No Allye below 5.0.0 is offered, because `@allye/opencode` starts with that version.
@@ -81,7 +81,7 @@ if [ "$OCMAJOR" -ge 2 ] && [ "$OCNUM" -lt 2000006000007 ]; then
   exit 1
 fi
 if [ "$OCNUM" -lt 1000018000029 ]; then
-  echo "This is OpenCode $OCV. Allye needs 1.18.29 or newer: update OpenCode first. Nothing was changed. An Allye that is already installed keeps working." >&2
+  echo "This is OpenCode $OCV. Allye needs 1.18.29 or newer: update OpenCode first. Nothing was changed. An Allye that is already installed keeps working. An allye-opencode entry without a version or above 4.2.0 is not safe to keep: pin it to its exact installed version, 4.2.0 or older, or remove it until OpenCode is updated." >&2
   exit 1
 fi
 X="${XDG_CONFIG_HOME:-}"
@@ -107,7 +107,7 @@ fi
 # Allye can stand under the keys of OpenCode 1 (plugin, mcp.allye), of OpenCode 2 (plugins, mcp.servers.allye) or both.
 DEFS='
   def pkg: if type == "array" then .[0] elif type == "object" then .package else . end;
-  def isa: pkg | type == "string" and test("(^|[/:@])allye[A-Za-z0-9_.-]*[-/](opencode|plugin)");
+  def isa: pkg | type == "string" and test("(^|[/:@])allye[A-Za-z0-9_.-]*-(opencode|plugin)|@allye[A-Za-z0-9_.-]*/(opencode|plugin)");
   # The package had the name allye-opencode until 4.2.0. A higher version there, or none, is not from Allye.
   def old_name: pkg | test("\\Aallye-opencode(@[0-9]+\\.[0-9]+\\.[0-9]+)?\\z");
   def old_ours: pkg | test("\\Aallye-opencode@[0-9]+\\.[0-9]+\\.[0-9]+\\z") and ((split("@")[1] | split(".") | map(tonumber)) <= [4, 2, 0]);
@@ -229,6 +229,7 @@ The npm package was called `allye-opencode` until version 4.2.0. **A version abo
 
 - An entry `allye-opencode@<version>` up to 4.2.0 is replaced without a question of its own.
 - For an entry above 4.2.0 or without a version, the block stops and says that it is not from Allye. Show this warning to the user, and only after the user's yes to exactly that set `ALLYE_REPLACE` to the shown text and run the block again.
+- OpenCode is older than 1.18.29, so nothing can be replaced yet: an `allye-opencode` entry without a version or above 4.2.0 is not safe to keep. The user pins it to its exact installed version, 4.2.0 or older, or removes it until OpenCode is updated.
 - Something fails after the change: the backup is the way back. An old entry goes back only with its exact version, 4.2.0 or older, never without a version.
 
 ## Step 4: Authenticate

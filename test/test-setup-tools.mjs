@@ -230,18 +230,27 @@ test("ALY-369: a user of Pi with the git source of the old address finds the rem
   for (const t of ["remove that exact source string", 'section "Once: Claude Code with the marketplace of the old address" of `docs/setup-tools.md` in [the repository](https://github.com/devshire-inc/allye-plugin)']) assert.ok(pi.includes(t), t);
 });
 
+test("ALY-369 BR-08: the Pi and OMP guides offer no version below 5.0.0", () => {
+  for (const which of ["pi", "omp"]) for (const [version, ok] of [["4.2.0", false], ["0.0.1", false], ["5.0.0", true], ["10.1.0", true]]) {
+    const r = run(blocks(section(read(`docs/install-${which}.md`), "Install the package"))[0].replace("RAW=''", `RAW='${version}'`), { HOME: home() });
+    assert.equal(r.code === 0, ok, `${which} ${version}: ${r.all}`);
+    assert.equal(r.all.includes(`Allye ${version} is not offered`), !ok, `${which} ${version}: ${r.all}`);
+    assert.equal(r.all.includes(`Installing Allye ${version}`), ok, `${which} ${version}`);
+  }
+});
+
 test("ALY-369 AC-08: each guide replaces the old package once, after the look at npm, and warns about what is not from Allye", () => {
   const PLACE = "Once: from the old package name", once = (file, h) => { const text = read(file), i = text.indexOf(`\n${h} ${PLACE}\n`); assert.ok(i > 0, file); return text.slice(i).split(/\n#{2,3} /)[1]; };
   const warn = ["is not from Allye", "4.2.0", "after the user's yes to exactly"];
   const rules = {
-    "docs/install-pi.md": ["`pi remove` with that exact source", "npm check above has passed", "npm:allye-pi", "never without a version", "exactly one"],
+    "docs/install-pi.md": ["`pi remove` with that exact source", "npm check above has passed", "npm:allye-pi", "never without a version", "exactly one", "Never put back a git source with the old address", "the same tag at `devshire-inc/allye-plugin`"],
     "docs/install-omp.md": ["`omp plugin uninstall allye-pi`", "npm check above has passed", "never use `--force`", "never without a version", "exactly one"],
-    "docs/install-opencode.md": ["where it stands, with its options", "`allye-opencode`", "ALLYE_REPLACE"],
-    "docs/update-opencode.md": ["where it stands, with its options", "`allye-opencode`", "ALLYE_REPLACE"],
+    "docs/install-opencode.md": ["where it stands, with its options", "is not safe to keep", "`allye-opencode`", "ALLYE_REPLACE"],
+    "docs/update-opencode.md": ["where it stands, with its options", "is not safe to keep", "`allye-opencode`", "ALLYE_REPLACE"],
   };
   for (const [file, texts] of Object.entries(rules)) { const text = once(file, "###"); for (const t of [...warn, ...texts]) assert.ok(text.includes(t), `${file}: ${t}`); }
   const setup = once("docs/setup-tools.md", "##");
-  for (const t of ["`old`", "is not from Allye", "4.2.0", "`pi remove` with the `source`", "`omp plugin uninstall allye-pi`", "Never use `--force`", "after the npm check", "opencode.jsonc", "never without a version"]) assert.ok(setup.includes(t), t);
+  for (const t of ["`old`", "is not from Allye", "4.2.0", "`pi remove` with the `source`", "`omp plugin uninstall allye-pi`", "Never use `--force`", "after the npm check", "opencode.jsonc", "never without a version", "never a git source with the old address", "the same tag at `devshire-inc/allye-plugin`", "is not safe to keep"]) assert.ok(setup.includes(t), t);
   for (const part of ["What each tool needs", "Step 1"]) assert.ok(section(guide, part).includes(PLACE), part);
   assert.match(read("README.md"), /\*\*Old package names\.\*\*[^\n]*not from Allye[^\n]*#once-from-the-old-package-name/);
 });
@@ -442,7 +451,7 @@ test("OpenCode: nothing of the user is lost without a yes, and the question show
 
 test("ALY-355 AC-06, ALY-369 BR-08: each row of the version table, before any change and with the way it names", () => {
   const old2 = /This is OpenCode 2\.\d+\.\d+\. Allye needs 2\.6\.7 or newer: update OpenCode first\. Nothing was changed\./;
-  const old1 = /Allye needs 1\.18\.29 or newer: update OpenCode first\. Nothing was changed\. An Allye that is already installed keeps working\./;
+  const old1 = /Allye needs 1\.18\.29 or newer: update OpenCode first\. Nothing was changed\. An Allye that is already installed keeps working\. An allye-opencode entry without a version or above 4\.2\.0 is not safe to keep: pin it to its exact installed version, 4\.2\.0 or older, or remove it until OpenCode is updated\./;
   const need5 = /is not offered: @allye\/opencode starts with 5\.0\.0\. Nothing was changed\./, unread = /cannot be read from opencode --version; nothing was changed/;
   const rows = [
     ["2.6.7", "5.0.0"], ["2.10.0", "5.0.0"], ["3.0.0", "10.1.0"], ["opencode v2.7.1", "5.0.0"], ["1.18.29", "5.0.0"], ["1.19.6", "5.0.0"],
@@ -491,7 +500,7 @@ test("ALY-355 AC-05: on OpenCode 2 Allye is updated where it stands, all else st
     "the new name, older": [{ plugin: ["@allye/opencode@0.0.1", "mine"] }, [A, "mine"], undefined, { allye: GOOD }],
     "the old name and the new one": [{ plugin: ["allye-opencode@4.2.0", "mine", "@allye/opencode@5.0.0"] }, [A, "mine"], undefined, { allye: GOOD }],
     "the old name and the new one, under the new key": [{ plugins: ["@allye/opencode@5.0.0", { package: "allye-opencode@3.0.0", options: { a: 1 } }] }, undefined, [{ package: A, options: { a: 1 } }], { allye: GOOD }],
-    "names that only look alike a little": [{ plugin: ["allye-themes", "@allye/other", "opencode"] }, ["allye-themes", "@allye/other", "opencode", A], undefined, { allye: GOOD }],
+    "names that only look alike a little": [{ plugin: ["allye-themes", "@allye/other", "opencode", "file:///home/me/allye/plugins/mine.js"] }, ["allye-themes", "@allye/other", "opencode", "file:///home/me/allye/plugins/mine.js", A], undefined, { allye: GOOD }],
     "a server named servers": [{ mcp: { servers: { ...other, allye: 1 } } }, [A], undefined, { servers: { ...other, allye: 1 }, allye: GOOD }],
     "the old allye-mcp under the new key": [{ mcp: { servers: { "allye-mcp": { type: "remote", url: "https://allye-mcp.devshire.app/mcp" }, other } } }, [A], undefined, { servers: { other }, allye: GOOD }],
   };

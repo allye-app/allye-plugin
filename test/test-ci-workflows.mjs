@@ -182,7 +182,7 @@ for (const [n, t] of mutations) {
   const script = guardStep(parseJobs(release)['publish-pi'] || ''), A = 'a'.repeat(40), B = 'b'.repeat(40);
   const dir = mkdtempSync(join(tmpdir(), 'allye guard '));
   try {
-    writeFileSync(join(dir, 'git'), '#!/bin/bash\n[ "$1" = ls-remote ] && [ "$2" = https://github.com/devshire-inc/allye-plugin.git ] && [ "$3" = "refs/tags/v$VERSION" ] || exit 9\n[ -z "$FAKE_FAIL" ] || exit 128\nprintf "%b" "$FAKE_REFS"\n', { mode: 0o755 });
+    writeFileSync(join(dir, 'git'), '#!/bin/bash\n[ "$1" = ls-remote ] && [ "$2" = https://github.com/devshire-inc/allye-plugin.git ] && [ "$3" = "refs/tags/v$VERSION" ] && [ "$4" = "refs/tags/v$VERSION^{}" ] || exit 9\n[ -z "$FAKE_FAIL" ] || exit 128\nprintf "%b" "$FAKE_REFS"\n', { mode: 0o755 });
     const go = (VERSION, FAKE_REFS, FAKE_FAIL = '') => spawnSync('bash', ['-c', script ?? 'exit 99'], { encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'devshire-inc/allye-plugin', VERSION, SHA: A, FAKE_REFS, FAKE_FAIL } }).status;
     const tag = (v, sha, end = '') => `${sha}\\trefs/tags/v${v}${end}\\n`;
     for (const [name, status, want] of [

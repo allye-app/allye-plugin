@@ -224,9 +224,15 @@ test("ALY-369 AC-08: a package under an old name is replaced or refused, never c
     ["opencode", open("@allye/opencode"), { state: "older" }], ["opencode", open("allye-opencode@3.2.0", "@allye/opencode@3.2.0"), both("allye-opencode", "@allye/opencode")],
   ], async ([tool, h, plugin], i) => assert.deepEqual((await at(tool, h)).plugin, plugin, `${tool} case ${i}`));
   await each([
-    ["omp", omp(["@allye-x/pi", "3.2.0"])], ["omp", omp(["@allye/pi-x", "3.2.0"])], ["pi", pi("npm:@allye-x/pi@3.2.0")], ["pi", pi("npm:@allye/pi-x@3.2.0")], ["pi", pi("npm:allye/pi@3.2.0")],
+    ["omp", omp(["@allye-x/pi", "3.2.0"])], ["omp", omp(["@allye/pi-x", "3.2.0"])], ["pi", pi("npm:@allye-x/pi@3.2.0")], ["pi", pi("npm:@allye/pi-x@3.2.0")],
     ["opencode", open("@allye-x/opencode@3.2.0")], ["opencode", open("@allye/opencode-x@3.2.0")], ["opencode", open("@evil/allye-opencode@3.2.0")],
   ], async ([tool, h], i) => assert.equal((await at(tool, h)).plugin.state, "stop", `${tool} look-alike ${i}`));
+  // A folder of the user that only has the word in its path is not Allye's.
+  const own = "file:///home/me/allye/plugins/mine.js";
+  await each([
+    ["pi", pi(own), { state: "missing" }], ["pi", pi("/home/me/allye/pi/mine.ts"), { state: "missing" }], ["pi", pi(own, "npm:@allye/pi@3.2.0"), { state: "current", version: "3.2.0", source: "npm:@allye/pi@3.2.0" }],
+    ["opencode", open(own), { state: "missing" }], ["opencode", open("/home/me/allye/opencode/mine.js", "@allye/opencode@3.2.0"), { state: "current", version: "3.2.0" }],
+  ], async ([tool, h, plugin], i) => assert.deepEqual((await at(tool, h)).plugin, plugin, `${tool} own path ${i}`));
 });
 
 test("the plugin of Claude Code is the release only with the same commit, and brings the connection", async () => {

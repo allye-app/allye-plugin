@@ -226,7 +226,7 @@ const PLUGIN = {
       if (j === undefined) continue;
       if (!isObject(j)) return stop(`${f} cannot be read`);
       for (const key of ["plugin", "plugins"]) {
-        const mine = list(own(j, key)).map((p) => (Array.isArray(p) ? p[0] : own(p, "package") ?? p)).filter((s) => typeof s === "string" && /(^|[/:@])allye[\w.-]*[-/](opencode|plugin)/.test(s));
+        const mine = list(own(j, key)).map((p) => (Array.isArray(p) ? p[0] : own(p, "package") ?? p)).filter((s) => typeof s === "string" && /(^|[/:@])allye[\w.-]*-(opencode|plugin)|@allye[\w.-]*\/(opencode|plugin)/.test(s));
         specs.push(...mine);
         if (mine.length) keys.add(key);
       }
@@ -243,7 +243,7 @@ const PLUGIN = {
     const j = json(join(piDir(), "settings.json"));
     if (j === undefined) return { state: "missing" };
     if (!isObject(j)) return stop("the settings of Pi cannot be read");
-    const specs = list(j.packages).map((p) => own(p, "source") ?? p).filter((s) => typeof s === "string" && /allye[\w.-]*[-/](pi|plugin)/.test(s));
+    const specs = list(j.packages).map((p) => own(p, "source") ?? p).filter((s) => typeof s === "string" && /allye[\w.-]*-(pi|plugin)|@allye[\w.-]*\/(pi|plugin)/.test(s));
     if (!specs.length) return { state: "missing" };
     if (specs.length > 1) return several(specs.map((s) => piSource(s).name));
     if (specs[0] === `npm:${PI}`) return { state: "older", source: specs[0] };
@@ -254,7 +254,7 @@ const PLUGIN = {
   omp({ release }) {
     const j = runJson("omp", "plugin", "list", "--json");
     if (!isObject(j) || !Array.isArray(j.npm)) return stop("the list of plugins cannot be read");
-    const mine = [...j.npm, ...list(j.marketplace)].filter((p) => /allye[\w.-]*[-/](pi|plugin)/.test(`${own(p, "name") ?? ""} ${own(p, "id") ?? ""}`));
+    const mine = [...j.npm, ...list(j.marketplace)].filter((p) => /allye[\w.-]*-(pi|plugin)|@allye[\w.-]*\/(pi|plugin)/.test(`${own(p, "name") ?? ""} ${own(p, "id") ?? ""}`));
     if (!mine.length) return { state: "missing" };
     const names = mine.map((p) => [PI, OLD_PI].find((n) => n === own(p, "name")));
     if (mine.length > 1) return several(names);

@@ -64,7 +64,7 @@ The npm package was called `allye-pi` until version 4.2.0. **A version above 4.2
 2. `pi list` shows the old source: `npm:allye-pi@<version>`, `npm:allye-pi`, or a git source with the address that Allye had before, which the section "Once: Claude Code with the marketplace of the old address" of `docs/setup-tools.md` in [the repository](https://github.com/devshire-inc/allye-plugin) names. Show it to the user. Above 4.2.0 or without a version: say that it is not from Allye.
 3. Only after the user's yes to exactly this source: `pi remove` with that exact source, then the pinned install above.
 4. `pi list` shows exactly one Allye source, `npm:@allye/pi` at the pinned version.
-5. The install fails: report it. Only the exact source that was removed may go back, only if it was 4.2.0 or older, never without a version.
+5. The install fails: report it. The way back is only `npm:allye-pi@<version>` with the exact version that was removed, 4.2.0 or older, never without a version. Never put back a git source with the old address, because its tags can come to belong to somebody else: use the same tag at `devshire-inc/allye-plugin`, 4.2.0 or older.
 
 ## Configure the MCP server
 
