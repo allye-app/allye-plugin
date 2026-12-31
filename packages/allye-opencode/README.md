@@ -1,6 +1,6 @@
-# allye-opencode
+# @allye/opencode
 
-An [OpenCode](https://opencode.ai) plugin for [Allye](https://allye.app). Version 4.0.0 or newer runs in OpenCode 2.6.7 or newer and in OpenCode 1.18.29 to 1.x; for an older OpenCode 1 use 3.5.0, the last 3.x release. It:
+An [OpenCode](https://opencode.ai) plugin for [Allye](https://allye.app). It runs in OpenCode 2.6.7 or newer and in OpenCode 1.18.29 to 1.x; for any other version, update OpenCode first. It:
 
 - registers the **Bridge** skill (`/bridge <mode>`) bundled in this package, and the valid [skills of your organization](https://github.com/devshire-inc/allye-plugin/blob/main/docs/install-opencode.md#organization-skills);
 - registers the six Bridge crew subagents (`bridge-archivist`, `bridge-engineer`, `bridge-inspector`, `bridge-pathfinder`, `bridge-scout`, `bridge-shield`), each reading its role file (`skills/bridge/roles/`) with permissions limited to its role. Fields you set for the same agent name in `opencode.json` take precedence; in OpenCode 2 they cannot give a subagent a tool outside its role. Settings under the five ids of older releases apply to the new ones in OpenCode 1 only: in OpenCode 2 rename them ([Renamed agents](https://github.com/devshire-inc/allye-plugin/blob/main/docs/update-opencode.md#renamed-agents));
@@ -16,7 +16,7 @@ Follow the main repository's guide: [docs/install-opencode.md](https://github.co
 ```json
 {
   "mcp": { "allye": { "type": "remote", "url": "https://mcp.allye.app/mcp", "enabled": true } },
-  "plugin": ["allye-opencode@<version>"]
+  "plugin": ["@allye/opencode@<version>"]
 }
 ```
 

@@ -681,7 +681,7 @@ test("S-08: the plugin hash covers the packaged files that are Allye's, and not 
   differs(".mcp.json");
   differs("templates/git-docs/CLAUDE.md", "@AGENTS.md\n");
   differs("templates/git-docs/new.md");
-  differs("package.json", '{"name":"allye-opencode"}');
+  differs("package.json", JSON.stringify({ name: JSON.parse(readFileSync(new URL("../packages/allye-opencode/package.json", import.meta.url), "utf8")).name }));
   differs("dist/index.js");
 });
 

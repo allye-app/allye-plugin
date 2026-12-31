@@ -287,7 +287,7 @@ report_failure() {  # $1 skill id, $2 operation id, $3 token or @pat (no token y
   fi
 }
 
-# The allye-opencode plugin only loads an allye-skills dir that is a real directory
+# The @allye/opencode plugin only loads an allye-skills dir that is a real directory
 # and not group/world-writable; refuse to install into one it would ignore.
 # True when group or others can write to $1.
 others_can_write() {  # $1 = path

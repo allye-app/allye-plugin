@@ -981,7 +981,7 @@ function packaged(root) {
     ...(claude ? [".claude-plugin/plugin.json", ...(has(".mcp.json") ? [".mcp.json"] : [])] : []),
     ...(has("templates/git-docs/.allye-templates") || text("templates/git-docs/CLAUDE.md").startsWith("@AGENTS.md") ? ["templates/git-docs"] : []),
     ...(allyeTable() ? ["crew"] : []),
-    ...["install/crew-models.mjs", "install/tracks.mjs", "install/running.mjs", "packages/allye-pi/src/index.ts", ...(named("package.json") === "allye-opencode" ? ["dist"] : [])].filter(has),
+    ...["install/crew-models.mjs", "install/tracks.mjs", "install/running.mjs", "packages/allye-pi/src/index.ts", ...(named("package.json") === "@allye/opencode" ? ["dist"] : [])].filter(has),
   ];
 }
 

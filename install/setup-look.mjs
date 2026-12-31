@@ -174,6 +174,14 @@ function against(release, version) {
   const d = byVersion(version, release);
   return { state: d < 0 ? "older" : d > 0 ? "newer" : "current", version };
 }
+// Until 4.2.0 the npm packages had other names, and the repository another address. Allye publishes nothing there any more, so what stands
+// there is never current or newer (ALY-369).
+const PI = "@allye/pi", NEW_OPENCODE = "@allye/opencode", OLD_PI = "allye-pi", OLD_OPENCODE = "allye-opencode", OLD_LAST = "4.2.0";
+const replaced = (old, version, source) => (matches(RELEASE, version) && byVersion(version, OLD_LAST) <= 0 ? { state: "older", version, old, ...(source && { source }) } : stop(`the old package ${old}, above ${OLD_LAST} or without a version, is not from Allye`));
+/** Exact names only; undefined for every other text, which is never shown. */
+const piSource = (s) => { const m = s.match(/^(?:npm:(@allye\/pi|allye-pi)(?:@(.+))?|git:github\.com\/((?:devshire-inc|allye-app)\/allye-plugin)(?:@v(.+))?)$/); return m ? { name: m[1] ?? m[3], version: m[2] ?? m[4] } : {}; };
+const openCodeSource = (s) => { const m = s.match(/^(@allye\/opencode|allye-opencode)(?:@(.+))?$/); return m ? { name: m[1], version: m[2] } : {}; };
+const several = (names) => stop(`more than one Allye package: ${names.map((n) => n ?? "another source").join(" and ")}`);
 const files = (dir, rel = "") => readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(dir, `${rel}${e.name}/`) : [`${rel}${e.name}`])).sort();
 const print = (dir) => { const h = createHash("sha256"); for (const f of files(dir)) h.update(`${f}\0`).update(readFileSync(join(dir, f))).update("\0"); return h.digest("hex"); };
 
@@ -218,35 +226,41 @@ const PLUGIN = {
       if (j === undefined) continue;
       if (!isObject(j)) return stop(`${f} cannot be read`);
       for (const key of ["plugin", "plugins"]) {
-        const mine = list(own(j, key)).map((p) => (Array.isArray(p) ? p[0] : own(p, "package") ?? p)).filter((s) => typeof s === "string" && /(^|[/:@])allye-(opencode|plugin)/.test(s));
+        const mine = list(own(j, key)).map((p) => (Array.isArray(p) ? p[0] : own(p, "package") ?? p)).filter((s) => typeof s === "string" && /(^|[/:@])allye[\w.-]*[-/](opencode|plugin)/.test(s));
         specs.push(...mine);
         if (mine.length) keys.add(key);
       }
     }
     if (!specs.length) return { state: "missing" };
     if (keys.size > 1) return stop("an Allye plugin entry under plugin and under plugins, and only one may stay: the install guide asks which");
-    if (specs.length > 1) return stop("more than one Allye plugin entry");
+    if (specs.length > 1) return several(specs.map((s) => openCodeSource(s).name));
     if (one && keys.has("plugins")) return stop("the Allye plugin stands under plugins, which OpenCode 1 does not read");
-    return specs[0] === "allye-opencode" ? { state: "older" } : against(release, specs[0].match(/^allye-opencode@(.+)$/)?.[1]);
+    const { name, version } = openCodeSource(specs[0]);
+    if (name === OLD_OPENCODE) return replaced(name, version);
+    return specs[0] === NEW_OPENCODE ? { state: "older" } : against(release, version);
   },
   pi({ release }) {
     const j = json(join(piDir(), "settings.json"));
     if (j === undefined) return { state: "missing" };
     if (!isObject(j)) return stop("the settings of Pi cannot be read");
-    const specs = list(j.packages).map((p) => own(p, "source") ?? p).filter((s) => typeof s === "string" && /allye-(pi|plugin)/.test(s));
+    const specs = list(j.packages).map((p) => own(p, "source") ?? p).filter((s) => typeof s === "string" && /allye[\w.-]*[-/](pi|plugin)/.test(s));
     if (!specs.length) return { state: "missing" };
-    if (specs.length > 1) return stop("more than one Allye package");
-    if (specs[0] === "npm:allye-pi") return { state: "older", source: specs[0] };
-    const m = specs[0].match(/^(?:npm:allye-pi@|git:github\.com\/devshire-inc\/allye-plugin@v)(\d+\.\d+\.\d+)$/);
-    return m ? { ...against(release, m[1]), source: specs[0] } : stop("an Allye package from another source");
+    if (specs.length > 1) return several(specs.map((s) => piSource(s).name));
+    if (specs[0] === `npm:${PI}`) return { state: "older", source: specs[0] };
+    const { name, version } = piSource(specs[0]);
+    if (name === OLD_PI || name === "allye-app/allye-plugin") return replaced(name, version, specs[0]);
+    return matches(RELEASE, version) ? { ...against(release, version), source: specs[0] } : stop("an Allye package from another source");
   },
   omp({ release }) {
     const j = runJson("omp", "plugin", "list", "--json");
     if (!isObject(j) || !Array.isArray(j.npm)) return stop("the list of plugins cannot be read");
-    const mine = [...j.npm, ...list(j.marketplace)].filter((p) => /allye-(pi|plugin)/.test(`${own(p, "name") ?? ""} ${own(p, "id") ?? ""}`));
+    const mine = [...j.npm, ...list(j.marketplace)].filter((p) => /allye[\w.-]*[-/](pi|plugin)/.test(`${own(p, "name") ?? ""} ${own(p, "id") ?? ""}`));
     if (!mine.length) return { state: "missing" };
-    if (mine.length > 1 || mine[0].name !== "allye-pi") return stop("more than one Allye plugin, or one from another source");
-    return mine[0].enabled === false ? stop("the Allye plugin is switched off") : against(release, mine[0].version);
+    const names = mine.map((p) => [PI, OLD_PI].find((n) => n === own(p, "name")));
+    if (mine.length > 1) return several(names);
+    if (!names[0]) return stop("an Allye plugin from another source");
+    const found = names[0] === OLD_PI ? replaced(OLD_PI, mine[0].version) : against(release, mine[0].version);
+    return mine[0].enabled === false && found.state !== "stop" ? stop("the Allye plugin is switched off") : found;
   },
 };
 
@@ -258,7 +272,7 @@ function openCodeVersion(text) {
   if (!v) return { state: "unknown" };
   const at = v.slice(1).map(Number).join("."), before = (x) => byVersion(at, x) < 0;
   if (+v[1] >= 2 && before("2.6.7")) return { state: "stop", version: at, why: "Allye needs OpenCode 2.6.7 or newer: update OpenCode first" };
-  if (before("1.18.29")) return { state: "stop", version: at, why: "this Allye needs OpenCode 1.18.29 or newer. Two ways: update OpenCode, or install Allye 3.5.0, the last 3.x release, with the install guide. An Allye that is already installed keeps working" };
+  if (before("1.18.29")) return { state: "stop", version: at, why: "Allye needs OpenCode 1.18.29 or newer: update OpenCode first. An Allye that is already installed keeps working" };
   return { state: "ok", version: at };
 }
 const COMMAND = { "claude-code": "claude" };

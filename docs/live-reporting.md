@@ -101,7 +101,7 @@ The Codex plugin `allye-live` (`packages/allye-codex`, Codex 0.180.0 or newer) r
 
 ## OpenCode
 
-In OpenCode 2 (2.6.7 or newer) Live is part of the `allye-opencode` plugin; OpenCode 1 has none. An adapter in the plugin turns what happens in OpenCode into the payloads of the same reporter, `hooks/live-report.sh`, which the package ships as a copy. Only the user pairs, by typing `/allye-hooks pair`; without a pairing no script is started for a session and nothing is sent or loaded. What a real run showed and did not show has [its own page](spikes/live-opencode.md).
+In OpenCode 2 (2.6.7 or newer) Live is part of the `@allye/opencode` plugin; OpenCode 1 has none. An adapter in the plugin turns what happens in OpenCode into the payloads of the same reporter, `hooks/live-report.sh`, which the package ships as a copy. Only the user pairs, by typing `/allye-hooks pair`; without a pairing no script is started for a session and nothing is sent or loaded. What a real run showed and did not show has [its own page](spikes/live-opencode.md).
 
 | In OpenCode | Sends |
 |---|---|

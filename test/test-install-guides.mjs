@@ -1,5 +1,5 @@
 // Guards the install/update guides in docs/: every download is pinned to a release tag,
-// allye-opencode and allye-pi are always installed with an exact version, and nothing
+// @allye/opencode and @allye/pi are always installed with an exact version, and nothing
 // is piped into an interpreter. Reads files only; offline, no dependencies.
 // Scope: docs/install-*.md and docs/update-*.md (README.md is intentionally excluded).
 // Also the OpenBot guide and its shared steps (ALY-327): each rule stands in its section, and Step 0 is executed
@@ -62,7 +62,8 @@ function unpinnedInstall(l) {
     const span = rest.split(/[|;&`]|\)\s*\)/)[0];
     for (let tok of span.split(/\s+/).filter(Boolean)) {
       tok = tok.replace(/[).,;:]+$/, "");
-      const pkg = tok.match(/^["']?(?:npm:)?(allye-(?:pi|opencode))(.*)$/i);
+      if (/^["']?(?:npm:)?allye-(?:pi|opencode)(?![\w-])/i.test(tok)) return true; // the old names
+      const pkg = tok.match(/^["']?(?:npm:)?(@allye\/(?:pi|opencode))(.*)$/i);
       if (pkg && !/^[\w-]/.test(pkg[2]) && !VERSION_OK.test(pkg[2].replace(/["']$/, (q) => (/^@["']/.test(pkg[2]) ? q : "")))) return true;
       const git = tok.match(/^["']?(?:github:|git\+(?:https?|ssh):\/\/(?:[^/]*@)?github\.com\/|https?:\/\/github\.com\/|git@github\.com:)devshire-inc\/allye-plugin(?:\.git)?(.*)$/i);
       if (git && !TAG_OK.test(git[1])) return true;
@@ -120,11 +121,11 @@ function branchDownload(l) {
   return false;
 }
 
-const JQ_LOOK = /==\s*"allye-|\bstartswith\(|\bltrimstr\(|\.\s*==\s*"/;
+const JQ_LOOK = /==\s*"@?allye[-/]|\bstartswith\(|\bltrimstr\(|\.\s*==\s*"/;
 const RULES = [
   { id: "branch-download", test: branchDownload },
   { id: "unpinned-install", test: unpinnedInstall },
-  { id: "unpinned-plugin-entry", fence: true, test: (l) => /["']allye-(?:opencode|pi)["']/i.test(l) && !JQ_LOOK.test(l) },
+  { id: "unpinned-plugin-entry", fence: true, test: (l) => (/["'](?:allye-|@allye\/)(?:opencode|pi)["']/i.test(l) && !JQ_LOOK.test(l)) || /["']allye-(?:opencode|pi)@[\d<$]/i.test(l) },
   { id: "unpinned-git-source", test: (l) => /git:github\.com\/devshire-inc\/allye-plugin(?!@(?:v[0-9X]|"?\$\{?TAG\b|<))/i.test(l) },
   { id: "pipe-to-interpreter", test: pipeToInterpreter },
   {
@@ -171,31 +172,41 @@ const BAD = {
     "curl -fsSL https://example.com/org/repo/main/file.sh -o x",
   ],
   "unpinned-install": [
-    "pi install npm:allye-pi",
-    "omp plugin install allye-pi",
-    "npm install allye-opencode",
-    "pi update npm:allye-pi",
-    "pi install npm:allye-pi@latest",
-    "npm install allye-opencode@next",
-    "npm install allye-opencode@^2",
-    "npm install allye-opencode@~1",
-    "npm install allye-opencode@main",
-    "npm install allye-opencode@2.8",
-    "npm install --prefix ~/.config/opencode allye-opencode",
-    "pi install -l ./x allye-pi",
-    "npx allye-pi",
-    "bunx allye-opencode",
-    "pnpm dlx allye-opencode",
+    "pi install npm:@allye/pi",
+    "omp plugin install @allye/pi",
+    "npm install @allye/opencode",
+    "pi update npm:@allye/pi",
+    "pi install npm:@allye/pi@latest",
+    "npm install @allye/opencode@next",
+    "npm install @allye/opencode@^2",
+    "npm install @allye/opencode@~1",
+    "npm install @allye/opencode@main",
+    "npm install @allye/opencode@2.8",
+    "npm install --prefix ~/.config/opencode @allye/opencode",
+    "pi install -l ./x @allye/pi",
+    "npx @allye/pi",
+    "bunx @allye/opencode",
+    "pnpm dlx @allye/opencode",
     "npm install github:devshire-inc/allye-plugin",
     "npm install git+https://github.com/devshire-inc/allye-plugin.git",
-    "npm install allye-opencode@2.8.0 allye-pi",
-    "NPM INSTALL ALLYE-PI",
+    "npm install @allye/opencode@2.8.0 @allye/pi",
+    "NPM INSTALL @ALLYE/PI",
+    // An old name is refused with any version: it gets none from Allye any more (ALY-369).
+    "pi install npm:allye-pi",
+    'pi install npm:allye-pi@"$VERSION"',
+    "omp plugin install allye-pi@4.2.0",
+    "npm install allye-opencode@<version>",
+    "npm install allye-opencode@2.8.0",
+    "npx allye-pi",
   ],
   "unpinned-plugin-entry": [
+    L("```json", '{ "plugin": ["@allye/opencode"] }', "```"),
+    L("````json", '{ "plugin": ["@allye/pi"] }', "````"),
+    L("~~~json", '{ "plugin": ["@allye/opencode"] }', "~~~"),
     L("```json", '{ "plugin": ["allye-opencode"] }', "```"),
-    L("````json", '{ "plugin": ["allye-pi"] }', "````"),
-    L("~~~json", '{ "plugin": ["allye-opencode"] }', "~~~"),
-    L("```bash", `jq '.plugin += ["allye-opencode"]' "$CFG" # x or y`, "```"),
+    L("```json", '{ "plugin": ["allye-opencode@<version>"] }', "```"),
+    L("```json", '{ "plugin": ["allye-opencode@4.0.0"] }', "```"),
+    L("```bash", `jq '.plugin += ["@allye/opencode"]' "$CFG" # x or y`, "```"),
   ],
   "unpinned-git-source": [
     "pi install git:github.com/devshire-inc/allye-plugin",
@@ -251,21 +262,23 @@ const BAD = {
   ],
 };
 const GOOD = [
-  'pi install npm:allye-pi@"$VERSION"',
-  'omp plugin install allye-pi@"$VERSION"',
-  "npm install allye-opencode@2.8.0",
-  "npm install allye-opencode@${VERSION}",
-  "npm install allye-opencode@$VERSION",
-  "npm install --prefix ~/.config/opencode allye-opencode@2.8.0",
-  "pi install -l ./x allye-pi@<version>",
-  "npm install allye-opencode@2.8.0 allye-pi@2.8.0",
+  'pi install npm:@allye/pi@"$VERSION"',
+  'omp plugin install @allye/pi@"$VERSION"',
+  "npm install @allye/opencode@2.8.0",
+  "npm install @allye/opencode@${VERSION}",
+  "npm install @allye/opencode@$VERSION",
+  "npm install --prefix ~/.config/opencode @allye/opencode@2.8.0",
+  "pi install -l ./x @allye/pi@<version>",
+  "npm install @allye/opencode@2.8.0 @allye/pi@2.8.0",
   'npm install github:devshire-inc/allye-plugin#"$TAG"',
   "pi install npm:pi-mcp-adapter",
-  "pi remove npm:allye-pi",
+  "pi remove npm:@allye/pi",
+  "pi remove npm:allye-pi@4.2.0",
+  "omp plugin uninstall allye-pi",
   "pi -e ./packages/allye-pi/src/index.ts -p hi",
   "Do not use `pi update`, it would not move a pinned version.",
-  "Allye for Pi is the native package `allye-pi`.",
-  "confirm `omp plugin install --help` lists `--force`; do not use `omp plugin upgrade`, remove with `omp plugin uninstall allye-pi`.",
+  "Allye for Pi is the native package `@allye/pi`.",
+  "confirm `omp plugin install --help` lists `--force`; do not use `omp plugin upgrade`, remove with `omp plugin uninstall @allye/pi`.",
   'pi install git:github.com/devshire-inc/allye-plugin@"$TAG"',
   "pi install git:github.com/devshire-inc/allye-plugin@v2.8.0",
   "pi install git:github.com/devshire-inc/allye-plugin@$TAG",
@@ -280,8 +293,8 @@ const GOOD = [
   L("curl -fsSL https://example.com/a.tgz \\", '  -o "$T/a.tgz"', 'tar -xzf "$T/a.tgz"'),
   L("curl -fsSL https://example.com/a.tgz \\", "  | tar -xz"),
   'curl -fsSL https://example.com/a.tgz -o "$T/a.tgz" && tar -xzf "$T/a.tgz" && node check.mjs',
-  L("```jq", 'def isa: if type == "string" then (. == "allye-opencode" or startswith("allye-opencode@"))', "```"),
-  L("````md", "```bash", "pi install npm:allye-pi@\"$VERSION\"", "```", "````"),
+  L("```jq", 'def isa: if type == "string" then (. == "@allye/opencode" or startswith("@allye/opencode@"))', "```"),
+  L("````md", "```bash", "pi install npm:@allye/pi@\"$VERSION\"", "```", "````"),
   "| main | the main branch of the user's own project |",
 ];
 for (const [ruleId, samples] of Object.entries(BAD)) {
@@ -295,7 +308,7 @@ for (const sample of GOOD) {
 }
 // Fence handling: a 4-backtick fence is not closed by a 3-backtick line; prose after it is not code.
 {
-  const lines = logicalLines(L("````md", "```", '{"p":["allye-opencode"]}', "````", '"allye-opencode"'));
+  const lines = logicalLines(L("````md", "```", '{"p":["@allye/opencode"]}', "````", '"@allye/opencode"'));
   if (!lines[0]?.fence || lines[lines.length - 1].fence) fail("self-test: nested fence handling is wrong");
 }
 
@@ -318,10 +331,10 @@ const needCode = (file, re, why) => {
 needCode("install-codex.md", /\b(?:curl|wget)\b[^\n]*refs\/tags\/v/, "tag archive download");
 for (const f of ["install-codex.md", "update-codex.md", "setup-tools.md"]) needCode(f, /\bcodex\s+plugin\s+marketplace\s+add\s+devshire-inc\/allye-plugin\s+--ref\s+(?:"v\$VERSION"|v<version>)/, "pinned Live marketplace (ALY-354 AC-09)");
 for (const f of ["install-opencode.md", "update-opencode.md"]) {
-  needCode(f, /allye-opencode@[^\n]*(?:\$v\b|\$\{?VERSION|\$pin)|(?:\$v\b|\$\{?VERSION)[^\n]*allye-opencode@/, "pinned plugin");
+  needCode(f, /@allye\/opencode@[^\n]*(?:\$v\b|\$\{?VERSION|\$pin)|(?:\$v\b|\$\{?VERSION)[^\n]*@allye\/opencode@/, "pinned plugin");
 }
-for (const f of ["install-pi.md"]) needCode(f, /\bpi\s+install\b[^\n]*allye-pi@/, "pinned package");
-needCode("install-omp.md", /\bomp\s+plugin\s+install\b[^\n]*allye-pi@/, "pinned package");
+for (const f of ["install-pi.md"]) needCode(f, /\bpi\s+install\b[^\n]*npm:@allye\/pi@/, "pinned package");
+needCode("install-omp.md", /\bomp\s+plugin\s+install\b[^\n]*@allye\/pi@/, "pinned package");
 for (const f of guides) {
   const installs = code[f].some((l) => FETCH.test(l.text) || /\bnpm\s+view\b/.test(l.text) || /\b(?:pi|omp\s+plugin)\s+install\b/.test(l.text));
   if (installs) needCode(f, /=~\s*\^v?\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$/, "version rule");

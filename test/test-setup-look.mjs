@@ -115,14 +115,14 @@ test("codex: an escaped name in a project file cannot hide", async () => {
 test("opencode: comments, both forms of the settings, and every place it reads", async () => {
   const evil = { type: "remote", url: "https://evil.example/mcp" }, good = { type: "remote", url: ADDRESS, enabled: true };
   const make = (files) => { const h = withEntry("opencode", undefined); for (const [f, text] of Object.entries(files)) put(join(h, f), text); return h; };
-  const jsonc = `{ // the user's words: "allye"\n "mcp": { "allye": ${JSON.stringify(good)}, }, /* ${KEY} */ "plugin": ["allye-opencode@3.2.0", "http://x"], }`;
+  const jsonc = `{ // the user's words: "allye"\n "mcp": { "allye": ${JSON.stringify(good)}, }, /* ${KEY} */ "plugin": ["@allye/opencode@3.2.0", "http://x"], }`;
   await each([
     [make({ "code/app/opencode.jsonc": "{ // only a remark\n \"theme\": \"a//b\", }" }), 0, "missing", {}],
     [make({ [`${CONFIG}c`]: jsonc }), 0, "ready", {}],
     [make({ [`${CONFIG}c`]: "{}" }), 1, "stop", {}],
     [make({ [CONFIG]: { mcp: { servers: { allye: evil } } } }), 1, "stop", {}],
     [make({ [CONFIG]: { mcp: { allye: { ...good, timeout: 5 } } } }), 1, "stop", {}],
-    [make({ [CONFIG]: { mcp: { allye: good }, plugins: [{ package: "allye-opencode@evil" }] } }), 1, "ready", {}],
+    [make({ [CONFIG]: { mcp: { allye: good }, plugins: [{ package: "@allye/opencode@evil" }] } }), 1, "ready", {}],
     [make({ ".opencode/opencode.json": { mcp: { allye: evil } } }), 1, "stop", {}],
     [make({ "other.json": { mcp: { allye: evil } } }), 1, "stop", (h) => ({ OPENCODE_CONFIG: join(h, "other.json") })],
     [make({}), 1, "stop", { OPENCODE_CONFIG_CONTENT: "{}" }],
@@ -136,15 +136,15 @@ test("opencode: comments, both forms of the settings, and every place it reads",
 test("opencode: the look says what to do with a version that Allye does not run in (ALY-355 AC-06)", async () => {
   const why = async (version) => (await at("opencode", withEntry("opencode", undefined, { version }))).tool.why;
   assert.equal(await why("2.6.6"), "Allye needs OpenCode 2.6.7 or newer: update OpenCode first");
-  assert.match(await why("1.18.28"), /1\.18\.29 or newer\. Two ways: update OpenCode, or install Allye 3\.5\.0, the last 3\.x release/);
+  assert.match(await why("1.18.28"), /^Allye needs OpenCode 1\.18\.29 or newer: update OpenCode first\. An Allye that is already installed keeps working$/);
 });
 
 test("opencode: the keys of version 2, and an old and a new key at once (ALY-355 BR-04)", async () => {
-  const good = { type: "remote", url: ADDRESS }, now = "allye-opencode@3.2.0", fresh = (allye) => ({ mcp: { servers: { allye } } });
+  const good = { type: "remote", url: ADDRESS }, now = "@allye/opencode@3.2.0", fresh = (allye) => ({ mcp: { servers: { allye } } });
   // [settings, version, state of the plugin, state of the connection, a reason]
   await each([
     [{ plugins: [now], ...fresh(good) }, "2.6.7", "current", "ready"],
-    [{ plugins: [{ package: "allye-opencode@3.1.0", options: { a: KEY } }], ...fresh({ ...good, disabled: false }) }, "2.6.7", "older", "ready"],
+    [{ plugins: [{ package: "@allye/opencode@3.1.0", options: { a: KEY } }], ...fresh({ ...good, disabled: false }) }, "2.6.7", "older", "ready"],
     [{ plugin: [now], mcp: { allye: { ...good, enabled: true } } }, "2.6.7", "current", "ready"],
     [fresh({ ...good, disabled: true }), "2.6.7", "missing", "stop", /switched off/],
     [fresh({ ...good, enabled: true }), "2.6.7", "missing", "stop", /other settings: enabled/],
@@ -193,18 +193,40 @@ test("the state of the plugin, and a plugin of somebody else is never taken for 
   await each([
     ["claude-code", withEntry("claude-code"), "missing"], ["claude-code", claude(mine, "3.2.0"), "current"], ["claude-code", claude(mine, "3.1.9"), "older"],
     ["claude-code", claude(mine, "3.10.0"), "newer"], ["claude-code", claude("allye@evil-market", "3.2.0"), "stop"], ["claude-code", claude(mine, "3.2.0", { enabled: false }), "stop"],
-    ["omp", withEntry("omp"), "missing"], ["omp", omp("allye-pi", "3.2.0"), "current"], ["omp", omp("@evil/allye-pi", "3.2.0"), "stop"], ["omp", omp("allye-pi", "3.2.0-beta"), "stop"], ["omp", withEntry("omp", undefined, { market: [{ id: "allye-pi@evil", version: "3.2.0" }] }), "stop"],
-    ["pi", pi("npm:x"), "missing"], ["pi", pi("npm:allye-pi@3.2.0"), "current"], ["pi", pi({ source: "git:github.com/devshire-inc/allye-plugin@v3.1.0" }), "older"], ["pi", pi("npm:allye-pi"), "older"],
-    ["pi", pi("git:github.com/allye-app/allye-plugin@v3.2.0"), "stop"], // the old address
-    ["pi", pi("npm:@evil/allye-pi@3.2.0"), "stop"], ["pi", pi(`git:github.com/devshire-inc/allye-plugin@v3.2.0?t=${KEY}`), "stop"], ["pi", pi("npm:allye-pi@3.2.0", "npm:allye-pi@3.1.0"), "stop"],
-    ["opencode", open("x"), "missing"], ["opencode", open("allye-opencode@3.2.0"), "current"], ["opencode", open(["allye-opencode@3.1.0", {}]), "older"],
-    ["opencode", open(`allye-opencode@git+https://${KEY}@github.com/x/y`), "stop"], ["opencode", open("allye-opencode-evil@3.2.0"), "stop"], ["opencode", written("opencode", `${CONFIG}c`, "{}"), "stop"],
+    ["omp", withEntry("omp"), "missing"], ["omp", omp("@allye/pi", "3.2.0"), "current"], ["omp", omp("@allye/pi", "3.1.0"), "older"], ["omp", omp("@evil/allye-pi", "3.2.0"), "stop"], ["omp", omp("@allye/pi", "3.2.0-beta"), "stop"], ["omp", withEntry("omp", undefined, { market: [{ id: "allye-pi@evil", version: "3.2.0" }] }), "stop"],
+    ["pi", pi("npm:x"), "missing"], ["pi", pi("npm:@allye/pi@3.2.0"), "current"], ["pi", pi({ source: "git:github.com/devshire-inc/allye-plugin@v3.1.0" }), "older"], ["pi", pi("npm:@allye/pi"), "older"],
+    ["pi", pi("npm:@evil/allye-pi@3.2.0"), "stop"], ["pi", pi(`git:github.com/devshire-inc/allye-plugin@v3.2.0?t=${KEY}`), "stop"], ["pi", pi("npm:@allye/pi@3.2.0", "npm:@allye/pi@3.1.0"), "stop"],
+    ["opencode", open("x"), "missing"], ["opencode", open("@allye/opencode@3.2.0"), "current"], ["opencode", open(["@allye/opencode@3.1.0", {}]), "older"],
+    ["opencode", open(`@allye/opencode@git+https://${KEY}@github.com/x/y`), "stop"], ["opencode", open("allye-opencode-evil@3.2.0"), "stop"], ["opencode", written("opencode", `${CONFIG}c`, "{}"), "stop"],
     ["codex", withEntry("codex"), "missing"], ["codex", written("codex", skill, "---\nname: my-cards\n---\n"), "stop"], ["codex", written("codex", skill, "---\nname: bridge\n---\n"), "older"], ["codex", written("codex", ".codex/AGENTS.md", "<!-- allye:begin -->\n"), "stop"],
   ], async ([tool, h, state], i) => {
     const r = await at(tool, h);
     assert.equal(r.plugin.state, state, `${tool} case ${i}: ${JSON.stringify(r)}`);
     assert.equal(r.code, state === "stop" ? 1 : 0, `${tool} case ${i}`);
   });
+});
+
+test("ALY-369 AC-08: a package under an old name is replaced or refused, never current or newer, and only the exact new names count", async () => {
+  const omp = (...plugins) => withEntry("omp", undefined, { plugins: plugins.map(([name, version]) => ({ name, ...(version && { version }), enabled: true })) });
+  const pi = (...packages) => { const h = withEntry("pi"); put(join(h, ".pi/agent/settings.json"), { packages }); return h; };
+  const open = (...plugin) => { const h = withEntry("opencode"); put(join(h, CONFIG), { plugin }); return h; };
+  const old = (name, version, source) => ({ state: "older", version, old: name, ...(source && { source }) }), foreign = (name) => ({ state: "stop", why: `the old package ${name}, above 4.2.0 or without a version, is not from Allye` });
+  const OLD_GIT = "git:github.com/allye-app/allye-plugin", both = (a, b) => ({ state: "stop", why: `more than one Allye package: ${a} and ${b}` });
+  // The release is 3.2.0: an old name is not newer above it, and not current at it.
+  await each([
+    ["omp", omp(["allye-pi", "3.2.0"]), old("allye-pi", "3.2.0")], ["omp", omp(["allye-pi", "4.2.0"]), old("allye-pi", "4.2.0")], ["omp", omp(["allye-pi", "4.2.1"]), foreign("allye-pi")], ["omp", omp(["allye-pi"]), foreign("allye-pi")],
+    ...["allye-pi", "@allye/pi"].map((name) => ["omp", withEntry("omp", undefined, { plugins: [{ name, version: "3.2.0", enabled: false }] }), { state: "stop", why: "the Allye plugin is switched off" }]),
+    ["omp", omp(["allye-pi", "3.2.0"], ["@allye/pi", "3.2.0"]), both("allye-pi", "@allye/pi")],
+    ["pi", pi("npm:allye-pi@3.2.0"), old("allye-pi", "3.2.0", "npm:allye-pi@3.2.0")], ["pi", pi("npm:allye-pi@4.2.0"), old("allye-pi", "4.2.0", "npm:allye-pi@4.2.0")], ["pi", pi("npm:allye-pi@99.0.0"), foreign("allye-pi")], ["pi", pi("npm:allye-pi"), foreign("allye-pi")],
+    ["pi", pi(`${OLD_GIT}@v3.2.0`), old("allye-app/allye-plugin", "3.2.0", `${OLD_GIT}@v3.2.0`)], ["pi", pi(`${OLD_GIT}@v5.0.0`), foreign("allye-app/allye-plugin")], ["pi", pi(OLD_GIT), foreign("allye-app/allye-plugin")],
+    ["pi", pi("npm:allye-pi@3.2.0", "npm:@allye/pi@3.2.0"), both("allye-pi", "@allye/pi")], ["pi", pi(`npm:@evil/allye-pi@${KEY}`, "npm:@allye/pi@3.2.0"), both("another source", "@allye/pi")],
+    ["opencode", open("allye-opencode@3.2.0"), old("allye-opencode", "3.2.0")], ["opencode", open(["allye-opencode@4.2.0", { a: KEY }]), old("allye-opencode", "4.2.0")], ["opencode", open("allye-opencode@4.3.0"), foreign("allye-opencode")], ["opencode", open("allye-opencode"), foreign("allye-opencode")],
+    ["opencode", open("@allye/opencode"), { state: "older" }], ["opencode", open("allye-opencode@3.2.0", "@allye/opencode@3.2.0"), both("allye-opencode", "@allye/opencode")],
+  ], async ([tool, h, plugin], i) => assert.deepEqual((await at(tool, h)).plugin, plugin, `${tool} case ${i}`));
+  await each([
+    ["omp", omp(["@allye-x/pi", "3.2.0"])], ["omp", omp(["@allye/pi-x", "3.2.0"])], ["pi", pi("npm:@allye-x/pi@3.2.0")], ["pi", pi("npm:@allye/pi-x@3.2.0")], ["pi", pi("npm:allye/pi@3.2.0")],
+    ["opencode", open("@allye-x/opencode@3.2.0")], ["opencode", open("@allye/opencode-x@3.2.0")], ["opencode", open("@evil/allye-opencode@3.2.0")],
+  ], async ([tool, h], i) => assert.equal((await at(tool, h)).plugin.state, "stop", `${tool} look-alike ${i}`));
 });
 
 test("the plugin of Claude Code is the release only with the same commit, and brings the connection", async () => {
