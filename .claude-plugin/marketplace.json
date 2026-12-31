@@ -13,7 +13,7 @@
       "name": "allye",
       "source": {
         "source": "url",
-        "url": "https://github.com/allye-app/allye-plugin.git"
+        "url": "https://github.com/devshire-inc/allye-plugin.git"
       },
       "description": "Allye MCP plus Bridge: design specs and drive them to reviewed branches",
       "version": "4.2.0"

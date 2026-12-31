@@ -23,7 +23,7 @@ function run(script, { HOME, PATH = "", ...env }, cwd = HOME) {
 }
 
 test("the sentence names the release and the tool, and is the same everywhere", () => {
-  const sentence = /Set up Allye for my projects in ([\w ]+): read docs\/setup-tools\.md of the latest release of allye-app\/allye-plugin on GitHub \(the release, never a branch\) and go through it with me step by step\./;
+  const sentence = /Set up Allye for my projects in ([\w ]+): read docs\/setup-tools\.md of the latest release of devshire-inc\/allye-plugin on GitHub \(the release, never a branch\) and go through it with me step by step\./;
   assert.match(guide, sentence);
   assert.match(guide, /never through a tool that sums up a page/);
 });
@@ -115,7 +115,7 @@ test("ALY-354 AC-08, BR-01: the Codex setup looks, asks once, leaves trust and p
     "## Codex": ["**Only the user trusts its hooks and only the user pairs.**", "never use a Codex option that skips the review of hooks", "never read a credential or pairing file", "was not observed in a real Codex yet", "the setup goes on with the projects afterwards and never repeats the Live question in this run"],
     "1. Look in Codex": ["**`openbot` is `yes`:** offer no Live.", "**`live` is `no`:** say why, offer no Live", "the user removes it first, with `codex plugin remove allye@allye-marketplace`", "**`live` is `missing`:**", "**`live` is `installed`:**", "ask no Live question", "command -v curl", "command -v jq", "command -v sha256sum || command -v shasum", "say which one Live needs, offer no pairing"],
     "2. Tell and ask in Codex": ["\"Yes, turn Live on\" (recommended)", "\"No, not now\"", "as a question of its own", "covers the plugin `allye-live` and nothing else", "No message at all: wait.", "install nothing, change nothing for Live, go on with Step 4, do not ask again in this run"],
-    "3. Install, trust and pair in Codex": ["codex plugin marketplace add allye-app/allye-plugin --ref v<version> && codex plugin add allye-live@allye-marketplace", "Read the hooks of `allye-live` and trust them.", "Call `$allye-live:allye-hooks pair` there", "Never choose a wider sandbox", "\"Live: paired and reporting, account not confirmed\""],
+    "3. Install, trust and pair in Codex": ["codex plugin marketplace add devshire-inc/allye-plugin --ref v<version> && codex plugin add allye-live@allye-marketplace", "Read the hooks of `allye-live` and trust them.", "Call `$allye-live:allye-hooks pair` there", "Never choose a wider sandbox", "\"Live: paired and reporting, account not confirmed\""],
     "4. Look at Live from Codex": ["https://allye.app/hq/live", "only after the user says that a Codex session is there", "\"Live: paired, not seen yet\""],
   });
   assert.equal(codexLive().split("\"Yes, turn Live on\"").length, 2, "one Live question");
@@ -144,7 +144,7 @@ test("ALY-354 AC-08, AC-09: the Codex guides pin the release, name the way back 
   for (const [name, text] of Object.entries({ install, update, setup: codexLive() })) {
     const adds = [...text.matchAll(/codex plugin marketplace add [^\n]*/g)].map((m) => m[0]);
     assert.ok(adds.length > 0, name);
-    for (const a of adds) assert.match(a, /^codex plugin marketplace add allye-app\/allye-plugin --ref (v<version>|"v\$VERSION")/, name);
+    for (const a of adds) assert.match(a, /^codex plugin marketplace add devshire-inc\/allye-plugin --ref (v<version>|"v\$VERSION")/, name);
     assert.ok(/not observed|was not observed/.test(text), `${name}: not observed`);
   }
   for (const f of ["install-codex", "update-codex", "setup-tools"]) assert.ok(!/bypass-hook|dangerously/.test(read(`docs/${f}.md`)), f);
@@ -164,7 +164,7 @@ test("ALY-354 AC-09: the install of Live runs only with a checked version, and i
     const r = run(block, { HOME: h, PATH: join(h, "bin"), ...(VERSION && { VERSION }) });
     return { all: r.all, calls: existsSync(join(h, "calls")) ? readFileSync(join(h, "calls"), "utf8").trim().split("\n") : [] };
   };
-  const ADD = "plugin marketplace add allye-app/allye-plugin --ref v4.1.0";
+  const ADD = "plugin marketplace add devshire-inc/allye-plugin --ref v4.1.0";
   assert.deepEqual(go("4.1.0"), { all: "", calls: [ADD, "plugin add allye-live@allye-marketplace"] });
   for (const bad of [undefined, "main", "4.1.0; x"]) assert.deepEqual(go(bad), { all: "Run Step 0 first; nothing changed.\n", calls: [] }, bad);
   assert.deepEqual(go("4.1.0", "yes"), { all: "Live was not installed.\n", calls: [ADD] });
@@ -172,22 +172,23 @@ test("ALY-354 AC-09: the install of Live runs only with a checked version, and i
 
 test("ALY-354 R-08: the update of Live takes the new release, keeps the pairing, and leaves another marketplace alone", () => {
   const block = blocks(section(read("docs/update-codex.md"), "Live, if it is installed"))[0];
-  const OURS = "https://github.com/allye-app/allye-plugin.git", DATA = ".codex/plugins/data/allye-live-allye-marketplace/hook-credential.json";
-  const go = (source, { installed = true, fail = "" } = {}) => {
+  const [, move] = blocks(section(read("docs/update-codex.md"), "Live, if it is installed"));
+  const OURS = "https://github.com/devshire-inc/allye-plugin.git", OLD = "https://github.com/allye-app/allye-plugin.git", DATA = ".codex/plugins/data/allye-live-allye-marketplace/hook-credential.json";
+  const go = (source, { installed = true, fail = "", script = block } = {}) => {
     const h = home();
     put(join(h, DATA), KEY);
     if (installed) put(join(h, ".codex/plugins/cache/allye-marketplace/allye-live/1.0.0/README.md"), "x");
     put(join(h, "list.json"), typeof source === "string" ? source : { marketplaces: [{ name: "mine", root: "/x", marketplaceSource: { sourceType: "git", source: KEY } }, ...(source ? [{ name: "allye-marketplace", root: "/y", marketplaceSource: { sourceType: "git", ...source } }] : [])] });
     command(h, "codex", `[ "$3" = list ] && { cat "$HOME/list.json"; exit; }\necho "$*" >>"$HOME/calls"\ncase "$*" in *"${fail || "nothing at all"}"*) exit 1 ;; esac`);
-    const r = run(block, { HOME: h, PATH: join(h, "bin"), VERSION: "4.1.0" });
+    const r = run(script, { HOME: h, PATH: join(h, "bin"), VERSION: "4.1.0" });
     assert.ok(!r.all.includes(KEY), r.all);
     assert.equal(readFileSync(join(h, DATA), "utf8"), KEY, "the pairing stays");
     return { all: r.all, calls: existsSync(join(h, "calls")) ? readFileSync(join(h, "calls"), "utf8").trim().split("\n") : [] };
   };
-  const ADD = ["plugin marketplace add allye-app/allye-plugin --ref v4.1.0", "plugin add allye-live@allye-marketplace"], REMOVE = "plugin marketplace remove allye-marketplace";
+  const ADD = ["plugin marketplace add devshire-inc/allye-plugin --ref v4.1.0", "plugin add allye-live@allye-marketplace"], REMOVE = "plugin marketplace remove allye-marketplace";
   assert.deepEqual(go({ source: OURS }).calls, [REMOVE, ...ADD]);
   assert.deepEqual(go(null).calls, ADD, "a second run after a stop");
-  for (const source of [{ source: `https://${KEY}@evil.example/x.git` }, {}, `{ ${KEY}`]) {
+  for (const source of [{ source: OLD }, { source: `https://${KEY}@evil.example/x.git` }, {}, `{ ${KEY}`]) {
     const r = go(source);
     assert.deepEqual(r.calls, [], JSON.stringify(source));
     assert.match(r.all, /Live is unchanged/);
@@ -195,6 +196,33 @@ test("ALY-354 R-08: the update of Live takes the new release, keeps the pairing,
   const none = go({ source: OURS }, { installed: false });
   assert.deepEqual([none.calls, /Live is not installed/.test(none.all)], [[], true]);
   assert.match(go({ source: OURS }, { fail: "marketplace add" }).all, /still the old one\. Run this block again/);
+
+  // Once, from the old address (ALY-369 AC-02): exactly that source is taken out, and the new one is added.
+  assert.deepEqual(go({ source: OLD }, { script: move }).calls, [REMOVE, ...ADD]);
+  for (const source of [{ source: OURS }, null, { source: `https://${KEY}@evil.example/x.git` }, { source: `${OLD}/x` }, {}, `{ ${KEY}`]) {
+    const r = go(source, { script: move });
+    assert.deepEqual(r.calls, [], JSON.stringify(source));
+    assert.match(r.all, /nothing changed/);
+  }
+  const without = go({ source: OLD }, { script: move, installed: false });
+  assert.deepEqual([without.calls, /Live was not installed/.test(without.all)], [[REMOVE], true]);
+  assert.deepEqual(go({ source: OLD }, { script: move, fail: "marketplace remove" }).calls, [REMOVE], "still there: nothing is added");
+  assert.match(go({ source: OLD }, { script: move, fail: "marketplace add" }).all, /install-codex\.md/);
+});
+
+test("ALY-369: a user of Claude Code with the old address unpairs before the marketplace goes, and only the user removes it", () => {
+  const once = section(guide, "Once: Claude Code with the marketplace of the old address");
+  const order = ["claude plugin marketplace list", "/allye:hooks unpair", "Settings → Devices", "/plugin marketplace remove allye-marketplace", "/plugin marketplace add devshire-inc/allye-plugin", "/plugin install allye@allye-marketplace", "/allye:hooks pair`"].map((t) => once.indexOf(t));
+  assert.ok(order.every((i, n) => i >= 0 && (n === 0 || i > order[n - 1])), `${order}`);
+  for (const t of ["exactly `allye-app/allye-plugin`", "also uninstalls the plugin and deletes its data", "Never remove it for the user"]) assert.ok(once.includes(t), t);
+  assert.ok(section(guide, "Step 1").includes("Once: Claude Code with the marketplace of the old address"), "the stop names the way on");
+});
+
+test("ALY-369 AC-04: only the one-time steps, the changelog and the tests of the refusal name the old address", () => {
+  const listed = spawnSync("git", ["-C", root, "grep", "-lE", "allye-app(\\\\)?/allye-plugin", "--", ":!CHANGELOG.md"], { encoding: "utf8" });
+  assert.deepEqual(listed.stdout.trim().split("\n").sort(), ["docs/setup-tools.md", "docs/update-codex.md", "test/test-ci-workflows.mjs", "test/test-setup-look.mjs", "test/test-setup-tools.mjs"], listed.stderr);
+  const once = { "docs/setup-tools.md": section(guide, "Once: Claude Code with the marketplace of the old address"), "docs/update-codex.md": read("docs/update-codex.md").split("\n### Once: the marketplace of the old address")[1]?.split("\n## ")[0] ?? "" };
+  for (const [file, text] of Object.entries(once)) assert.doesNotMatch(read(file).replace(text, ""), /allye-app/, file);
 });
 
 const openCodeLive = () => section(guide, "OpenCode 2: offer Live");

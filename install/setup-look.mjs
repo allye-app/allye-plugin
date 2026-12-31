@@ -190,7 +190,7 @@ const PLUGIN = {
     const markets = listed === undefined ? [] : runJson("claude", "plugin", "marketplace", "list", "--json");
     if (!Array.isArray(markets)) return stop("the list of marketplaces cannot be read");
     const market = markets.find((m) => own(m, "name") === "allye-marketplace");
-    if (market && !(market.source === "github" && market.repo === "allye-app/allye-plugin")) return stop("a marketplace named allye-marketplace from another source");
+    if (market && !(market.source === "github" && market.repo === "devshire-inc/allye-plugin")) return stop("a marketplace named allye-marketplace from another source");
     if (!mine.length) return { state: "missing" };
     if (mine.some((p) => p.enabled !== true)) return stop("the Allye plugin is switched off");
     const versions = mine.map((p) => against(release, p.version)), first = versions.find((v) => v.state !== "current") ?? versions[0];
@@ -237,7 +237,7 @@ const PLUGIN = {
     if (!specs.length) return { state: "missing" };
     if (specs.length > 1) return stop("more than one Allye package");
     if (specs[0] === "npm:allye-pi") return { state: "older", source: specs[0] };
-    const m = specs[0].match(/^(?:npm:allye-pi@|git:github\.com\/allye-app\/allye-plugin@v)(\d+\.\d+\.\d+)$/);
+    const m = specs[0].match(/^(?:npm:allye-pi@|git:github\.com\/devshire-inc\/allye-plugin@v)(\d+\.\d+\.\d+)$/);
     return m ? { ...against(release, m[1]), source: specs[0] } : stop("an Allye package from another source");
   },
   omp({ release }) {
@@ -275,7 +275,7 @@ function version(tool, r) {
 
 // --- Live in Codex (ALY-354) -----------------------------------------------------------------
 
-const LIVE_SINCE = "0.180.0", SOURCE = /^\s*source\s*=\s*(["'])https:\/\/github\.com\/allye-app\/allye-plugin\.git\1\s*(#.*)?$/;
+const LIVE_SINCE = "0.180.0", SOURCE = /^\s*source\s*=\s*(["'])https:\/\/github\.com\/devshire-inc\/allye-plugin\.git\1\s*(#.*)?$/;
 /** The lines of one table of the user's Codex settings, undefined without it, null when the file cannot be read. */
 function codexTable(name) {
   const file = join(HOME, ".codex/config.toml");

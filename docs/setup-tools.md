@@ -2,7 +2,7 @@
 
 Paste this sentence into your tool, with its name in it:
 
-> Set up Allye for my projects in Claude Code: read docs/setup-tools.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step.
+> Set up Allye for my projects in Claude Code: read docs/setup-tools.md of the latest release of devshire-inc/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step.
 
 Everything below is for the conversation that gets the sentence: you, the setup. The result: Allye is installed and signed in, and each chosen project has a checked code folder. **From then on, each conversation opened in the code folder of a project is the Commander of that project.** The setup creates no bot.
 
@@ -72,8 +72,8 @@ allye_folder; unset -f allye_folder
 4. Run `look tool <tool> --release <version> --commit <commit>` with the values of Step 0, in the folder where you were started. It changes nothing and shows no value of others:
    - `tool` is `stop`: say why and stop. `unknown`: ask the user for the version. OpenCode: hold it against the limits in "What each tool needs".
    - `connection`: `missing` (with `where`: only this folder brings it, so the user's settings still need it); `ready`; or **`stop`: an entry `allye` is not exactly the connection to Allye**, or settings cannot be read (then say only that). It can stand in the user's settings or come from the folder you were started in. Show where and why, **change nothing and do not sign in.** Only the user removes it, with the tool's own command (for example `claude mcp remove allye`) or in the project file; its other settings are lost then, and something else may need it. Then they paste the sentence again.
-   - `plugin`: `missing`, `older`, `current`, `newer`, or `stop` with the reason: show it and stop. Codex keeps no version number: `older` can also mean that the user changed the skill; the install keeps a copy.
-   - Claude Code: `commit` is "same as the release" or "not verified"; say which. `no-command`, as in some desktop apps: give the user the commands to type in the tool: `/plugin marketplace add allye-app/allye-plugin`, `/plugin install allye@allye-marketplace`.
+   - `plugin`: `missing`, `older`, `current`, `newer`, or `stop` with the reason: show it and stop. Claude Code, with a marketplace from another source: name "Once: Claude Code with the marketplace of the old address" below too. Codex keeps no version number: `older` can also mean that the user changed the skill; the install keeps a copy.
+   - Claude Code: `commit` is "same as the release" or "not verified"; say which. `no-command`, as in some desktop apps: give the user the commands to type in the tool: `/plugin marketplace add devshire-inc/allye-plugin`, `/plugin install allye@allye-marketplace`.
 
 ## Step 2: One yes at the start
 
@@ -83,7 +83,7 @@ Else ask **one** question that names each thing on its own line, and only what i
 
 - **Node.js:** what "Install Node.js" point 2 says. Node.js is missing: `<P>` is not there yet, so say "the latest release" for the plugin, and that the look at the connection follows and can still stop the setup.
 - **The Allye plugin**, new or from which version to which: from where, which files or settings it changes, and that it works in **every conversation of this tool on this computer**.
-  - Claude Code: it comes from `github.com/allye-app/allye-plugin`, whose default branch the marketplace follows; that is where every release is made. It brings the skill, helpers, the connection, and hooks that run at the start of a session and around tool calls. Without pairing they send nothing and answer nothing. This yes does not cover pairing: "Live" below asks about it on its own.
+  - Claude Code: it comes from `github.com/devshire-inc/allye-plugin`, whose default branch the marketplace follows; that is where every release is made. It brings the skill, helpers, the connection, and hooks that run at the start of a session and around tool calls. Without pairing they send nothing and answer nothing. This yes does not cover pairing: "Live" below asks about it on its own.
   - Codex: the folders and files of its Step 2 and the marked section in `~/.codex/AGENTS.md`; crew skills of releases up to 2.18.0 move to the backup folder. It brings no hooks: "Codex: offer Live" below asks about the Live plugin on its own. OpenCode: one plugin line and one connection in `opencode.json`, where Allye stands already, else under `plugin` and `mcp`; an old `allye-mcp` entry of Allye goes, with its sign-in. In OpenCode 2 the plugin holds Live too; without pairing it sends nothing and answers nothing, and this yes does not cover pairing: "OpenCode 2: offer Live" below asks about it on its own. Pi and OMP: one package; an older version of it is removed first.
 - **The connection** to `https://mcp.allye.app/mcp`: every conversation of this tool gets it. The sign-in follows in the browser.
 
@@ -94,7 +94,7 @@ Answers: "Yes, do this" (recommended), "No, stop". The yes covers exactly the th
 1. Node.js first, if it was in the question. It fails: stop. Then do Step 1 points 2 to 4. Something there differs from what the question said: ask again.
 2. **Only for a new item, never for one that was there before** (the record calls the plugin `skill`): `setup record intent --file <R> --type skill --name allye` right before the plugin, `setup record done --file <R> --type skill --id allye` right after it. `record done` only after it worked. The same with `--type connection` for the connection; not in Claude Code, where it is part of the plugin. Codex and OMP: the connection comes in point 5, so write its intent there and `record done` when `look` finds it. `record intent` answers `exists` with no id: an earlier run stopped in the middle; use that intent, and `record done` once `look` finds the item. An update of a recorded item: only `record done`.
 3. Install or update as the table says. **Add the connection only when the last `look` said `missing`,** in every tool and also in point 5: the command that adds it can replace an entry that is there, with its other settings, without asking.
-   - Claude Code, new: `claude plugin marketplace add allye-app/allye-plugin`, then `claude plugin install allye@allye-marketplace --scope user`. Update: `claude plugin marketplace update allye-marketplace`, then `claude plugin update allye@allye-marketplace`. A note that listed packages were not installed is fine: Claude Code needs none of them.
+   - Claude Code, new: `claude plugin marketplace add devshire-inc/allye-plugin`, then `claude plugin install allye@allye-marketplace --scope user`. Update: `claude plugin marketplace update allye-marketplace`, then `claude plugin update allye@allye-marketplace`. A note that listed packages were not installed is fine: Claude Code needs none of them.
    - An install guide stops or skips something: say what it said. Never go around it, and never set `ALLYE_REPLACE` or `ALLYE_KEEP` in this setup. One exception: an old Allye section without marks in `~/.codex/AGENTS.md`. Show the lines that it prints, ask, and only after a yes to exactly these lines remove them and run the blocks again.
 4. Run `look tool` again. `plugin` must be `current` or `newer`, and `connection` `ready`, for Codex and OMP only after point 5. Else say so and stop; do not repeat the install blindly. Claude Code with another `commit`: call it "not verified", never the release.
 5. Tell the user exactly what to type for the sign-in and the reload, from the table, and what to do then: write "go on" here, or, where a new conversation is needed, **paste the same sentence there**. End your turn. Claude Code: first `/reload-plugins`, then `/mcp`. Codex: say that a browser opens. `connection` `missing`: run `codex mcp add` yourself, or let the user run it. An entry that is there: only `codex mcp login allye`, if it is signed out.
@@ -173,7 +173,7 @@ In Codex, Live is a small plugin of its own, `allye-live`. **Only the user trust
 
 1. Read `openbot` and `live` in the answer of the last `look tool codex`:
    - **`openbot` is `yes`:** offer no Live. Go on with Step 4 and end with "Live: off", because it is not available for Codex inside OpenBot.
-   - **`live` is `no`:** say why, offer no Live, go on with Step 4 and end with "Live: off" and that reason. **The plugin `allye` is installed in Codex:** it is made for Claude Code, so say that the user removes it first, with `codex plugin remove allye@allye-marketplace`, and then pastes the sentence again.
+   - **`live` is `no`:** say why, offer no Live, go on with Step 4 and end with "Live: off" and that reason. **The plugin `allye` is installed in Codex:** it is made for Claude Code, so say that the user removes it first, with `codex plugin remove allye@allye-marketplace`, and then pastes the sentence again. **A marketplace from another source:** name "Once: the marketplace of the old address" in [update-codex.md](update-codex.md) too, for the user to do after this setup.
    - **`live` is `missing`:** go on with point 2, then with "2. Tell and ask in Codex".
    - **`live` is `installed`:** ask the user to call `$allye-live:allye-hooks live status` and to say what it shows. Not available, because it is not paired, or "credential rejected": go on with point 2 and "2. Tell and ask in Codex", without the install. Paired and on: ask no Live question and go on with "4. Look at Live from Codex". Paired and off: say so and name `$allye-live:allye-hooks live on`; the user leaves it off: end with "Live: off, call `$allye-live:allye-hooks live on` to turn it on".
 2. Run `command -v curl`, `command -v jq` and `command -v sha256sum || command -v shasum`. One is missing: say which one Live needs, offer no pairing, go on with Step 4 and end with "Live: off" and that reason.
@@ -210,7 +210,7 @@ Now ask, as a question of its own, whether to turn Live on. Answers: "Yes, turn 
 1. `live` was `missing`: run these two, with the version of `<P>`. Codex can ask to approve them. One fails: say what it said, never go around it, go on with Step 4 and end with "Live: off" and that reason.
 
 ```bash
-codex plugin marketplace add allye-app/allye-plugin --ref v<version> && codex plugin add allye-live@allye-marketplace
+codex plugin marketplace add devshire-inc/allye-plugin --ref v<version> && codex plugin add allye-live@allye-marketplace
 ```
 
 2. Ask the user to do this and end your turn. This conversation stays open, and the setup goes on here:
@@ -351,6 +351,18 @@ Paste the same sentence. Read the real state, never only the record. Do Step 1, 
 - Code folders, clones, link files and your choice of models stay, unless the user names them.
 - What stays there: folders that a tool keeps by itself, such as the plugin cache of Claude Code, the data folder of `allye-live` in Codex or `~/.local/share/allye/opencode` (under `XDG_DATA_HOME`, if that is set), what "always" saved in OpenCode, and copies in `~/.allye/backups`. Say so.
 - The setup folder `<S>` goes last. Name the link files and clones before, for no record lists them later. Node.js: only as in "List and remove" of install-openbot.md, and only when no other `~/.allye/setup/*/allye-setup/record.json` and no OpenBot on this computer needs it. Bridge needs it in every tool.
+
+## Once: Claude Code with the marketplace of the old address
+
+The plugin moved from `allye-app/allye-plugin` to `devshire-inc/allye-plugin`. For a marketplace that was added before the move, `look` stops with "a marketplace named allye-marketplace from another source". **Removing the marketplace also uninstalls the plugin and deletes its data, the Live pairing too.** Never remove it for the user. The user does this once, in this order:
+
+1. Run `claude plugin marketplace list` in their own terminal. `allye-marketplace` must come from exactly `allye-app/allye-plugin`. Anything else: change nothing and stop.
+2. Only if this install is paired (`/allye:hooks live status` says so): type `/allye:hooks unpair`, then revoke the device in Settings → Devices. Do both before the next point, for afterwards the command is gone.
+3. Type `/plugin marketplace remove allye-marketplace`.
+4. Type `/plugin marketplace add devshire-inc/allye-plugin`, `/plugin install allye@allye-marketplace` and `/reload-plugins`. Signed out: `/mcp`.
+5. Only if it was paired: type `/allye:hooks pair` again.
+
+Then paste the sentence again to go on with the setup. Later updates need none of this.
 
 ## Differences to the shared steps
 

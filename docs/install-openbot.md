@@ -2,7 +2,7 @@
 
 Paste this sentence into the chat of any OpenBot bot:
 
-> Set up Allye for my projects: read docs/install-openbot.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step.
+> Set up Allye for my projects: read docs/install-openbot.md of the latest release of devshire-inc/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step.
 
 Everything below is for the bot that gets the sentence, the setup bot. The result is one Commander bot per chosen project. Each spec then runs in its own thread, with its own temporary helpers and its own copy of the code. Parts of a spec that do not depend on each other are built at the same time, each by one Engineer in a further copy; packages in those copies are installed only after a yes in that thread.
 
@@ -120,13 +120,13 @@ Only after `TOOLS OK`. Run the block in `<W>`. Set `RAW` only after checking the
 ```bash
 RAW=''   # only a checked version number, never other text of the user
 SETUP="$PWD/allye-setup"
-REPO=https://github.com/allye-app/allye-plugin
+REPO=https://github.com/devshire-inc/allye-plugin
 allye_get() {
   local VERSION COMMIT P links name; local -a parts=()
   command -v node >/dev/null 2>&1 || { echo "Node.js is missing: do 'First: Check the tools'." >&2; return 1; }
   VERSION="$RAW"
   if [ -z "$VERSION" ]; then
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://api.github.com/repos/allye-app/allye-plugin/releases/latest -o "$DIR/latest.json" || return 1
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://api.github.com/repos/devshire-inc/allye-plugin/releases/latest -o "$DIR/latest.json" || return 1
     VERSION=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).tag_name' "$DIR/latest.json") || return 1
   fi
   VERSION="${VERSION#v}"
@@ -134,7 +134,7 @@ allye_get() {
   # The commit of the tag; for an annotated tag the last line names it.
   COMMIT=$(git ls-remote "$REPO" "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}" | awk '{ c = $1 } END { print c }')
   if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then echo "No commit for v$VERSION." >&2; return 1; fi
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://github.com/allye-app/allye-plugin/archive/refs/tags/v"$VERSION".tar.gz -o "$DIR/release.tar.gz" || return 1
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://github.com/devshire-inc/allye-plugin/archive/refs/tags/v"$VERSION".tar.gz -o "$DIR/release.tar.gz" || return 1
   if [ "$(gzip -dc "$DIR/release.tar.gz" | git get-tar-commit-id)" != "$COMMIT" ]; then echo "The archive is not of commit $COMMIT." >&2; return 1; fi
   tar -tzf "$DIR/release.tar.gz" >"$DIR/names" && tar -tvzf "$DIR/release.tar.gz" >"$DIR/types" || return 1
   P="allye-plugin-$VERSION"

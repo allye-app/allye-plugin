@@ -92,6 +92,7 @@ jobs:
   publish-opencode:
     needs: [build-opencode, release]
     runs-on: ubuntu-latest
+    environment: npm
     permissions:
       contents: read
       id-token: write # npm trusted publishing (OIDC)
@@ -129,7 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(jq -r '.name' package.json)" = "allye-opencode"
-          jq -r '.repository.url' package.json | grep -Fq 'allye-app/allye-plugin'
+          jq -r '.repository.url' package.json | grep -Fq 'devshire-inc/allye-plugin'
 
       - name: Publish to npm
         if: steps.version.outputs.changed == 'true'
@@ -139,6 +140,7 @@ jobs:
   publish-pi:
     needs: release
     runs-on: ubuntu-latest
+    environment: npm
     permissions:
       contents: read
       id-token: write # npm trusted publishing (OIDC)

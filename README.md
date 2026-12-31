@@ -1,6 +1,6 @@
 <p align="center"><strong>Allye Plugin</strong><br><em>The Allye MCP and the Bridge skill for AI coding harnesses</em></p>
 
-<p align="center"><a href="https://github.com/allye-app/allye-plugin/releases"><img src="https://img.shields.io/github/v/release/allye-app/allye-plugin" alt="Release"></a> <a href="https://github.com/allye-app/allye-plugin/blob/main/LICENSE"><img src="https://img.shields.io/github/license/allye-app/allye-plugin" alt="License"></a> <a href="https://www.npmjs.com/package/allye-opencode"><img src="https://img.shields.io/npm/v/allye-opencode?label=allye-opencode" alt="allye-opencode"></a> <a href="https://www.npmjs.com/package/allye-pi"><img src="https://img.shields.io/npm/v/allye-pi?label=allye-pi" alt="allye-pi"></a></p>
+<p align="center"><a href="https://github.com/devshire-inc/allye-plugin/releases"><img src="https://img.shields.io/github/v/release/devshire-inc/allye-plugin" alt="Release"></a> <a href="https://github.com/devshire-inc/allye-plugin/blob/main/LICENSE"><img src="https://img.shields.io/github/license/devshire-inc/allye-plugin" alt="License"></a> <a href="https://www.npmjs.com/package/allye-opencode"><img src="https://img.shields.io/npm/v/allye-opencode?label=allye-opencode" alt="allye-opencode"></a> <a href="https://www.npmjs.com/package/allye-pi"><img src="https://img.shields.io/npm/v/allye-pi?label=allye-pi" alt="allye-pi"></a></p>
 
 Allye keeps your projects, epics, specs and tasks on the server. This plugin connects your coding agent to it (**[create a free Allye account](https://allye.app/)**):
 
@@ -52,16 +52,16 @@ Bridge recommends a model for each role within your current company and route. I
 | OpenBot | OpenBot connection | skill `allye-commander` | instructions of each Commander bot | [set up](docs/install-openbot.md) |
 
 Every harness uses one server named `allye`. Tenant selection happens during OAuth consent; the harness owns client registration, token storage and refresh.
-- **Guided setup, for Claude Code, Codex, OpenCode, Pi and OMP:** paste into a conversation of the tool, with its name in the place of `<tool>`: "Set up Allye for my projects in <tool>: read docs/setup-tools.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step." It checks what is missing, connects Allye, asks which projects, links each code folder and checks the result. You answer at most three questions and sign in once; in Claude Code, Codex and OpenCode 2 the setup also offers Live, which shows your sessions in Allye, with a question and two short checks of its own. It only adds, and nothing is created before your yes. After it, a conversation opened in the code folder of a project is its **Commander**: one spec at a time per folder. Windows without WSL is not supported. What was seen working in which tool, and what was not: [observed](docs/spikes/tool-setup.md), for OpenCode 2 [here](docs/spikes/opencode-2.md). Steps: [docs/setup-tools.md](docs/setup-tools.md).
+- **Guided setup, for Claude Code, Codex, OpenCode, Pi and OMP:** paste into a conversation of the tool, with its name in the place of `<tool>`: "Set up Allye for my projects in <tool>: read docs/setup-tools.md of the latest release of devshire-inc/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step." It checks what is missing, connects Allye, asks which projects, links each code folder and checks the result. You answer at most three questions and sign in once; in Claude Code, Codex and OpenCode 2 the setup also offers Live, which shows your sessions in Allye, with a question and two short checks of its own. It only adds, and nothing is created before your yes. After it, a conversation opened in the code folder of a project is its **Commander**: one spec at a time per folder. Windows without WSL is not supported. What was seen working in which tool, and what was not: [observed](docs/spikes/tool-setup.md), for OpenCode 2 [here](docs/spikes/opencode-2.md). Steps: [docs/setup-tools.md](docs/setup-tools.md).
 
 ### Claude Code
 ```
-/plugin marketplace add allye-app/allye-plugin
+/plugin marketplace add devshire-inc/allye-plugin
 /plugin install allye
 /reload-plugins
 ```
 
-Then open `/plugin`, find the Allye MCP server, click **Connect** and sign in. Update with `/plugin update allye` and `/reload-plugins`.
+Then open `/plugin`, find the Allye MCP server, click **Connect** and sign in. Update with `/plugin update allye` and `/reload-plugins`. Installed before the plugin moved to this address: do [this step](docs/setup-tools.md#once-claude-code-with-the-marketplace-of-the-old-address) once.
 
 #### Pinned preferences at session start (Claude Code, optional)
 Pair this install with your Allye account and every new, cleared or compacted session starts with the preferences you pinned in Allye, shown to the agent as quoted data, not instructions. Pairing is a second `SessionStart` hook, separate from the offline bootstrap hook.
@@ -88,8 +88,8 @@ With Live reporting on, a blocking `PermissionRequest` hook (`hooks/live-answer.
 Paste into the agent. The install and update guides install one pinned release: the latest GitHub release unless you name a version. They check that it exists, never download from a branch, and keep a timestamped backup of any config they rewrite (`opencode.json`, `~/.codex/AGENTS.md`, `~/.codex/skills/bridge*`) under `~/.allye/backups/<harness>/`. **OpenCode versions.** Allye 4.0.0 or newer runs in OpenCode 2.6.7 or newer and in 1.18.29 to 1.x, with the same settings entry in both. For an older OpenCode 1, update it or stay on Allye 3.5.0, the last 3.x release; from 2.0 to 2.6.6, update OpenCode first. **Live and pinned preferences in Codex (optional).** A small Codex plugin of its own, `allye-live` ([`packages/allye-codex`](packages/allye-codex/README.md), Codex 0.180.0 or newer), shows your Codex sessions in Allye while they run and loads your pinned preferences in each new, cleared or compacted session. You install it, read and trust its hooks in `/hooks`, and pair with the skill `allye-hooks`, which shows account and organization before anything is stored. Before that nothing is sent. Codex sends less than Claude Code: no prompt, command, patch or path, no fingerprint of a call, no session title and no folder name. **Nothing can be answered from Allye in Codex.** The pairing is separate from the one of Claude Code. Seen in a real Codex, and what was not: [observed](docs/spikes/live-codex.md). Install, turn off and remove: [docs/install-codex.md](docs/install-codex.md#live-optional); fields and gaps: [docs/live-reporting.md](docs/live-reporting.md#codex). **Live, answering and pinned preferences in OpenCode 2 (optional).** They are part of the `allye-opencode` plugin (OpenCode 2.6.7 or newer; OpenCode 1 has none). Only you start the pairing, by typing `/allye-hooks pair`; it shows account and organization and asks before anything is paired. Before that nothing is sent or loaded. After it, sessions show up in Live, new and compacted sessions start with your pinned preferences, and permissions and questions of OpenCode can be answered from Allye. **Whoever is signed in to your Allye account can then allow a command on this computer** while OpenCode asks for it. `/allye-hooks live activity off` stops the texts and the answers, `/allye-hooks live off` stops reporting and answering. "Yes, always allow" is offered for fewer things than in OpenCode, and not for websites on OpenCode 2.6.7; every edit made with the patch tool is asked at high risk; on a slow connection a request or the preferences can be missed, and OpenCode goes on asking by itself. The pairing is separate from the others. Seen in one real run, partly with longer time limits than the plugin has, and what was not: [observed](docs/spikes/live-opencode.md). Set up and remove: [docs/install-opencode.md](docs/install-opencode.md#live-optional); fields and choices: [docs/live-reporting.md](docs/live-reporting.md#opencode).
 
 ```
-Install Allye following: https://raw.githubusercontent.com/allye-app/allye-plugin/main/docs/install-codex.md
-Install Allye following: https://raw.githubusercontent.com/allye-app/allye-plugin/main/docs/install-opencode.md
+Install Allye following: https://raw.githubusercontent.com/devshire-inc/allye-plugin/main/docs/install-codex.md
+Install Allye following: https://raw.githubusercontent.com/devshire-inc/allye-plugin/main/docs/install-opencode.md
 ```
 
 ### Pi, OMP
@@ -102,7 +102,7 @@ Use a pinned `<version>` (the guides resolve it for you). Then add the `allye` M
 
 ### OpenBot
 Paste into the chat of any bot:
-> Set up Allye for my projects: read docs/install-openbot.md of the latest release of allye-app/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step.
+> Set up Allye for my projects: read docs/install-openbot.md of the latest release of devshire-inc/allye-plugin on GitHub (the release, never a branch) and go through it with me step by step.
 
 - **You get:** one **Commander** bot per project you choose. Each spec gets its own thread, its own copy of the code and temporary helpers, so two specs can run at the same time. Your other bots stay as they are.
 - **You answer:** normally at most three questions, and you sign in to Allye once. The first yes adds Node.js and the Allye connection, only if they are missing. Then you choose the projects and say yes to one final list. No bot, skill or section is created and nothing is cloned before that last yes.

@@ -69,6 +69,7 @@ function checkRelease(text) {
       for (const m of b.matchAll(/npm publish[^\n]*/g)) bad(/--ignore-scripts/.test(m[0]), `npm publish uses --ignore-scripts in ${n}`);
     }
   }
+  for (const n of publish) bad(/^ {4}environment: npm$/m.test(jobs[n]), `${n} runs in the environment npm`);
   for (const n of publish) {
     for (const co of b_checkouts(jobs[n])) {
       bad(/persist-credentials:\s*false/.test(co), `${n} checkout persist-credentials: false`);
@@ -94,7 +95,7 @@ function checkRelease(text) {
   bad(up && down && up[1] === down[1], 'upload and download artifact names match');
   bad(/retention-days:\s*\d+/.test(jobs['build-opencode'] || ''), 'artifact retention-days set');
   const po = jobs['publish-opencode'] || '';
-  bad(/jq -r '\.name' package\.json\)" = "allye-opencode"/.test(po) && /\.repository\.url[^\n]*allye-app\/allye-plugin/.test(po), 'publish-opencode asserts package name and repository');
+  bad(/jq -r '\.name' package\.json\)" = "allye-opencode"/.test(po) && /\.repository\.url[^\n]*'devshire-inc\/allye-plugin'/.test(po), 'publish-opencode asserts package name and repository');
   bad(/^concurrency:\s*\n\s+group:\s*release\s*\n\s+cancel-in-progress:\s*false\s*$/m.test(text), 'concurrency group release, cancel-in-progress false');
   bad(/outputs:\s*\n\s+sha:/.test(jobs.release || ''), 'release exposes sha output');
   bad(!/npm (install|i) (-g|--global)[^\n]*semantic-release/.test(text), 'no global semantic-release install');
@@ -140,6 +141,9 @@ const mutations = [
   ['artifact name mismatch', release.replace(/name: allye-opencode-package\n          path: allye-opencode-package/, 'name: other\n          path: allye-opencode-package')],
   ['no retention', release.replace('retention-days: 1', '')],
   ['no identity check', release.replace('= "allye-opencode"', '= "x"')],
+  ['the old repository', release.replace('devshire-inc/allye-plugin', 'allye-app/allye-plugin')],
+  ['no environment on publish-opencode', release.replace(/(  publish-opencode:[\s\S]*?)    environment: npm\n/, '$1')],
+  ['no environment on publish-pi', release.replace(/(  publish-pi:[\s\S]*?)    environment: npm\n/, '$1')],
   ['concurrency cancels', release.replace('cancel-in-progress: false', 'cancel-in-progress: true')],
   ['ref main', release.replace('${{ needs.release.outputs.sha }}', 'main')],
 ];

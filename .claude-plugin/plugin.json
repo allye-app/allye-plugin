@@ -6,8 +6,8 @@
     "name": "Allye Assistant",
     "email": "faq@devshire.app"
   },
-  "homepage": "https://github.com/allye-app/allye-plugin",
-  "repository": "https://github.com/allye-app/allye-plugin",
+  "homepage": "https://github.com/devshire-inc/allye-plugin",
+  "repository": "https://github.com/devshire-inc/allye-plugin",
   "license": "MIT",
   "keywords": [
     "allye",

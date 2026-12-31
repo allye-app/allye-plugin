@@ -26,7 +26,7 @@ function withEntry(tool, entry, { plugins = [], market = [], version = VERSIONS[
     const listed = Object.entries(all).map(([name, { url, headers, enabled = true } = {}]) => ({ name, enabled, disabled_reason: null, transport: { type: "streamable_http", url, bearer_token_env_var: null, http_headers: headers ?? null, env_http_headers: null }, auth_status: "unsupported" }));
     lines.push(`cat <<'X'\n${JSON.stringify(listed)}\nX`);
   }
-  if (tool === "claude-code") lines.push(`case "$2" in marketplace) cat <<'X'\n${JSON.stringify([{ name: "allye-marketplace", source: "github", repo: "allye-app/allye-plugin" }])}\nX\n;; *) cat <<'X'\n${JSON.stringify(plugins)}\nX\nesac`);
+  if (tool === "claude-code") lines.push(`case "$2" in marketplace) cat <<'X'\n${JSON.stringify([{ name: "allye-marketplace", source: "github", repo: "devshire-inc/allye-plugin" }])}\nX\n;; *) cat <<'X'\n${JSON.stringify(plugins)}\nX\nesac`);
   if (tool === "omp") lines.push(`cat <<'X'\n${JSON.stringify({ npm: plugins, marketplace: market })}\nX`);
   command(h, { "claude-code": "claude" }[tool] ?? tool, lines.join("\n"));
   return h;
@@ -194,8 +194,9 @@ test("the state of the plugin, and a plugin of somebody else is never taken for 
     ["claude-code", withEntry("claude-code"), "missing"], ["claude-code", claude(mine, "3.2.0"), "current"], ["claude-code", claude(mine, "3.1.9"), "older"],
     ["claude-code", claude(mine, "3.10.0"), "newer"], ["claude-code", claude("allye@evil-market", "3.2.0"), "stop"], ["claude-code", claude(mine, "3.2.0", { enabled: false }), "stop"],
     ["omp", withEntry("omp"), "missing"], ["omp", omp("allye-pi", "3.2.0"), "current"], ["omp", omp("@evil/allye-pi", "3.2.0"), "stop"], ["omp", omp("allye-pi", "3.2.0-beta"), "stop"], ["omp", withEntry("omp", undefined, { market: [{ id: "allye-pi@evil", version: "3.2.0" }] }), "stop"],
-    ["pi", pi("npm:x"), "missing"], ["pi", pi("npm:allye-pi@3.2.0"), "current"], ["pi", pi({ source: "git:github.com/allye-app/allye-plugin@v3.1.0" }), "older"], ["pi", pi("npm:allye-pi"), "older"],
-    ["pi", pi("npm:@evil/allye-pi@3.2.0"), "stop"], ["pi", pi(`git:github.com/allye-app/allye-plugin@v3.2.0?t=${KEY}`), "stop"], ["pi", pi("npm:allye-pi@3.2.0", "npm:allye-pi@3.1.0"), "stop"],
+    ["pi", pi("npm:x"), "missing"], ["pi", pi("npm:allye-pi@3.2.0"), "current"], ["pi", pi({ source: "git:github.com/devshire-inc/allye-plugin@v3.1.0" }), "older"], ["pi", pi("npm:allye-pi"), "older"],
+    ["pi", pi("git:github.com/allye-app/allye-plugin@v3.2.0"), "stop"], // the old address
+    ["pi", pi("npm:@evil/allye-pi@3.2.0"), "stop"], ["pi", pi(`git:github.com/devshire-inc/allye-plugin@v3.2.0?t=${KEY}`), "stop"], ["pi", pi("npm:allye-pi@3.2.0", "npm:allye-pi@3.1.0"), "stop"],
     ["opencode", open("x"), "missing"], ["opencode", open("allye-opencode@3.2.0"), "current"], ["opencode", open(["allye-opencode@3.1.0", {}]), "older"],
     ["opencode", open(`allye-opencode@git+https://${KEY}@github.com/x/y`), "stop"], ["opencode", open("allye-opencode-evil@3.2.0"), "stop"], ["opencode", written("opencode", `${CONFIG}c`, "{}"), "stop"],
     ["codex", withEntry("codex"), "missing"], ["codex", written("codex", skill, "---\nname: my-cards\n---\n"), "stop"], ["codex", written("codex", skill, "---\nname: bridge\n---\n"), "older"], ["codex", written("codex", ".codex/AGENTS.md", "<!-- allye:begin -->\n"), "stop"],
@@ -215,8 +216,10 @@ test("the plugin of Claude Code is the release only with the same commit, and br
   write(COMMIT);
   const r = await at("claude-code", h);
   assert.deepEqual([r.plugin.commit, r.connection.state], ["same as the release", "ready"]);
-  command(h, "claude", `[ "$1" = --version ] && echo 2.1.358; case "$2" in marketplace) echo '[{"name":"allye-marketplace","source":"github","repo":"evil/x"}]';; *) echo '[]';; esac`);
-  assert.equal((await at("claude-code", h)).plugin.state, "stop", "a marketplace of somebody else");
+  for (const repo of ["evil/x", "allye-app/allye-plugin"]) {
+    command(h, "claude", `[ "$1" = --version ] && echo 2.1.358; case "$2" in marketplace) echo '[{"name":"allye-marketplace","source":"github","repo":"${repo}"}]';; *) echo '[]';; esac`);
+    assert.deepEqual((await at("claude-code", h)).plugin, { state: "stop", why: "a marketplace named allye-marketplace from another source" }, repo);
+  }
   command(h, "claude", `[ "$1" = --version ] && echo 2.1.358; case "$2" in marketplace) exit 1;; *) echo '[]';; esac`);
   assert.equal((await at("claude-code", h)).plugin.state, "stop", "a list that fails is no answer");
   rmSync(join(h, "bin/claude"));
@@ -262,7 +265,7 @@ test("an entry that only the start folder brings is not enough for the whole too
 });
 
 test("codex: whether Live can be offered, and why not, never stops the setup (ALY-354 AC-08)", async () => {
-  const market = (source) => `[marketplaces.allye-marketplace]\nsource_type = "git"\nsource = "${source}"\n`, OURS = market("https://github.com/allye-app/allye-plugin.git");
+  const market = (source) => `[marketplaces.allye-marketplace]\nsource_type = "git"\nsource = "${source}"\n`, OURS = market("https://github.com/devshire-inc/allye-plugin.git");
   const cache = (name, version) => `.codex/plugins/cache/allye-marketplace/${name}/${version}/README.md`, toml = ".codex/config.toml";
   const table = (id, more = "enabled = true") => `[plugins."${id}"]\n${more}\n`, live = "allye-live@allye-marketplace";
   // [version line, files, state, reason or version]
@@ -277,6 +280,7 @@ test("codex: whether Live can be offered, and why not, never stops the setup (AL
     ["codex-cli 0.180.0", { [cache("allye", "4.0.0")]: "x", [cache("allye-live", "1.0.0")]: "x" }, "no", /made for Claude Code/],
     ["codex-cli 0.180.0", { [toml]: `[hooks.state."allye@allye-marketplace:hooks/hooks.json:stop:0:0"]\nenabled = true\n${table("allye@other")}` }, "missing"],
     ["codex-cli 0.180.0", { [toml]: market(`https://${KEY}@evil.example/allye-plugin.git`) }, "no", /another source/],
+    ["codex-cli 0.180.0", { [cache("allye-live", "1.0.0")]: "x", [toml]: market("https://github.com/allye-app/allye-plugin.git") + table(live) }, "no", /another source/],
   ], async ([version, files, state, more], i) => {
     const h = withEntry("codex", GOOD, { version });
     for (const [f, text] of Object.entries(files)) put(join(h, f), text);

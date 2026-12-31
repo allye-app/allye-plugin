@@ -92,14 +92,14 @@ has_line packages/allye-opencode/.gitignore 'hooks/'
 DOC=docs/install-codex.md
 has_line "$DOC" '# never place user text in the script unless it already matched ^v?[0-9]+\.[0-9]+\.[0-9]+$; write only the matched digits and dots (never the original text, never a value containing a quote)'
 has_line "$DOC" "RAW=''   # set to the version only if you checked the user's text as a whole against ^v?[0-9]+\\.[0-9]+\\.[0-9]+\$ (digits, dots, optional leading v); otherwise leave empty"
-has_line "$DOC" '[ -n "$RAW" ] || RAW=$(curl --proto '"'"'=https'"'"' --proto-redir '"'"'=https'"'"' --tlsv1.2 -fsSL https://api.github.com/repos/allye-app/allye-plugin/releases/latest | jq -r '"'"'.tag_name // empty'"'"')'
+has_line "$DOC" '[ -n "$RAW" ] || RAW=$(curl --proto '"'"'=https'"'"' --proto-redir '"'"'=https'"'"' --tlsv1.2 -fsSL https://api.github.com/repos/devshire-inc/allye-plugin/releases/latest | jq -r '"'"'.tag_name // empty'"'"')'
 has_line "$DOC" 'RAW="${RAW#v}"'
 has_line "$DOC" 'if ! [[ "$RAW" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "No valid release version: $RAW" >&2; return 1 2>/dev/null || exit 1; fi'
 has_line "$DOC" 'VERSION="$RAW"'
 has_line "$DOC" 'echo "Installing Allye $VERSION"'
 count_line "$DOC" ': "${VERSION:?run Step 0 first}"' 2
 count_line "$DOC" '[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }' 2
-has_line "$DOC" '  if ! curl --proto '"'"'=https'"'"' --proto-redir '"'"'=https'"'"' --tlsv1.2 -fsSL https://github.com/allye-app/allye-plugin/archive/refs/tags/v"$VERSION".tar.gz -o "$ALLYE_TMP/release.tar.gz"; then'
+has_line "$DOC" '  if ! curl --proto '"'"'=https'"'"' --proto-redir '"'"'=https'"'"' --tlsv1.2 -fsSL https://github.com/devshire-inc/allye-plugin/archive/refs/tags/v"$VERSION".tar.gz -o "$ALLYE_TMP/release.tar.gz"; then'
 has_line "$DOC" '  if [ -n "$(find "$ALLYE_TMP" \( -type l -o -type f -links +1 \) -print -quit)" ]; then'
 has_line "$DOC" '  case "$ALLYE_TMP" in "$td"/tmp.*) ;; *) echo "Unexpected temp dir; nothing changed." >&2; unset ALLYE_TMP; return 1 ;; esac'
 has_line "$DOC" '  { ( umask 077; mkdir -p "$HOME/.allye/backups/codex" ) && chmod 700 "$HOME/.allye/backups/codex"; } || { echo "Backup directory failed; nothing changed." >&2; allye_clean; return 1; }'
