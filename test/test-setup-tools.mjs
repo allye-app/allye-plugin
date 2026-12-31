@@ -113,12 +113,17 @@ test("ALY-354 AC-08, BR-01: the Codex setup looks, asks once, leaves trust and p
   assert.ok(guide.indexOf("\n## Live") < guide.indexOf("\n## Codex: offer Live") && guide.indexOf("\n## Codex: offer Live") < guide.indexOf("\n## Step 4"));
   parts(codexLive(), {
     "## Codex": ["**Only the user trusts its hooks and only the user pairs.**", "never use a Codex option that skips the review of hooks", "never read a credential or pairing file", "was not observed in a real Codex yet", "the setup goes on with the projects afterwards and never repeats the Live question in this run"],
-    "1. Look in Codex": ["**`openbot` is `yes`:** offer no Live.", "**`live` is `no`:** say why, offer no Live", "the user removes it first, with `codex plugin remove allye@allye-marketplace`", "**`live` is `missing`:**", "**`live` is `installed`:**", "ask no Live question", "**A marketplace from another source:**", "The folder `~/.codex/plugins/cache/allye-marketplace/allye-live` is there", "it can still be sending, so do not end with \"Live: off\" from this answer", "ask the user to call `$allye-live:allye-hooks live status`", "Report that state", "only the update of Live is open until the one-time step is done", "command -v curl", "command -v jq", "command -v sha256sum || command -v shasum", "say which one Live needs, offer no pairing"],
+    "1. Look in Codex": ["**`openbot` is `yes`:** offer no Live.", "**`live` is `no`:** say why, offer no Live", "the user removes it first, with `codex plugin remove allye@allye-marketplace`", "**`live` is `missing`:**", "**`live` is `installed`:**", "ask no Live question", "**A marketplace from another source:**", "The folder `~/.codex/plugins/cache/allye-marketplace/allye-live` is there", "it can still be sending, so do not end with \"Live: off\" from this answer", "First ask the user to run `codex plugin marketplace list --json` in their own terminal", "say only whether the source of `allye-marketplace` is exactly the old address that this one-time step names", "**Exactly that address:** ask the user to call `$allye-live:allye-hooks live status`", "Report that state", "only the update of Live is open until the one-time step is done", "Paired and on: \"Live: on\" if the user says that a Codex session is in Live, else \"Live: paired, not seen yet\"", "Only when it shows that reporting is off, that Codex is not paired or \"credential rejected\": \"Live: off\" and that reason", "No answer about the status: say that the state is not known", "**Any other source, or no answer about it:** call nothing of that plugin and ask nobody to call it", "Say that the state is not known and that the plugin is not Allye's", "let the user remove it", "command -v curl", "command -v jq", "command -v sha256sum || command -v shasum", "say which one Live needs, offer no pairing"],
     "2. Tell and ask in Codex": ["\"Yes, turn Live on\" (recommended)", "\"No, not now\"", "as a question of its own", "covers the plugin `allye-live` and nothing else", "No message at all: wait.", "install nothing, change nothing for Live, go on with Step 4, do not ask again in this run"],
     "3. Install, trust and pair in Codex": ["codex plugin marketplace add devshire-inc/allye-plugin --ref v<version> && codex plugin add allye-live@allye-marketplace", "Read the hooks of `allye-live` and trust them.", "Call `$allye-live:allye-hooks pair` there", "Never choose a wider sandbox", "\"Live: paired and reporting, account not confirmed\""],
     "4. Look at Live from Codex": ["https://allye.app/hq/live", "only after the user says that a Codex session is there", "\"Live: paired, not seen yet\""],
   });
   assert.equal(codexLive().split("\"Yes, turn Live on\"").length, 2, "one Live question");
+  // Another marketplace can hold a plugin with the same name: its source is known before anything of it is called (ALY-369).
+  const other = codexLive().split("\n").find((l) => l.includes("**A marketplace from another source:**"));
+  assert.ok(other.indexOf("marketplace list --json") < other.indexOf("$allye-live:"), "the source first");
+  assert.equal(other.split("$allye-live:").length, 2, "called only for the old address");
+  assert.ok(section(guide, "Step 6").includes("as \"Codex: offer Live\" above says, or that the state is not known, only where that part says so."), "the closing summary allows it");
   // Every state that the part names is one of the four of Step 6.
   for (const [, state] of codexLive().matchAll(/"(Live: [^",]+)/g)) assert.ok(["Live: on", "Live: off", "Live: paired", "Live: paired and reporting"].includes(state), state);
 });
@@ -222,7 +227,7 @@ test("ALY-369: a user of Pi with the git source of the old address finds the rem
   const step = section(guide, "Step 1").split("\n").find((l) => l.includes("- `plugin`: `missing`"));
   assert.ok(step.includes("Pi, with a package from another source: name \"Install the package\" of [install-pi.md](install-pi.md)"), step);
   const pi = section(read("docs/install-pi.md"), "Install the package");
-  for (const t of ["remove that exact source string", "[setup-tools.md](setup-tools.md#once-claude-code-with-the-marketplace-of-the-old-address)"]) assert.ok(pi.includes(t), t);
+  for (const t of ["remove that exact source string", 'section "Once: Claude Code with the marketplace of the old address" of `docs/setup-tools.md` in [the repository](https://github.com/devshire-inc/allye-plugin)']) assert.ok(pi.includes(t), t);
 });
 
 test("ALY-369 AC-04: only the one-time steps, the changelog and the tests of the refusal name the old address", () => {
