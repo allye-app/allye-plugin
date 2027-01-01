@@ -1,3 +1,25 @@
+# [5.0.0](https://github.com/devshire-inc/allye-plugin/compare/v4.2.0...v5.0.0) (2027-01-01)
+
+
+### Bug Fixes
+
+* **codex:** call Live only when its marketplace is the known one ([d9c6c27](https://github.com/devshire-inc/allye-plugin/commit/d9c6c27ffab545c3398aa48c43fbbd188cab0714))
+* give the changed Codex Live plugin its own version ([c6890b5](https://github.com/devshire-inc/allye-plugin/commit/c6890b54d1db50de51c8c7ed18ded00efaed0b3c))
+* keep look-alike paths and old git sources out of the package replacement ([d445efd](https://github.com/devshire-inc/allye-plugin/commit/d445efdc930f8e01342dadbf28dd12799d0f0775))
+* release and install the plugin from devshire-inc/allye-plugin ([6f1ad8e](https://github.com/devshire-inc/allye-plugin/commit/6f1ad8e6961c36552ccab06cb5c47fc1a143702a))
+
+
+### Features
+
+* publish the npm packages as @allye/pi and @allye/opencode ([46198e3](https://github.com/devshire-inc/allye-plugin/commit/46198e365a0c53d22c73d69eea9e812d16bbe3fc))
+
+
+### BREAKING CHANGES
+
+* the npm packages allye-pi and allye-opencode are replaced by @allye/pi and @allye/opencode. Follow the install guide of your tool once.
+
+Co-authored-by: OpenBot <335604065+openbotgit[bot]@users.noreply.github.com>
+
 # [4.2.0](https://github.com/allye-app/allye-plugin/compare/v4.1.0...v4.2.0) (2026-12-29)
 
 
