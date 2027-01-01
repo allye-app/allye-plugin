@@ -7,5 +7,5 @@
       "enabled": true
     }
   },
-  "plugin": ["allye-opencode"]
+  "plugin": ["@allye/opencode@<version>"]
 }

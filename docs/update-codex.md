@@ -33,18 +33,41 @@ allye_live() {
   FROM=$(codex plugin marketplace list --json 2>/dev/null | jq -er '[.marketplaces[] | select(.name == "allye-marketplace")] | if length == 0 then "none" else (.[0].marketplaceSource.source // "unknown" | sub("[.]git$"; "")) end' 2>/dev/null) || FROM=unknown
   case "$FROM" in
     none) ;;
-    https://github.com/allye-app/allye-plugin) codex plugin marketplace remove allye-marketplace || return 1 ;;
+    https://github.com/devshire-inc/allye-plugin) codex plugin marketplace remove allye-marketplace || return 1 ;;
     *) echo "allye-marketplace comes from another source, or that cannot be read; Live is unchanged." >&2; return 1 ;;
   esac
-  codex plugin marketplace add allye-app/allye-plugin --ref "v$VERSION" && codex plugin add allye-live@allye-marketplace ||
+  codex plugin marketplace add devshire-inc/allye-plugin --ref "v$VERSION" && codex plugin add allye-live@allye-marketplace ||
     { echo "The installed Live plugin is still the old one. Run this block again." >&2; return 1; }
 }
 allye_live || echo "Live was not updated." >&2
 unset -f allye_live
 ```
 
-- Another source: change nothing and ask the user.
+- Another source: change nothing and ask the user. Only for the address that Allye had before, see "Once: the marketplace of the old address" below.
 - **The plugin has its own version**, which changes only when its content changes; `codex plugin add` names it in the folder that it prints. The same version as before: nothing to review. A new one: Codex asks the user to review the hooks again, in the next conversation or with `/hooks`; until then nothing is sent and no preferences load. The user does that, never you.
+
+### Once: the marketplace of the old address
+
+The plugin moved from `allye-app/allye-plugin` to `devshire-inc/allye-plugin`. A marketplace that was added before the move still names the old address, so the block above calls it another source and changes nothing. After the user's yes, run this block once, in the same shell session. It takes out only a marketplace with exactly the old address, then adds the new one and installs Live again. **The pairing stays**, as above: never delete the plugin's data folder and never run `unpair` for it.
+
+```bash
+: "${VERSION:?run Step 1 first}"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
+allye_move() {
+  local FROM LIVE=
+  FROM=$(codex plugin marketplace list --json 2>/dev/null | jq -er '.marketplaces[] | select(.name == "allye-marketplace") | .marketplaceSource.source // empty | sub("[.]git$"; "")' 2>/dev/null) || FROM=
+  [ "$FROM" = https://github.com/allye-app/allye-plugin ] || { echo "allye-marketplace does not come from the old address, or that cannot be read; nothing changed." >&2; return 1; }
+  [ -d "${CODEX_HOME:-$HOME/.codex}/plugins/cache/allye-marketplace/allye-live" ] && LIVE=1
+  codex plugin marketplace remove allye-marketplace || { echo "The old marketplace is still there." >&2; return 1; }
+  [ -n "$LIVE" ] || { echo "The old marketplace is gone. Live was not installed, so nothing is added."; return 0; }
+  codex plugin marketplace add devshire-inc/allye-plugin --ref "v$VERSION" && codex plugin add allye-live@allye-marketplace ||
+    { echo "The old marketplace is gone, but Live was not installed again. Run the block under Install of Live in install-codex.md." >&2; return 1; }
+}
+allye_move
+unset -f allye_move
+```
+
+What stands above about a new version and the review of its hooks holds here too. From then on the block above updates Live.
 
 ## Step 5: Confirm
 

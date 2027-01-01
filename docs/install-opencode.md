@@ -1,18 +1,19 @@
 # Allye — OpenCode installation guide
 
-You are an AI agent helping the user install Allye for OpenCode: the Allye MCP server and the `allye-opencode` plugin, which adds the Allye bootstrap and the Bridge skill. Preserve unrelated MCP servers, plugins and credentials.
+You are an AI agent helping the user install Allye for OpenCode: the Allye MCP server and the `@allye/opencode` plugin, which adds the Allye bootstrap and the Bridge skill. Preserve unrelated MCP servers, plugins and credentials.
 
 ## Step 1: Resolve the version
 
-Run all the blocks of this guide in one shell session (or as one script): the version resolved here is used by every later block, and each later block starts with a guard that stops when `VERSION` is missing or malformed. Do this before any change. Set `RAW` only when you have checked the user's text as a whole against `^v?[0-9]+\.[0-9]+\.[0-9]+$` (digits, dots, optional leading `v`); otherwise leave it empty to use the latest release of `allye-app/allye-plugin`. Never paste user text into a command otherwise.
+Run all the blocks of this guide in one shell session (or as one script): the version resolved here is used by every later block, and each later block starts with a guard that stops when `VERSION` is missing or malformed. Do this before any change. Set `RAW` only when you have checked the user's text as a whole against `^v?[0-9]+\.[0-9]+\.[0-9]+$` (digits, dots, optional leading `v`); otherwise leave it empty to use the latest release of `devshire-inc/allye-plugin`. Never paste user text into a command otherwise.
 
 ```bash
 # Rule: never place user text in the script unless it already matched ^v?[0-9]+\.[0-9]+\.[0-9]+$; write only the matched digits and dots (never the original text, never a value containing a quote)
 RAW=''   # set to the version only if you checked the user's text as a whole against ^v?[0-9]+\.[0-9]+\.[0-9]+$ (digits, dots, optional leading v); otherwise leave empty
-[ -n "$RAW" ] || RAW=$(curl -fsSL https://api.github.com/repos/allye-app/allye-plugin/releases/latest | jq -r '.tag_name // empty')
+[ -n "$RAW" ] || RAW=$(curl -fsSL https://api.github.com/repos/devshire-inc/allye-plugin/releases/latest | jq -r '.tag_name // empty')
 RAW="${RAW#v}"
 if ! [[ "$RAW" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "No valid release version could be resolved" >&2; return 1 2>/dev/null || exit 1; fi
 VERSION="$RAW"
+if ! [ "${VERSION%%.*}" -ge 5 ]; then echo "Allye $VERSION is not offered: @allye/opencode starts with 5.0.0. Nothing was changed." >&2; return 1 2>/dev/null || exit 1; fi
 echo "Installing Allye $VERSION"
 ```
 
@@ -25,24 +26,26 @@ If this fails or prints nothing, stop before any change. This checks that the ve
 ```bash
 : "${VERSION:?run the version step first}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
-NPMV=$(cd "$HOME" && npm view allye-opencode@"$VERSION" version) && [ -n "$NPMV" ] || { echo "allye-opencode@$VERSION is not on npm" >&2; return 1 2>/dev/null || exit 1; }
-echo "npm has allye-opencode@$NPMV"
-(cd "$HOME" && npm view allye-opencode@"$VERSION" dist.integrity)
+NPMV=$(cd "$HOME" && npm view @allye/opencode@"$VERSION" version) && [ -n "$NPMV" ] || { echo "@allye/opencode@$VERSION is not on npm" >&2; return 1 2>/dev/null || exit 1; }
+echo "npm has @allye/opencode@$NPMV"
+(cd "$HOME" && npm view @allye/opencode@"$VERSION" dist.integrity)
 ```
 
 ## Step 3: Configure the MCP server and the plugin
 
-Merge the Allye entries into the user's OpenCode config and pin the plugin to `allye-opencode@$VERSION`. Unrelated MCP servers, plugins and settings are kept. Any other `allye-opencode` plugin entry (unpinned, another version, or with options as `["allye-opencode", {...}]` or `{"package": "allye-opencode", "options": {...}}`) is replaced by the pin; an entry with options keeps its form and its options. A rerun changes nothing: one `allye` MCP entry and one `allye-opencode@$VERSION` plugin entry.
+Merge the Allye entries into the user's OpenCode config and pin the plugin to `@allye/opencode@$VERSION`. Unrelated MCP servers, plugins and settings are kept. Any other `@allye/opencode` plugin entry (unpinned, another version, or with options as `["@allye/opencode", {...}]` or `{"package": "@allye/opencode", "options": {...}}`) is replaced by the pin; an entry with options keeps its form and its options. A rerun changes nothing: one `allye` MCP entry and one `@allye/opencode@$VERSION` plugin entry.
 
 Which OpenCode runs here decides what may be installed. The block reads it with `opencode --version` and stops before any change where the table refuses:
 
-| OpenCode | Allye 4.0.0 or newer | Allye 3.x or older |
-|---|---|---|
-| 2.6.7 or newer | the full plugin | refused: Allye 4.0.0 or newer is needed |
-| 2.0 to 2.6.6 | refused: update OpenCode to 2.6.7 or newer first | refused: Allye 4.0.0 or newer is needed |
-| 1.18.29 to 1.x | the full plugin | works |
-| older than 1.18.29 | refused. Two ways: update OpenCode, or install 3.5.0, the last 3.x release of Allye. An existing pinned install keeps working | works |
-| cannot be read | refused: say so to the user | refused: say so to the user |
+| OpenCode | Allye 5.0.0 or newer |
+|---|---|
+| 2.6.7 or newer | the full plugin |
+| 2.0 to 2.6.6 | refused: update OpenCode to 2.6.7 or newer first |
+| 1.18.29 to 1.x | the full plugin |
+| older than 1.18.29 | refused: update OpenCode first. An Allye that is already installed keeps working, except an entry under the old package name without a version or above 4.2.0: it is not safe to keep, see "Once: from the old package name" |
+| cannot be read | refused: say so to the user |
+
+No Allye below 5.0.0 is offered, because `@allye/opencode` starts with that version.
 
 Safety rules the block implements:
 
@@ -56,8 +59,8 @@ Safety rules the block implements:
 - A symlinked config is resolved (`readlink -f` needs GNU coreutils or macOS 12.3+), and the file mode is preserved. A dangling symlink at `opencode.json` stops the run.
 - A `plugin` or `plugins` value that is not an array makes the transform fail, and the config is left unchanged.
 - Close OpenCode before running this (a running OpenCode may rewrite the file). A shell killed mid-run can leave a `.opencode.json.XXXXXX` temp file (mode 600) in the config directory; delete it. An existing config is copied first (private, mode 600) to `~/.allye/backups/opencode/opencode.json.allye.backup.<UTC ts>`, and the new content is transformed from that copy into a temporary file in the same directory. If the copy fails, or the config changed since the copy, the config is left unchanged. The path is reported only after the config was replaced; on a failure after the backup, the message names the kept backup. A new config (none existed) is created private (mode 600). Backups accumulate in `~/.allye/backups/opencode/`; tell the user where they are so they can prune them.
-- The pin replaces the existing `allye-opencode` entry in place (same position; appended only when absent). jq rewrites the file, so its formatting is normalised and large numbers or duplicate keys may be normalised too; the backup has the original bytes. Only the file mode is preserved, not ownership or group.
-- **It asks before something of the user is lost.** An `allye` entry with another address or type, switched off or with other fields (right are `type`, `url` and `enabled: true` or no `enabled`; under `mcp.servers` `disabled: false` or no `disabled`), an `allye-mcp` entry with an address or fields that are not Allye's, a newer `allye-opencode@<version>` or one from another source: the block names what would be lost, without values, and changes nothing. Show this to the user. Only after a yes to exactly that, set `ALLYE_REPLACE` to the shown text and run the block again; it fits no other loss.
+- The pin replaces the existing `@allye/opencode` entry in place (same position; appended only when absent). jq rewrites the file, so its formatting is normalised and large numbers or duplicate keys may be normalised too; the backup has the original bytes. Only the file mode is preserved, not ownership or group.
+- **It asks before something of the user is lost.** An `allye` entry with another address or type, switched off or with other fields (right are `type`, `url` and `enabled: true` or no `enabled`; under `mcp.servers` `disabled: false` or no `disabled`), an `allye-mcp` entry with an address or fields that are not Allye's, a newer `@allye/opencode@<version>` or one from another source: the block names what would be lost, without values, and changes nothing. Show this to the user. Only after a yes to exactly that, set `ALLYE_REPLACE` to the shown text and run the block again; it fits no other loss.
 - The legacy `allye-mcp` MCP entry is dropped from the config; `opencode mcp logout allye-mcp` (which clears only that obsolete registration) runs only after the config was replaced, and a logout failure is reported to the user and is not fatal.
 - A right `allye` MCP entry stays as it is; a missing one is written with `type`, `url` and `enabled`. A differing one is replaced only after that yes and is recoverable from the backup.
 
@@ -73,16 +76,12 @@ fi
 OCV="${BASH_REMATCH[2]}.${BASH_REMATCH[3]}.${BASH_REMATCH[4]}"
 OCMAJOR=$((10#${BASH_REMATCH[2]}))
 OCNUM=$((OCMAJOR * 1000000000000 + 10#${BASH_REMATCH[3]} * 1000000 + 10#${BASH_REMATCH[4]}))
-if [ "$OCMAJOR" -ge 2 ] && [ "${VERSION%%.*}" -lt 4 ]; then
-  echo "This is OpenCode $OCV, and Allye $VERSION runs only in OpenCode 1: Allye 4.0.0 or newer is needed. Nothing was changed." >&2
-  exit 1
-fi
 if [ "$OCMAJOR" -ge 2 ] && [ "$OCNUM" -lt 2000006000007 ]; then
   echo "This is OpenCode $OCV. Allye needs 2.6.7 or newer: update OpenCode first. Nothing was changed." >&2
   exit 1
 fi
-if [ "${VERSION%%.*}" -ge 4 ] && [ "$OCNUM" -lt 1000018000029 ]; then
-  echo "This is OpenCode $OCV, and Allye $VERSION needs 1.18.29 or newer. Nothing was changed. Two ways: update OpenCode, or install Allye 3.5.0, the last 3.x release (its number is RAW in Step 1). An Allye that is already installed keeps working." >&2
+if [ "$OCNUM" -lt 1000018000029 ]; then
+  echo "This is OpenCode $OCV. Allye needs 1.18.29 or newer: update OpenCode first. Nothing was changed. An Allye that is already installed keeps working. An allye-opencode entry without a version or above 4.2.0 is not safe to keep: pin it to its exact installed version, 4.2.0 or older, or remove it until OpenCode is updated." >&2
   exit 1
 fi
 X="${XDG_CONFIG_HOME:-}"
@@ -108,8 +107,11 @@ fi
 # Allye can stand under the keys of OpenCode 1 (plugin, mcp.allye), of OpenCode 2 (plugins, mcp.servers.allye) or both.
 DEFS='
   def pkg: if type == "array" then .[0] elif type == "object" then .package else . end;
-  def isa: pkg | type == "string" and test("(^|[/:@])allye-(opencode|plugin)");
-  def plain: pkg | test("^allye-opencode(@[0-9]+\\.[0-9]+\\.[0-9]+)?$");
+  def isa: pkg | type == "string" and test("(^|[/:@])allye[A-Za-z0-9_.-]*-(opencode|plugin)|@allye[A-Za-z0-9_.-]*/(opencode|plugin)");
+  # The package had the name allye-opencode until 4.2.0. A higher version there, or none, is not from Allye.
+  def old_name: pkg | test("\\Aallye-opencode(@[0-9]+\\.[0-9]+\\.[0-9]+)?\\z");
+  def old_ours: pkg | test("\\Aallye-opencode@[0-9]+\\.[0-9]+\\.[0-9]+\\z") and ((split("@")[1] | split(".") | map(tonumber)) <= [4, 2, 0]);
+  def plain: old_name or (pkg | test("\\A@allye/opencode(@[0-9]+\\.[0-9]+\\.[0-9]+)?\\z"));
   def has_options: (type == "array" and length > 1) or (type == "object" and has("options"));
   def options: if type == "array" then .[1] elif type == "object" then .options else null end;
   def ours(k): [.[k] | if type == "array" then .[] else empty end | select(isa)];
@@ -128,8 +130,9 @@ DEFS='
   def legacy(at): select(. != null) | if type == "object" and ((keys - ["type", "url", "enabled", "disabled", "oauth"]) == []) and ((.url // "") | tostring | test("^https://([a-z0-9-]+\\.)*(allye|devshire)\\.app(/[^?#]*)?$")) then empty
     else "the entry \(at) has another address or other fields and would be removed" end;
   def replaced: (old("allye-mcp") | legacy("mcp.allye-mcp")), (new("allye-mcp") | legacy("mcp.servers.allye-mcp")),
-    ((ours("plugin") + ours("plugins")) | (if all(plain) then empty else "an allye-opencode entry from another source or without a plain version" end),
-      (if (map(select(has_options)) | length) > 1 then "the options of a second allye-opencode entry" else empty end));
+    ((ours("plugin") + ours("plugins")) | (if all(plain) then empty else "an Allye plugin entry from another source or without a plain version" end),
+      (if any(old_name and (old_ours | not)) then "the old package allye-opencode, above 4.2.0 or without a version, which is not from Allye" else empty end),
+      (if (map(select(has_options)) | length) > 1 then "the options of a second Allye plugin entry" else empty end));
   # Allye under an old and a new key: one line for each way out.
   def ways(a; b; $fields): (if ($fields | length) == 0 then "no field differs" else "different: " + ($fields | names) end) as $d
     | ["keep \(a) and remove \(b) (\($d))", "keep \(b) and remove \(a) (\($d))"];
@@ -155,7 +158,7 @@ DEFS='
     | if $i == null then $p + [$pin] else [$p | to_entries[] | select((.value | isa | not) or .key == $i) | if .key == $i then $new else .value end] end;
   def pin($v): if ((.plugin // []) | type) != "array" or ((.plugins // []) | type) != "array" then error("plugin is not an array") else . end
     | (if ours("plugins") == [] then "plugin" else "plugins" end) as $k
-    | .[$k] = ((.[$k] // []) | pinned("allye-opencode@" + $v));
+    | .[$k] = ((.[$k] // []) | pinned("@allye/opencode@" + $v));
 '
 B=""
 SEED=""
@@ -176,7 +179,7 @@ if [ -f "$CFG" ]; then
   LOST=$(jq -r --arg v "$VERSION" --arg keep "$KEEP" "$DEFS"'
     def nums: split(".") | map(tonumber);
     settle($keep) | [ connection, replaced,
-      ([(ours("plugin") + ours("plugins"))[] | pkg | select(test("^allye-opencode@[0-9]+\\.[0-9]+\\.[0-9]+$")) | ltrimstr("allye-opencode@") | select(nums > ($v | nums))] | .[0] // empty | "the plugin is newer: " + .)
+      ([(ours("plugin") + ours("plugins"))[] | pkg | select(test("\\A@allye/opencode@[0-9]+\\.[0-9]+\\.[0-9]+\\z")) | ltrimstr("@allye/opencode@") | select(nums > ($v | nums))] | .[0] // empty | "the plugin is newer: " + .)
     ] | join("; ")' "$CFG") || { echo "opencode.json has an unexpected shape; left unchanged" >&2; exit 1; }
   if [ -n "$LOST" ] && [ "${ALLYE_REPLACE:-}" != "$LOST" ]; then
     echo "Nothing was changed, for this would be lost: $LOST" >&2
@@ -220,6 +223,15 @@ Then name to the user each agent that the block listed as gone, and what "Rename
 
 The `allye` entry intentionally has no headers or fixed OAuth client metadata.
 
+### Once: from the old package name
+
+The npm package was called `allye-opencode` until version 4.2.0. **A version above 4.2.0 under that name is not from Allye**, and an entry without a version can load one. The block above replaces the old entry where it stands, with its options, after the npm check of Step 2 and with a backup of the file; it needs no other step.
+
+- An entry `allye-opencode@<version>` up to 4.2.0 is replaced without a question of its own.
+- For an entry above 4.2.0 or without a version, the block stops and says that it is not from Allye. Show this warning to the user, and only after the user's yes to exactly that set `ALLYE_REPLACE` to the shown text and run the block again.
+- OpenCode is older than 1.18.29, so nothing can be replaced yet: an `allye-opencode` entry without a version or above 4.2.0 is not safe to keep. The user pins it to its exact installed version, 4.2.0 or older, or removes it until OpenCode is updated.
+- Something fails after the change: the backup is the way back. An old entry goes back only with its exact version, 4.2.0 or older, never without a version.
+
 ## Step 4: Authenticate
 
 Restart OpenCode. Then the user runs in their own terminal:
@@ -239,13 +251,13 @@ Tell the user:
 
 > Allye is configured for OpenCode:
 > - the `allye` MCP server at `https://mcp.allye.app/mcp`, using native OAuth;
-> - the `allye-opencode@{version}` plugin, pinned to that release, which adds the Allye bootstrap and the Bridge skill (`/bridge <mode>`).
+> - the `@allye/opencode@{version}` plugin, pinned to that release, which adds the Allye bootstrap and the Bridge skill (`/bridge <mode>`).
 >
 > Restart OpenCode to load the plugin. The agent identifies the repository's project with `project_resolve`; it asks for a team only when it needs to create a project and you have no default team.
 
 ## Live (optional)
 
-Live shows the user in Allye what their OpenCode sessions are doing, lets them answer permissions and questions from Allye, and loads their pinned preferences in each new or compacted session. It is part of the `allye-opencode` plugin; Steps 1 to 5 work without it. Offer it only when the user asks for it or when the [guided setup](setup-tools.md) sends you here. **Nothing is sent before the user has paired.** Before the user decides, tell them all the facts of "2. Tell and ask in OpenCode" in the [guided setup](setup-tools.md).
+Live shows the user in Allye what their OpenCode sessions are doing, lets them answer permissions and questions from Allye, and loads their pinned preferences in each new or compacted session. It is part of the `@allye/opencode` plugin; Steps 1 to 5 work without it. Offer it only when the user asks for it or when the [guided setup](setup-tools.md) sends you here. **Nothing is sent before the user has paired.** Before the user decides, tell them all the facts of "2. Tell and ask in OpenCode" in the [guided setup](setup-tools.md).
 
 One short real run of OpenCode 2.6.7 showed pairing and the Live screen. Answering from Allye and loading the preferences worked there only with longer time limits than the plugin has; "No", "always" and typed answers from Allye were not observed.
 
@@ -279,7 +291,7 @@ The credential is only for this OpenCode: `hook-credential.json`, mode 0600, in 
 1. `/allye-hooks live off`
 2. `/allye-hooks unpair`
 3. Revoke the device in Settings → Devices, because `unpair` deletes only the local files.
-4. To remove Allye too: the `allye-opencode` entry of `plugin` or `plugins`, after a copy of the file.
+4. To remove Allye too: the `@allye/opencode` entry of `plugin` or `plugins`, after a copy of the file.
 
 ## Models per role
 
@@ -295,7 +307,7 @@ Words such as `current` and `strong`, one choice for all roles and saving from t
 
 ## Organization skills
 
-`./install.sh install opencode <skill>` (see the [README](../README.md#your-organizations-skills)) installs into `${XDG_CONFIG_HOME:-~/.config}/opencode/allye-skills`. An empty or relative `XDG_CONFIG_HOME` counts as unset. OpenCode does not discover this directory natively: the `allye-opencode` plugin loads it (in OpenCode 1 through `skills.paths`, in OpenCode 2 skill by skill, with the same checks for each skill's folder and its `SKILL.md`) when it is a real directory (not a symlink) owned by you and not group- or world-writable. The installer refuses to install into a symlinked or group/world-writable one (fix with `chmod go-w <dir>`); it does not check ownership, so the plugin additionally ignores a directory that is not owned by you. When the install creates the directory, the installer prints a notice: restart OpenCode to load it.
+`./install.sh install opencode <skill>` (see the [README](../README.md#your-organizations-skills)) installs into `${XDG_CONFIG_HOME:-~/.config}/opencode/allye-skills`. An empty or relative `XDG_CONFIG_HOME` counts as unset. OpenCode does not discover this directory natively: the `@allye/opencode` plugin loads it (in OpenCode 1 through `skills.paths`, in OpenCode 2 skill by skill, with the same checks for each skill's folder and its `SKILL.md`) when it is a real directory (not a symlink) owned by you and not group- or world-writable. The installer refuses to install into a symlinked or group/world-writable one (fix with `chmod go-w <dir>`); it does not check ownership, so the plugin additionally ignores a directory that is not owned by you. When the install creates the directory, the installer prints a notice: restart OpenCode to load it.
 
 - Edited copies: `./install.sh install opencode <skill> --reinstall` replaces your edited copy and keeps it at `~/.allye/backups/opencode/<skill>.allye.backup.<UTC ts>`. A copy of the same release on the same target is already installed (a no-op); older-release copies are updated, and copies recorded for another target (after a hostname or skills-path change) are reinstalled when unchanged, while an edited one needs `--reinstall`. Foreign or unmanaged folders are never touched.
 - Leftovers: if the installer reports a `.allye-backup.<skill>.*` entry in the skills directory, an earlier run kept your edited folder there. Move it into `~/.allye/backups/opencode/` or delete it, then rerun.

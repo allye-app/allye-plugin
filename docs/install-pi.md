@@ -1,6 +1,6 @@
 # Allye — Pi installation guide
 
-Allye for Pi is the native package `allye-pi`. It:
+Allye for Pi is the native package `@allye/pi`. It:
 
 - exposes the Bridge skill (`/bridge <mode>`) from the package's `skills/` directory;
 - adds the Allye bootstrap (`bootstrap/allye.md`) to the system prompt;
@@ -10,15 +10,16 @@ It never edits Pi's MCP configuration or reads credentials.
 
 ## Install the package
 
-Resolve the version first, before any change. Run the resolve block, the npm check and the install in one shell session, so `VERSION` and `TAG` carry over. Only stable `vX.Y.Z` releases are accepted (no pre-release or build suffix), and `curl` and `jq` are required. The version is the one the user named, otherwise the latest GitHub release of `allye-app/allye-plugin`.
+Resolve the version first, before any change. Run the resolve block, the npm check and the install in one shell session, so `VERSION` and `TAG` carry over. Only stable `vX.Y.Z` releases are accepted (no pre-release or build suffix), and `curl` and `jq` are required. The version is the one the user named, otherwise the latest GitHub release of `devshire-inc/allye-plugin`.
 
 ```bash
 # Never put user text in this script unless it already matched ^v?[0-9]+\.[0-9]+\.[0-9]+$: write only the matched digits and dots (never the original text, never a value containing a quote).
 RAW=''   # set to the version only if you checked the user's text as a whole against ^v?[0-9]+\.[0-9]+\.[0-9]+$ (digits, dots, optional leading v); otherwise leave empty
-[ -n "$RAW" ] || RAW=$(curl -fsSL https://api.github.com/repos/allye-app/allye-plugin/releases/latest | jq -r '.tag_name // empty')
+[ -n "$RAW" ] || RAW=$(curl -fsSL https://api.github.com/repos/devshire-inc/allye-plugin/releases/latest | jq -r '.tag_name // empty')
 RAW="${RAW#v}"
 if ! [[ "$RAW" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "No valid release version: $RAW" >&2; return 1 2>/dev/null || exit 1; fi
 VERSION="$RAW"; TAG="v$VERSION"
+if ! [ "${VERSION%%.*}" -ge 5 ]; then echo "Allye $VERSION is not offered: @allye/pi starts with 5.0.0. Nothing was changed." >&2; return 1 2>/dev/null || exit 1; fi
 echo "Installing Allye $VERSION"
 ```
 
@@ -29,18 +30,18 @@ Check that this version exists on npm. The release tag can appear before the npm
 ```bash
 : "${VERSION:?}" "${TAG:?}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
-NPMV=$(cd "$HOME" && npm view allye-pi@"$VERSION" version) && [ -n "$NPMV" ] || { echo "allye-pi@$VERSION is not on npm; nothing was changed." >&2; return 1 2>/dev/null || exit 1; }
-(cd "$HOME" && npm view allye-pi@"$VERSION" version dist.integrity)
+NPMV=$(cd "$HOME" && npm view @allye/pi@"$VERSION" version) && [ -n "$NPMV" ] || { echo "@allye/pi@$VERSION is not on npm; nothing was changed." >&2; return 1 2>/dev/null || exit 1; }
+(cd "$HOME" && npm view @allye/pi@"$VERSION" version dist.integrity)
 ```
 
-The npm check above must already have passed before anything is removed. Then list the installed packages with `pi list`. If it shows another `allye-pi` source (unpinned npm, an older pinned npm, or the git source `git:github.com/allye-app/allye-plugin@vX.Y.Z`), confirm with the user and remove that exact source string as shown by `pi list` with `pi remove <source>`, so the pinned install replaces it instead of adding a second source. Do the removal just before the install. If the install then fails, tell the user to reinstall the previous version (the source string you removed) and report the failure. After the install, run `pi list` again and confirm exactly one `allye-pi` source (npm or git), at the pinned version.
+The npm check above must already have passed before anything is removed. Then list the installed packages with `pi list`. If it shows another `@allye/pi` source (unpinned npm, an older pinned npm, or the git source `git:github.com/devshire-inc/allye-plugin@vX.Y.Z`), confirm with the user and remove that exact source string as shown by `pi list` with `pi remove <source>`, so the pinned install replaces it instead of adding a second source. Do the removal just before the install. If the install then fails, tell the user to reinstall the previous version (the source string you removed) and report the failure. After the install, run `pi list` again and confirm exactly one `@allye/pi` source (npm or git), at the pinned version. A package under the old name, or a git source with the old address: do "Once: from the old package name" below.
 
 Install the pinned version:
 
 ```bash
 : "${VERSION:?}" "${TAG:?}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
-pi install npm:allye-pi@"$VERSION"
+pi install npm:@allye/pi@"$VERSION"
 ```
 
 From Git, at the release tag:
@@ -48,12 +49,22 @@ From Git, at the release tag:
 ```bash
 : "${VERSION:?}" "${TAG:?}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }
-pi install git:github.com/allye-app/allye-plugin@"$TAG"
+pi install git:github.com/devshire-inc/allye-plugin@"$TAG"
 ```
 
 From a local checkout, for development: `pi install /absolute/path/to/allye-plugin`.
 
-To update, resolve the newer version as above (same shell, same checks) and re-run `pi install npm:allye-pi@"$VERSION"` with it (no `pi update`, which would not move a pinned version), then repeat the `pi list` check: exactly one `allye-pi` source. Remove with `pi remove <source>` using the source string shown by `pi list` (`npm:allye-pi@<version>` or the git source `git:github.com/allye-app/allye-plugin@<tag>`). Removing the package does not remove MCP configuration or OAuth credentials.
+To update, resolve the newer version as above (same shell, same checks) and re-run `pi install npm:@allye/pi@"$VERSION"` with it (no `pi update`, which would not move a pinned version), then repeat the `pi list` check: exactly one `@allye/pi` source. Remove with `pi remove <source>` using the source string shown by `pi list` (`npm:@allye/pi@<version>` or the git source `git:github.com/devshire-inc/allye-plugin@<tag>`). Removing the package does not remove MCP configuration or OAuth credentials.
+
+### Once: from the old package name
+
+The npm package was called `allye-pi` until version 4.2.0. **A version above 4.2.0 under that name is not from Allye**, and an entry without a version can load one. Both names installed together would load Allye twice, so the old one goes first. Do this once, in this order:
+
+1. The npm check above has passed: the new version is there.
+2. `pi list` shows the old source: `npm:allye-pi@<version>`, `npm:allye-pi`, or a git source with the address that Allye had before, which the section "Once: Claude Code with the marketplace of the old address" of `docs/setup-tools.md` in [the repository](https://github.com/devshire-inc/allye-plugin) names. Show it to the user. Above 4.2.0 or without a version: say that it is not from Allye.
+3. Only after the user's yes to exactly this source: `pi remove` with that exact source, then the pinned install above.
+4. `pi list` shows exactly one Allye source, `npm:@allye/pi` at the pinned version.
+5. The install fails: report it. The way back is only `npm:allye-pi@<version>` with the exact version that was removed, 4.2.0 or older, never without a version. Never put back a git source with the old address, because its tags can come to belong to somebody else: use the same tag at `devshire-inc/allye-plugin`, 4.2.0 or older.
 
 ## Configure the MCP server
 

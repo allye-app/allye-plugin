@@ -3,9 +3,9 @@
 # also bridge-check.mjs. ALY-314.3: also the model tables and resolver. ALY-326 (AC-13): every file
 # of the one Bridge skill, and the Codex step that moves the crew skills of earlier releases away.
 # ALY-328.5 (AC-11): also tracks.md, tracks.mjs and running.mjs.
-# Present path: the allye-pi tarball (root package.json `files`) ships
+# Present path: the @allye/pi tarball (root package.json `files`) ships
 # templates/git-docs/*.md and install/docs-check.mjs, so `<plugin>` (two levels above
-# skills/bridge) holds them on Pi/OMP; the allye-opencode prepare.ts copies both into the
+# skills/bridge) holds them on Pi/OMP; the @allye/opencode prepare.ts copies both into the
 # package and its `files` publishes them; the Codex install guide copies them next to
 # ~/.codex/skills. Absent path:
 # docs-check run from a plugin copy without templates still exits 0/1/2.
@@ -18,7 +18,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 # --- Present path -------------------------------------------------------------------
 
-# 1. allye-pi tarball (root): every template and the script are packed.
+# 1. @allye/pi tarball (root): every template and the script are packed.
 if packed=$(cd "$ROOT" && npm pack --dry-run --json --offline --ignore-scripts 2>/dev/null); then
   files=$(node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const f of p[0].files)console.log(f.path)' <<<"$packed")
   want=(install/docs-check.mjs install/bridge-check.mjs install/crew-models.mjs install/tracks.mjs install/running.mjs crew/models.json crew/harnesses.json docs/bridge-models.md)
@@ -27,14 +27,14 @@ if packed=$(cd "$ROOT" && npm pack --dry-run --json --offline --ignore-scripts 2
   [ "$(ls "$ROOT"/templates/git-docs/*.md | wc -l)" -ge 4 ] || fail "templates/git-docs: expected at least 4 templates"
   for f in SKILL.md flow.md roles/planner.md roles/builder.md roles/reviewer.md roles/security.md roles/navigator.md roles/scout.md references/tracks.md; do want+=("skills/bridge/$f"); done
   for f in "${want[@]}"; do
-    grep -Fxq -- "$f" <<<"$files" || fail "allye-pi tarball: missing $f"
+    grep -Fxq -- "$f" <<<"$files" || fail "@allye/pi tarball: missing $f"
   done
-  ! grep -E '^skills/' <<<"$files" | grep -Evq '^skills/bridge/' || fail "allye-pi tarball: skills/ holds more than bridge"
+  ! grep -E '^skills/' <<<"$files" | grep -Evq '^skills/bridge/' || fail "@allye/pi tarball: skills/ holds more than bridge"
 else
   fail "npm pack --dry-run failed in $ROOT"
 fi
 
-# 2. allye-opencode: prepare.ts copies both into the package (static read: it runs on
+# 2. @allye/opencode: prepare.ts copies both into the package (static read: it runs on
 # bun, which may be absent), package.json `files` publishes them, and the copies are
 # gitignored.
 PREP=packages/allye-opencode/scripts/prepare.ts
@@ -55,7 +55,7 @@ has_line packages/allye-opencode/.gitignore 'templates/'
 has_line packages/allye-opencode/.gitignore 'install/'
 has_line packages/allye-opencode/.gitignore 'crew/'
 
-# 2b. ALY-356.1 (AC-09): the hook scripts in the packed allye-opencode are a closed list, byte for byte the ones of hooks/. The real
+# 2b. ALY-356.1 (AC-09): the hook scripts in the packed @allye/opencode are a closed list, byte for byte the ones of hooks/. The real
 # prepare.ts runs in a copy of the sources (node reads its types), over a target with an old copy and a stray file; then the files that npm
 # would publish are compared. A script may lose its executable bit on the way (CI artifacts), so it is always started as `bash <path>`.
 HOOKS=(allye-hooks.sh lib/credential.sh live-answer.sh live-report.sh session-preferences.sh)
@@ -72,12 +72,12 @@ echo stray >"$OC/packages/allye-opencode/hooks/lib/stray.sh"
 if out=$(node --experimental-strip-types --no-warnings "$OC/packages/allye-opencode/scripts/prepare.ts" 2>&1); then
   if packed=$(cd "$OC/packages/allye-opencode" && npm pack --dry-run --json --offline --ignore-scripts 2>/dev/null); then
     got=$(node -e 'const p=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const f of p[0].files)if(f.path.startsWith("hooks/"))console.log(f.path.slice(6))' <<<"$packed" | LC_ALL=C sort)
-    [ "$got" = "$(printf '%s\n' "${HOOKS[@]}")" ] || fail "allye-opencode package: hooks/ holds: ${got//$'\n'/ }"
+    [ "$got" = "$(printf '%s\n' "${HOOKS[@]}")" ] || fail "@allye/opencode package: hooks/ holds: ${got//$'\n'/ }"
   else
-    fail "npm pack --dry-run failed for allye-opencode"
+    fail "npm pack --dry-run failed for @allye/opencode"
   fi
   for f in "${HOOKS[@]}"; do
-    cmp -s "$ROOT/hooks/$f" "$OC/packages/allye-opencode/hooks/$f" || fail "allye-opencode package: hooks/$f is not the one of hooks/"
+    cmp -s "$ROOT/hooks/$f" "$OC/packages/allye-opencode/hooks/$f" || fail "@allye/opencode package: hooks/$f is not the one of hooks/"
   done
 else
   fail "prepare.ts failed: $out"
@@ -92,14 +92,14 @@ has_line packages/allye-opencode/.gitignore 'hooks/'
 DOC=docs/install-codex.md
 has_line "$DOC" '# never place user text in the script unless it already matched ^v?[0-9]+\.[0-9]+\.[0-9]+$; write only the matched digits and dots (never the original text, never a value containing a quote)'
 has_line "$DOC" "RAW=''   # set to the version only if you checked the user's text as a whole against ^v?[0-9]+\\.[0-9]+\\.[0-9]+\$ (digits, dots, optional leading v); otherwise leave empty"
-has_line "$DOC" '[ -n "$RAW" ] || RAW=$(curl --proto '"'"'=https'"'"' --proto-redir '"'"'=https'"'"' --tlsv1.2 -fsSL https://api.github.com/repos/allye-app/allye-plugin/releases/latest | jq -r '"'"'.tag_name // empty'"'"')'
+has_line "$DOC" '[ -n "$RAW" ] || RAW=$(curl --proto '"'"'=https'"'"' --proto-redir '"'"'=https'"'"' --tlsv1.2 -fsSL https://api.github.com/repos/devshire-inc/allye-plugin/releases/latest | jq -r '"'"'.tag_name // empty'"'"')'
 has_line "$DOC" 'RAW="${RAW#v}"'
 has_line "$DOC" 'if ! [[ "$RAW" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "No valid release version: $RAW" >&2; return 1 2>/dev/null || exit 1; fi'
 has_line "$DOC" 'VERSION="$RAW"'
 has_line "$DOC" 'echo "Installing Allye $VERSION"'
 count_line "$DOC" ': "${VERSION:?run Step 0 first}"' 2
 count_line "$DOC" '[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; return 1 2>/dev/null || exit 1; }' 2
-has_line "$DOC" '  if ! curl --proto '"'"'=https'"'"' --proto-redir '"'"'=https'"'"' --tlsv1.2 -fsSL https://github.com/allye-app/allye-plugin/archive/refs/tags/v"$VERSION".tar.gz -o "$ALLYE_TMP/release.tar.gz"; then'
+has_line "$DOC" '  if ! curl --proto '"'"'=https'"'"' --proto-redir '"'"'=https'"'"' --tlsv1.2 -fsSL https://github.com/devshire-inc/allye-plugin/archive/refs/tags/v"$VERSION".tar.gz -o "$ALLYE_TMP/release.tar.gz"; then'
 has_line "$DOC" '  if [ -n "$(find "$ALLYE_TMP" \( -type l -o -type f -links +1 \) -print -quit)" ]; then'
 has_line "$DOC" '  case "$ALLYE_TMP" in "$td"/tmp.*) ;; *) echo "Unexpected temp dir; nothing changed." >&2; unset ALLYE_TMP; return 1 ;; esac'
 has_line "$DOC" '  { ( umask 077; mkdir -p "$HOME/.allye/backups/codex" ) && chmod 700 "$HOME/.allye/backups/codex"; } || { echo "Backup directory failed; nothing changed." >&2; allye_clean; return 1; }'

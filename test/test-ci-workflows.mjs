@@ -42,6 +42,10 @@ function unstaged(text) {
   return opencodeFiles.filter((f) => !staged.includes(f));
 }
 
+const PACKAGES = { 'publish-opencode': JSON.parse(read('packages/allye-opencode/package.json')).name, 'publish-pi': JSON.parse(read('package.json')).name };
+/** The step that refuses a version, without its indentation. */
+const guardStep = (job) => /- name: Refuse a version below 5[^\n]*\n {8}if: steps\.version\.outputs\.changed == 'true'\n {8}env:\n {10}VERSION: [^\n]*steps\.version\.outputs\.local[^\n]*\n {10}SHA: [^\n]*\n {8}run: \|\n((?: {10}.*(?:\n|$)|\n)+)/.exec(job)?.[1].replace(/^ {10}/gm, '').trimEnd();
+
 function checkRelease(text) {
   const errs = [];
   const bad = (c, msg) => { if (!c) errs.push(msg); };
@@ -69,6 +73,7 @@ function checkRelease(text) {
       for (const m of b.matchAll(/npm publish[^\n]*/g)) bad(/--ignore-scripts/.test(m[0]), `npm publish uses --ignore-scripts in ${n}`);
     }
   }
+  for (const n of publish) bad(/^ {4}environment: npm$/m.test(jobs[n]), `${n} runs in the environment npm`);
   for (const n of publish) {
     for (const co of b_checkouts(jobs[n])) {
       bad(/persist-credentials:\s*false/.test(co), `${n} checkout persist-credentials: false`);
@@ -94,7 +99,14 @@ function checkRelease(text) {
   bad(up && down && up[1] === down[1], 'upload and download artifact names match');
   bad(/retention-days:\s*\d+/.test(jobs['build-opencode'] || ''), 'artifact retention-days set');
   const po = jobs['publish-opencode'] || '';
-  bad(/jq -r '\.name' package\.json\)" = "allye-opencode"/.test(po) && /\.repository\.url[^\n]*allye-app\/allye-plugin/.test(po), 'publish-opencode asserts package name and repository');
+  bad(po !== '', 'publish-opencode exists');
+  for (const [n, name] of Object.entries(PACKAGES)) {
+    const b = jobs[n] || '', views = [...b.matchAll(/npm view (\S+) version/g)].map((m) => m[1]);
+    bad(views.length === 1 && views[0] === name, `${n} asks npm for ${name}`);
+    bad(b.includes(`test "$(jq -r '.name' package.json)" = "${name}"`) && /\.repository\.url[^\n]*'devshire-inc\/allye-plugin'/.test(b), `${n} asserts package name and repository`);
+    const guard = b.indexOf('- name: Refuse a version below 5'), publish = b.indexOf('npm publish');
+    bad(guard > 0 && guard < publish && guardStep(b) === guardStep(jobs['publish-pi'] || '') && /SHA: \$\{\{ needs\.release\.outputs\.sha \}\}/.test(b), `${n} refuses a wrong major version or tag before it publishes`);
+  }
   bad(/^concurrency:\s*\n\s+group:\s*release\s*\n\s+cancel-in-progress:\s*false\s*$/m.test(text), 'concurrency group release, cancel-in-progress false');
   bad(/outputs:\s*\n\s+sha:/.test(jobs.release || ''), 'release exposes sha output');
   bad(!/npm (install|i) (-g|--global)[^\n]*semantic-release/.test(text), 'no global semantic-release install');
@@ -139,7 +151,19 @@ const mutations = [
   ['release persist creds', release.replace(/(  release:[\s\S]*?persist-credentials: )false/, '$1true')],
   ['artifact name mismatch', release.replace(/name: allye-opencode-package\n          path: allye-opencode-package/, 'name: other\n          path: allye-opencode-package')],
   ['no retention', release.replace('retention-days: 1', '')],
-  ['no identity check', release.replace('= "allye-opencode"', '= "x"')],
+  ...[['publish-opencode', '@allye/opencode', 'allye-opencode'], ['publish-pi', '@allye/pi', 'allye-pi']].flatMap(([job, name, old]) => {
+    const inJob = (from, to) => { const i = release.indexOf(`  ${job}:\n`); return release.slice(0, i) + release.slice(i).replace(from, to); };
+    return [
+      [`${job}: no identity check`, inJob(`= "${name}"`, '= "x"')],
+      [`${job}: the old repository`, inJob('devshire-inc/allye-plugin', 'allye-app/allye-plugin')],
+      [`${job}: the old name asked at npm`, inJob(`npm view ${name}`, `npm view ${old}`)],
+      [`${job}: no guard`, inJob(/ {6}- name: Refuse a version below 5[\s\S]*?\n\n/, '')],
+      [`${job}: the guard is skipped`, inJob(/(- name: Refuse a version below 5[^\n]*\n {8}if: ).*/, '$1false')],
+      [`${job}: another commit is compared`, inJob('SHA: ${{ needs.release.outputs.sha }}', 'SHA: ${{ github.sha }}')],
+    ];
+  }),
+  ['no environment on publish-opencode', release.replace(/(  publish-opencode:[\s\S]*?)    environment: npm\n/, '$1')],
+  ['no environment on publish-pi', release.replace(/(  publish-pi:[\s\S]*?)    environment: npm\n/, '$1')],
   ['concurrency cancels', release.replace('cancel-in-progress: false', 'cancel-in-progress: true')],
   ['ref main', release.replace('${{ needs.release.outputs.sha }}', 'main')],
 ];
@@ -147,6 +171,26 @@ for (const [n, t] of mutations) {
   if (t === release) { failed++; console.error(`FAIL self-check ${n}: mutation did not apply`); continue; }
   if (checkRelease(t).length === 0) { failed++; console.error(`FAIL self-check ${n}: mutated sample passed`); }
   else console.log(`ok self-check ${n}`);
+}
+
+// ALY-369 BR-06, BR-07: the names, and the guard run as it stands, with an imitated git.
+{
+  const lock = JSON.parse(read('package-lock.json')), errs = [];
+  if (PACKAGES['publish-pi'] !== '@allye/pi' || PACKAGES['publish-opencode'] !== '@allye/opencode') errs.push(`names ${Object.values(PACKAGES)}`);
+  if (lock.name !== '@allye/pi' || lock.packages[''].name !== '@allye/pi') errs.push('package-lock.json has another name');
+  report('package names', errs);
+  const script = guardStep(parseJobs(release)['publish-pi'] || ''), A = 'a'.repeat(40), B = 'b'.repeat(40);
+  const dir = mkdtempSync(join(tmpdir(), 'allye guard '));
+  try {
+    writeFileSync(join(dir, 'git'), '#!/bin/bash\n[ "$1" = ls-remote ] && [ "$2" = https://github.com/devshire-inc/allye-plugin.git ] && [ "$3" = "refs/tags/v$VERSION" ] && [ "$4" = "refs/tags/v$VERSION^{}" ] || exit 9\n[ -z "$FAKE_FAIL" ] || exit 128\nprintf "%b" "$FAKE_REFS"\n', { mode: 0o755 });
+    const go = (VERSION, FAKE_REFS, FAKE_FAIL = '') => spawnSync('bash', ['-c', script ?? 'exit 99'], { encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'devshire-inc/allye-plugin', VERSION, SHA: A, FAKE_REFS, FAKE_FAIL } }).status;
+    const tag = (v, sha, end = '') => `${sha}\\trefs/tags/v${v}${end}\\n`;
+    for (const [name, status, want] of [
+      ['5.0.0 with its tag', go('5.0.0', tag('5.0.0', A)), 0], ['a later major', go('10.1.2', tag('10.1.2', A)), 0], ['an annotated tag', go('5.0.0', tag('5.0.0', B) + tag('5.0.0', A, '^{}')), 0],
+      ['4.2.0', go('4.2.0', tag('4.2.0', A)), 1], ['0.0.1', go('0.0.1', tag('0.0.1', A)), 1], ['no version', go('', ''), 1], ['a pre-release', go('5.0.0-beta', tag('5.0.0-beta', A)), 1],
+      ['no tag', go('5.0.0', ''), 1], ['a tag at another commit', go('5.0.0', tag('5.0.0', B)), 1], ['git fails', go('5.0.0', tag('5.0.0', A), '1') === 0 ? 0 : 1, 1],
+    ]) report(`publish guard: ${name}`, status === want ? [] : [`exit ${status}, not ${want}`]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 // ALY-356.1 (AC-09, S-10): the step "Stage the package files", run as it stands in the workflow over a small imitated checkout. The staged

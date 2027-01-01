@@ -4,12 +4,12 @@ You are an AI agent helping the user install Allye for OpenAI Codex CLI: the All
 
 ## Step 0: Resolve the version
 
-Allye installs one release: the version the user named, else the latest release of `allye-app/allye-plugin`. Run this before any change. Steps 0, 2 and 3 run in one shell session: they share `VERSION`, `ALLYE_TMP` and `TS`, and each later block stops at once when `VERSION` is unset or malformed. Set `RAW` only after checking the user's text as a whole (every line, not the first) against `^v?[0-9]+\.[0-9]+\.[0-9]+$`; otherwise leave it empty.
+Allye installs one release: the version the user named, else the latest release of `devshire-inc/allye-plugin`. Run this before any change. Steps 0, 2 and 3 run in one shell session: they share `VERSION`, `ALLYE_TMP` and `TS`, and each later block stops at once when `VERSION` is unset or malformed. Set `RAW` only after checking the user's text as a whole (every line, not the first) against `^v?[0-9]+\.[0-9]+\.[0-9]+$`; otherwise leave it empty.
 
 ```bash
 # never place user text in the script unless it already matched ^v?[0-9]+\.[0-9]+\.[0-9]+$; write only the matched digits and dots (never the original text, never a value containing a quote)
 RAW=''   # set to the version only if you checked the user's text as a whole against ^v?[0-9]+\.[0-9]+\.[0-9]+$ (digits, dots, optional leading v); otherwise leave empty
-[ -n "$RAW" ] || RAW=$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://api.github.com/repos/allye-app/allye-plugin/releases/latest | jq -r '.tag_name // empty')
+[ -n "$RAW" ] || RAW=$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://api.github.com/repos/devshire-inc/allye-plugin/releases/latest | jq -r '.tag_name // empty')
 RAW="${RAW#v}"
 if ! [[ "$RAW" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "No valid release version: $RAW" >&2; return 1 2>/dev/null || exit 1; fi
 VERSION="$RAW"
@@ -95,7 +95,7 @@ allye_step2() {
   case "$ALLYE_TMP" in "$td"/tmp.*) ;; *) echo "Unexpected temp dir; nothing changed." >&2; unset ALLYE_TMP; return 1 ;; esac
   : >"$ALLYE_TMP/.allye-tmp" || { echo "Cannot write in the temp dir; nothing changed." >&2; rm -rf "$ALLYE_TMP"; unset ALLYE_TMP; return 1; }
   SRC="$ALLYE_TMP/allye-plugin-$VERSION"
-  if ! curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://github.com/allye-app/allye-plugin/archive/refs/tags/v"$VERSION".tar.gz -o "$ALLYE_TMP/release.tar.gz"; then
+  if ! curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL https://github.com/devshire-inc/allye-plugin/archive/refs/tags/v"$VERSION".tar.gz -o "$ALLYE_TMP/release.tar.gz"; then
     echo "Download of v$VERSION failed; nothing changed." >&2; allye_clean; return 1
   fi
   if ! tar -tzf "$ALLYE_TMP/release.tar.gz" >"$ALLYE_TMP/names" || ! tar -tvzf "$ALLYE_TMP/release.tar.gz" >"$ALLYE_TMP/types"; then
@@ -347,11 +347,11 @@ After the user's yes, with the `VERSION` of Step 0:
 
 ```bash
 if [[ "${VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  codex plugin marketplace add allye-app/allye-plugin --ref "v$VERSION" && codex plugin add allye-live@allye-marketplace || echo "Live was not installed." >&2
+  codex plugin marketplace add devshire-inc/allye-plugin --ref "v$VERSION" && codex plugin add allye-live@allye-marketplace || echo "Live was not installed." >&2
 else echo "Run Step 0 first; nothing changed." >&2; fi
 ```
 
-Codex says that `allye-marketplace` is already added from a different source: change nothing and show it to the user. Another release of `allye-app/allye-plugin` is there: use "Live, if it is installed" of [update-codex.md](update-codex.md). A release without `allye-live`: say that Live needs a newer one.
+Codex says that `allye-marketplace` is already added from a different source: change nothing and show it to the user; if it is the address that Allye had before, see "Once: the marketplace of the old address" in [update-codex.md](update-codex.md). Another release of `devshire-inc/allye-plugin` is there: use "Live, if it is installed" of [update-codex.md](update-codex.md). A release without `allye-live`: say that Live needs a newer one.
 
 ### Trust and pair
 
